@@ -311,7 +311,9 @@ scripts/
 ├── bundle.sh       # <=800-line gate, Release -Osize single-unit LLVM build, size gate & code signing
 ├── generate-icon.swift  # Zero-dependency pure-vector sRGB AppIcon.icns generator (68 KB)
 ├── install.sh      # One-command install & launch to /Applications/MSnip.app
-└── setup-cert.sh   # Local persistent signing certificate helper (keeps TCC permissions across rebuilds)
+├── notarize.sh     # Release signing: Developer ID, Apple notarization & stapling (see docs/RELEASING.md)
+├── setup-cert.sh   # Local persistent signing certificate helper (keeps TCC permissions across rebuilds)
+└── update-cask.sh  # Writes the release zip's version & SHA256 into the Homebrew Cask
 ```
 
 ---

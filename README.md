@@ -318,7 +318,9 @@ scripts/
 ├── bundle.sh       # ≤800 行护栏、Release -Osize 单单元 LLVM 构建、体积红线守门与签名打包
 ├── generate-icon.swift  # 零依赖纯矢量 sRGB AppIcon.icns 生成器（68 KB）
 ├── install.sh      # 一键安装并启动至 /Applications/MSnip.app
-└── setup-cert.sh   # 创建本机固定代码签名证书（升级免重授 TCC 权限）
+├── notarize.sh     # 发版用 Developer ID 签名、Apple 公证与盖章（见 docs/RELEASING.md）
+├── setup-cert.sh   # 创建本机固定代码签名证书（升级免重授 TCC 权限）
+└── update-cask.sh  # 按 Release 安装包回写 Homebrew Cask 的版本号与 SHA256
 ```
 
 ---

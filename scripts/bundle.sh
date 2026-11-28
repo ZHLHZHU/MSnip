@@ -14,16 +14,24 @@ MACOS_DIR="$CONTENTS/MacOS"
 RES_DIR="$CONTENTS/Resources"
 
 UNIVERSAL="${MSNIP_UNIVERSAL:-0}"
+RELEASE=0
 for arg in "$@"; do
     case "$arg" in
         --universal) UNIVERSAL=1 ;;
         --native)    UNIVERSAL=0 ;;
+        --release)   RELEASE=1 ;;
         *)
-            echo "❌ 未知参数: $arg（支持 --native / --universal）" >&2
+            echo "❌ 未知参数: $arg（支持 --native / --universal / --release）" >&2
             exit 1
             ;;
     esac
 done
+
+# --release：用 Developer ID 证书签名并提交 Apple 公证（scripts/notarize.sh），证书或凭据缺失时在编译前就中断
+if [ "$RELEASE" = "1" ]; then
+    echo "==> 发版模式：检查 Developer ID 证书与公证凭据..."
+    bash "$ROOT_DIR/scripts/notarize.sh" --check
+fi
 
 echo "==> [1/5] 运行单文件行数守门检查 (≤ 800 行)..."
 OVER_LIMIT=0
@@ -164,7 +172,7 @@ if [ "$UNIVERSAL" = "1" ] && [ "$X86_MINOS" != "12.0" ]; then
 "
 fi
 
-echo "==> [4/5] 写入 Info.plist 并执行本地代码签名..."
+echo "==> [4/5] 写入 Info.plist 并签名..."
 cat > "$CONTENTS/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -222,17 +230,21 @@ ${ARCH_MINOS_PLIST}    <key>LSUIElement</key>
 </plist>
 EOF
 
-SIGN_ID="${MSNIP_SIGN_IDENTITY:-}"
-if [ -z "$SIGN_ID" ]; then
-    DETECTED_CERT="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/MSnip Local Signer|Apple Development/ && !s {print $2; s=1}')"
-    SIGN_ID="${DETECTED_CERT:--}"
-fi
-
-if [ "$SIGN_ID" != "-" ]; then
-    echo "  ✓ 使用本机固定证书签名 ($SIGN_ID) — 升级免重授系统权限"
-    codesign --force --deep --identifier "$BUNDLE_ID" --sign "$SIGN_ID" "$APP_BUNDLE"
+if [ "$RELEASE" = "1" ]; then
+    bash "$ROOT_DIR/scripts/notarize.sh" "$APP_BUNDLE"
 else
-    codesign --force --deep --identifier "$BUNDLE_ID" --sign - "$APP_BUNDLE"
+    SIGN_ID="${MSNIP_SIGN_IDENTITY:-}"
+    if [ -z "$SIGN_ID" ]; then
+        DETECTED_CERT="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/MSnip Local Signer|Apple Development/ && !s {print $2; s=1}')"
+        SIGN_ID="${DETECTED_CERT:--}"
+    fi
+    # 本地构建同样开启加固运行时，与公证发版包的运行环境一致，相关问题在日常使用中就能提前暴露
+    if [ "$SIGN_ID" != "-" ]; then
+        echo "  ✓ 使用本机固定证书签名 ($SIGN_ID) — 升级免重授系统权限"
+        codesign --force --options runtime --identifier "$BUNDLE_ID" --sign "$SIGN_ID" "$APP_BUNDLE"
+    else
+        codesign --force --options runtime --identifier "$BUNDLE_ID" --sign - "$APP_BUNDLE"
+    fi
 fi
 
 echo "==> [5/5] 压缩分发包并校验体积红线..."
@@ -261,6 +273,8 @@ echo "  App 总大小: $(du -sh "$APP_BUNDLE" | awk '{print $1}') (${APP_KB} KB 
 echo "  Zip 包大小: $(du -sh "$ZIP_PATH" | awk '{print $1}') ($(basename "$ZIP_PATH"))"
 echo "  Zip SHA256: $(shasum -a 256 "$ZIP_PATH" | awk '{print $1}')"
 echo "=========================================="
-if [ "$UNIVERSAL" = "1" ]; then
+if [ "$RELEASE" = "1" ]; then
+    echo "  已用 Developer ID 签名并完成 Apple 公证与盖章"
+elif [ "$UNIVERSAL" = "1" ]; then
     echo "  发版提醒：把 Zip 上传到 GitHub Release 后，运行 bash scripts/update-cask.sh 将线上包的 SHA256 写入 Casks/msnip.rb"
 fi
