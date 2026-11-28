@@ -37,7 +37,7 @@ extension TranslationSettingsWindow {
         scroll.documentView = content; page.addSubview(scroll)
         var y: CGFloat = 18
 
-        // 1) 基础（5 行：外观模式、开机自启、快捷键提示、保存位置、界面语言）
+        // 1) 基础（5 行：外观模式、界面语言、开机自启、快捷键提示、保存位置）
         addSectionHeader(L("基础"), x: headerX, y: y, in: content)
         let baseCard = GeekCardView(frame: NSRect(x: cardX, y: y + headerToCard, width: cardW, height: rowH * 5))
         content.addSubview(baseCard)
@@ -58,50 +58,11 @@ extension TranslationSettingsWindow {
         baseCard.addSubview(appSeg)
 
         baseCard.addHairline(atY: rowH)
-        addRowLabel(L("开机自动启动"), y: rowH, height: rowH, in: baseCard)
-        loginSwitch = GeekToggleSwitch()
-        loginSwitch.frame = NSRect(x: switchX, y: rowH + switchY, width: 38, height: switchH)
-        loginSwitch.onToggle = { on in _ = LaunchAtLoginManager.setEnabled(on) }
-        baseCard.addSubview(loginSwitch)
-
-        baseCard.addHairline(atY: rowH * 2)
-        addRowLabel(L("截图时显示快捷键提示"), y: rowH * 2, height: rowH, in: baseCard)
-        tipsSwitch = GeekToggleSwitch()
-        tipsSwitch.frame = NSRect(x: switchX, y: rowH * 2 + switchY, width: 38, height: switchH)
-        tipsSwitch.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.showShortcutTips = on } }
-        baseCard.addSubview(tipsSwitch)
-
-        baseCard.addHairline(atY: rowH * 3)
-        addRowLabel(L("截图保存位置"), y: rowH * 3, height: rowH, in: baseCard)
-        let chooseBtn = GeekButton(title: L("更改"), style: .subtle)
-        let openDirBtn = GeekButton(title: L("打开"), style: .subtle)
-        let openW = openDirBtn.widthFitting(atLeast: 56), chooseW = chooseBtn.widthFitting(atLeast: 56)
-        let openX = cardW - insetX - openW
-        let chooseX = openX - 8 - chooseW
-        saveDirPathLabel = NSTextField(labelWithString: "~/Pictures/MSnip")
-        saveDirPathLabel.font = .monospacedSystemFont(ofSize: 12.0, weight: .regular)
-        saveDirPathLabel.textColor = GeekTheme.inkSecondary
-        saveDirPathLabel.lineBreakMode = .byTruncatingMiddle
-        saveDirPathLabel.alignment = .right
-        GeekTheme.placeCentered(saveDirPathLabel, x: 156, width: chooseX - 156 - 12, centerY: rowH * 3 + rowH * 0.5)
-        baseCard.addSubview(saveDirPathLabel)
-
-        chooseBtn.frame = NSRect(x: chooseX, y: rowH * 3 + segY, width: chooseW, height: segH)
-        chooseBtn.onClick = { [weak self] in self?.chooseQuickSaveDirectory() }
-        baseCard.addSubview(chooseBtn)
-
-        openDirBtn.frame = NSRect(x: openX, y: rowH * 3 + segY, width: openW, height: segH)
-        openDirBtn.onClick = { [weak self] in
-            NSWorkspace.shared.open(ClipboardAndSave.resolveQuickSaveDirectory(preferred: self?.appConfigProvider?().lastSaveDirectory))
-        }
-        baseCard.addSubview(openDirBtn)
-
-        baseCard.addHairline(atY: rowH * 4)
         let langTip = L("切换 MSnip 的界面语言（重启后生效）；「跟随系统」时按 macOS 首选语言自动选择")
-        addRowLabel(L("界面语言"), y: rowH * 4, height: rowH, in: baseCard, toolTip: langTip)
+        addRowLabel(L("界面语言"), y: rowH, height: rowH, in: baseCard, toolTip: langTip)
         let langSeg = GeekSegmentControl(items: MSnipInterfaceLanguage.allCases.map(\.nativeName), selectedIndex: 0)
         langSeg.toolTip = langTip
-        langSeg.frame = NSRect(x: cardW - insetX - 276, y: rowH * 4 + segY, width: 276, height: segH)
+        langSeg.frame = NSRect(x: cardW - insetX - 276, y: rowH + segY, width: 276, height: segH)
         langSeg.onSelect = { idx in
             let all = MSnipInterfaceLanguage.allCases
             guard all.indices.contains(idx), all[idx] != MSnipInterfaceLanguage.current() else { return }
@@ -112,6 +73,45 @@ extension TranslationSettingsWindow {
         }
         modeControls.languageSegment = langSeg
         baseCard.addSubview(langSeg)
+
+        baseCard.addHairline(atY: rowH * 2)
+        addRowLabel(L("开机自动启动"), y: rowH * 2, height: rowH, in: baseCard)
+        loginSwitch = GeekToggleSwitch()
+        loginSwitch.frame = NSRect(x: switchX, y: rowH * 2 + switchY, width: 38, height: switchH)
+        loginSwitch.onToggle = { on in _ = LaunchAtLoginManager.setEnabled(on) }
+        baseCard.addSubview(loginSwitch)
+
+        baseCard.addHairline(atY: rowH * 3)
+        addRowLabel(L("截图时显示快捷键提示"), y: rowH * 3, height: rowH, in: baseCard)
+        tipsSwitch = GeekToggleSwitch()
+        tipsSwitch.frame = NSRect(x: switchX, y: rowH * 3 + switchY, width: 38, height: switchH)
+        tipsSwitch.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.showShortcutTips = on } }
+        baseCard.addSubview(tipsSwitch)
+
+        baseCard.addHairline(atY: rowH * 4)
+        addRowLabel(L("截图保存位置"), y: rowH * 4, height: rowH, in: baseCard)
+        let chooseBtn = GeekButton(title: L("更改"), style: .subtle)
+        let openDirBtn = GeekButton(title: L("打开"), style: .subtle)
+        let openW = openDirBtn.widthFitting(atLeast: 56), chooseW = chooseBtn.widthFitting(atLeast: 56)
+        let openX = cardW - insetX - openW
+        let chooseX = openX - 8 - chooseW
+        saveDirPathLabel = NSTextField(labelWithString: "~/Pictures/MSnip")
+        saveDirPathLabel.font = .monospacedSystemFont(ofSize: 12.0, weight: .regular)
+        saveDirPathLabel.textColor = GeekTheme.inkSecondary
+        saveDirPathLabel.lineBreakMode = .byTruncatingMiddle
+        saveDirPathLabel.alignment = .right
+        GeekTheme.placeCentered(saveDirPathLabel, x: 156, width: chooseX - 156 - 12, centerY: rowH * 4 + rowH * 0.5)
+        baseCard.addSubview(saveDirPathLabel)
+
+        chooseBtn.frame = NSRect(x: chooseX, y: rowH * 4 + segY, width: chooseW, height: segH)
+        chooseBtn.onClick = { [weak self] in self?.chooseQuickSaveDirectory() }
+        baseCard.addSubview(chooseBtn)
+
+        openDirBtn.frame = NSRect(x: openX, y: rowH * 4 + segY, width: openW, height: segH)
+        openDirBtn.onClick = { [weak self] in
+            NSWorkspace.shared.open(ClipboardAndSave.resolveQuickSaveDirectory(preferred: self?.appConfigProvider?().lastSaveDirectory))
+        }
+        baseCard.addSubview(openDirBtn)
 
         // 2) 格式与安全（6 行；识字、公式与翻译偏好已统一收口至「识字与翻译」标签页）
         y = baseCard.frame.maxY + sectionGap
