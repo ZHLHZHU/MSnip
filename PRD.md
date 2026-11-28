@@ -3,16 +3,16 @@
 ## 1. 产品定位
 
 **MSnip（麦截）** 是一款纯原生 **Swift + AppKit + CoreGraphics** 构建的超轻量 macOS 全能截图、标注、长截图、录屏、OCR/公式识别与翻译贴图工具。
-受 Windows 端 `AirSnip` 极简设计启发，MSnip 坚持**零第三方依赖、不驻留后台轮询、几 MB 单包体积、一套通用二进制兼容主流新老 Mac（macOS 12.0+，Intel & Apple Silicon）**。
+受 Windows 端 `AirSnip` 极简设计启发，MSnip 坚持**零第三方依赖、不驻留后台轮询、几 MB 单包体积、Apple 芯片与 Intel 分别出包（macOS 14.0+）**。
 
 ## 2. 性能与质量红线
 
 | 指标 | 目标红线 | 实现手段 |
 | :--- | :--- | :--- |
-| **安装包体积** | `.app` ≤ 4 MB（双架构 Universal） | 零外部库，纯系统 AppKit / CoreGraphics / Accelerate / SF Symbols |
+| **安装包体积** | arm64 `.app` ≤ 3 MB、x86_64 `.app` ≤ 4 MB（按芯片分别出包） | 零外部库，纯系统 AppKit / CoreGraphics / Accelerate / SF Symbols |
 | **待机 CPU** | **0.0 %** | 纯 RunLoop 事件驱动 + Carbon `RegisterEventHotKey`，无后台轮询 |
 | **常驻内存** | 极低，不驻留全屏图像或帧数组 | 覆盖层关闭即释缓冲，GIF 录制采用 LZ4 磁盘流式暂存池 |
-| **系统兼容性** | **macOS 12.0+**，`arm64` + `x86_64` | macOS 14+ 走 `ScreenCaptureKit`，macOS 12–13 自动回退 CoreGraphics 动态符号 |
+| **系统兼容性** | **macOS 14.0+**，`arm64` 与 `x86_64` 分别出包 | 抓屏走 `ScreenCaptureKit`，偶发失败时回退 CoreGraphics 动态符号 |
 | **代码模块化** | **单文件源码 ≤ 300 行** | 核心算法模块 `MSnipCore` 与平台壳模块 `MSnip` 分离，`bundle.sh` 自动守门 |
 
 ## 3. MVP 核心功能清单
@@ -23,7 +23,7 @@
   - 默认 **`⌘1`**：触发区域截图；
   - 默认 **`⌘2`**：桌面状态下将剪贴板图片贴到屏幕；截图状态下将当前选区（含标注）贴到屏幕。
   - 菜单栏提供快捷键预设切换（`⌘1 / ⌘2`、`⌘⇧A / ⌘⇧P`、`⌥A / ⌥P`）及暂时禁用全局热键开关（避免特定场景与浏览器标签页快捷键冲突）。
-- **SYS-3**：支持开机自启（macOS 13+ 走 `SMAppService`，macOS 11–12 自动回退 `LaunchAgents` plist）。
+- **SYS-3**：支持开机自启（走 `SMAppService`，注册失败时回退 `LaunchAgents` plist）。
 
 ### 3.2 屏幕冻结、智能矩阵探测与选区交互 (CAP)
 - **CAP-1**：触发截图瞬间冻结所有连接的显示器（支持 Retina 高分屏物理像素与多显示器布局），并在创建覆盖层前拍下全桌面窗口 Z 序几何快照。

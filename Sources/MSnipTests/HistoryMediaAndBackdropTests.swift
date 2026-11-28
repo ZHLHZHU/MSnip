@@ -123,9 +123,14 @@ func testMilestone3To5Features() {
     }
     let finishedMP4 = runAsyncSync { await mp4Enc.finish(finalTimestamp: 0.70) }
     check(finishedMP4 == mp4URL && FileManager.default.fileExists(atPath: mp4URL.path), "MP4 编码器应生成有效 .mp4 文件")
-    let asset = AVURLAsset(url: mp4URL)
-    let tracks = asset.tracks(withMediaType: .video)
-    check(tracks.count == 1 && tracks[0].naturalSize == CGSize(width: 160, height: 120), "H.264 MP4 视频轨分辨率应精准为 160×120")
+    let videoTrackSizes: [CGSize] = runAsyncSync {
+        let asset = AVURLAsset(url: mp4URL)
+        guard let tracks = try? await asset.loadTracks(withMediaType: .video) else { return [] }
+        var sizes: [CGSize] = []
+        for t in tracks { if let s = try? await t.load(.naturalSize) { sizes.append(s) } }
+        return sizes
+    }
+    check(videoTrackSizes == [CGSize(width: 160, height: 120)], "H.264 MP4 视频轨分辨率应精准为 160×120")
 
     // 4) BackdropBeautifier 一键美观背景衬底（渐变留白 + 圆角 + 悬浮阴影）测试
     check(BackdropStyle.none.next == .oceanAurora && BackdropStyle.noirCarbon.next == .none, "衬底主题循环顺序应闭环")
@@ -155,7 +160,7 @@ func testMilestone3To5Features() {
     let supportedFmts = CaptureExportFormat.supportedFormats
     check(
         supportedFmts.contains(.png) && supportedFmts.contains(.jpeg) && supportedFmts.contains(.bmp) && supportedFmts.contains(.tiff),
-        "所有 macOS 12+ 系统均应原生支持 PNG / JPG / BMP / TIFF 编码"
+        "所有 macOS 14+ 系统均应原生支持 PNG / JPG / BMP / TIFF 编码"
     )
     for fmt in supportedFmts {
         let encoded = CaptureImageExporter.encodeWithFallback(cgImage: src2x, scaleFactor: 2.0, format: fmt, exportAt1x: false)

@@ -574,7 +574,7 @@ public struct SensitiveTextMatch: Equatable, Sendable {
     }
 }
 
-/// 纯 Swift 离线隐私敏感字段规则探测器（零外部依赖，兼容 macOS 12+）：
+/// 纯 Swift 离线隐私敏感字段规则探测器（零外部依赖）：
 /// 识别 API Key / JWT / 邮箱 / 手机号 / 18 位身份证 / IPv4 / 银行卡号，并合并重叠子串范围供 Vision 精确定位局部选框。
 public enum SensitiveTextDetector {
     private struct Rule {

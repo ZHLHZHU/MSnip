@@ -130,7 +130,7 @@ final class ShelfPanelController {
         // 仅在短暂自动收起悬停期内保活，常驻/钉住/热键打开均不阻止 macOS App Nap 节能
         if triggerMode != .alwaysShown && !isPinnedOpen && !fromHotkey {
             if interactiveActivityToken == nil {
-                let opts: ProcessInfo.ActivityOptions = { if #available(macOS 13.0, *) { return [.userInteractive, .latencyCritical] }; return [.userInitiated, .latencyCritical] }()
+                let opts: ProcessInfo.ActivityOptions = [.userInteractive, .latencyCritical]
                 interactiveActivityToken = ProcessInfo.processInfo.beginActivity(options: opts, reason: "MSnip Top Shelf Hover Tracking")
             }
         } else {

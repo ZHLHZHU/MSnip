@@ -28,11 +28,16 @@ jobs:
           swift build
           swift run MSnipTests
 
-      - name: Package Universal Binary MSnip.app
-        run: bash scripts/bundle.sh --universal
+      - name: Package Apple silicon and Intel builds
+        run: |
+          mkdir -p packages
+          bash scripts/bundle.sh --arch arm64
+          cp dist/MSnip-v*-macOS-arm64.zip packages/
+          bash scripts/bundle.sh --arch x86_64
+          cp dist/MSnip-v*-macOS-x86_64.zip packages/
 
-      - name: Upload Packaged Release Artifact
+      - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
-          name: MSnip-macOS-Universal
-          path: dist/MSnip-v*-macOS.zip
+          name: MSnip-macOS
+          path: packages/*.zip

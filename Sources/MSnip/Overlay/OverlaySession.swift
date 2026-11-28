@@ -74,7 +74,7 @@ final class OverlaySession {
         pinGlowStrength: CGFloat = 0.45
     ) {
         let mouse = NSEvent.mouseLocation
-        let actOpts: ProcessInfo.ActivityOptions = { if #available(macOS 13.0, *) { return [.userInteractive, .latencyCritical] }; return [.userInitiated, .latencyCritical] }()
+        let actOpts: ProcessInfo.ActivityOptions = [.userInteractive, .latencyCritical]
         interactiveActivityToken = ProcessInfo.processInfo.beginActivity(options: actOpts, reason: "MSnip Interactive Overlay Capture")
         var targetWindowToFocus: OverlayWindow?
 
@@ -352,8 +352,7 @@ struct OverlayAutoSnapState {
     var smoothedSpeed: CGFloat = 0
     var settleTimer: Timer?
     var isGliding: Bool = false
-    var vsyncTimer: Timer?
-    var vsyncLink: AnyObject?
+    var vsyncLink: CADisplayLink?
     var lastPolledScreenPoint: CGPoint?
 
     func hoveredRect(hasSelection: Bool) -> CGRect? {

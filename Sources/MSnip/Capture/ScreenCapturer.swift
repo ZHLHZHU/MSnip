@@ -90,15 +90,13 @@ enum ScreenCapturer {
             runtimeVerifiedAccess = true
             return true
         }
-        if #available(macOS 14.0, *) {
-            if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-               !content.displays.isEmpty {
-                runtimeVerifiedAccess = true
-                for d in content.displays {
-                    cachedDisplayFilters[d.displayID] = SCContentFilter(display: d, excludingWindows: [])
-                }
-                return true
+        if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+           !content.displays.isEmpty {
+            runtimeVerifiedAccess = true
+            for d in content.displays {
+                cachedDisplayFilters[d.displayID] = SCContentFilter(display: d, excludingWindows: [])
             }
+            return true
         }
         return false
     }
@@ -136,13 +134,12 @@ enum ScreenCapturer {
 
     @MainActor
     private static func captureScreens(_ screens: [NSScreen]) async -> [ScreenSnapshot] {
-        if #available(macOS 14.0, *) {
-            if let sck = await captureViaScreenCaptureKit(screens: screens), !sck.isEmpty {
-                runtimeVerifiedAccess = true
-                return sck
-            }
-            MSnipLog.warning(.capture, "ScreenCaptureKit capture failed for \(screens.count) display(s); falling back to CoreGraphics")
+        if let sck = await captureViaScreenCaptureKit(screens: screens), !sck.isEmpty {
+            runtimeVerifiedAccess = true
+            return sck
         }
+        // ScreenCaptureKit 偶发失败（如显示器刚热插拔）时，用 CoreGraphics 旧接口兜底再抓一次
+        MSnipLog.warning(.capture, "ScreenCaptureKit capture failed for \(screens.count) display(s); falling back to CoreGraphics")
         let legacy = captureViaLegacyCoreGraphics(screens: screens)
         if !legacy.isEmpty {
             runtimeVerifiedAccess = true
@@ -152,7 +149,6 @@ enum ScreenCapturer {
         return legacy
     }
 
-    @available(macOS 14.0, *)
     @MainActor
     private static func ensureDisplayFilters(for screens: [NSScreen]) async -> [CGDirectDisplayID: SCContentFilter]? {
         let neededIDs = screens.compactMap(screenDisplayID)
@@ -179,7 +175,6 @@ enum ScreenCapturer {
         return out
     }
 
-    @available(macOS 14.0, *)
     @MainActor
     private static func captureViaScreenCaptureKit(screens: [NSScreen]) async -> [ScreenSnapshot]? {
         guard let filterMap = await ensureDisplayFilters(for: screens) else { return nil }
@@ -278,8 +273,7 @@ enum ScreenCapturer {
         backdropStyle: BackdropStyle = .none
     ) async -> CGImage? {
         let scale = max(1.0, scaleFactor)
-        if #available(macOS 14.0, *),
-           let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+        if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
            let scWin = content.windows.first(where: { $0.windowID == windowID }) {
             let filter = SCContentFilter(desktopIndependentWindow: scWin)
             let cfg = SCStreamConfiguration()
@@ -319,7 +313,7 @@ enum ScreenCapturer {
 /// 基于 `SCStream` 仅抓取选区矩形，并自动在 `SCContentFilter` 中剔除 `MSnip` 自身全部窗口。
 @MainActor
 final class RegionStreamSampler {
-    private var activeStream: AnyObject?
+    private var activeStream: SCStream?
     private var outputProxy: AnyObject?
     private let captureQueue = DispatchQueue(label: "top.xy.msnip.longshot.capture", qos: .userInteractive)
     private let audioQueue = DispatchQueue(label: "top.xy.msnip.recording.audio", qos: .userInteractive)
@@ -342,11 +336,6 @@ final class RegionStreamSampler {
         stopped = false
         sessionGen &+= 1
         let myGen = sessionGen
-        guard #available(macOS 13.0, *) else {
-            MSnipLog.warning(.capture, "Region stream requires macOS 13+")
-            onError(L("长截图实时流需要 macOS 13.0 及以上系统"))
-            return
-        }
         guard let displayID = ScreenCapturer.screenDisplayID(screen) else {
             MSnipLog.error(.capture, "Region stream: display ID unavailable")
             onError(L("无法识别目标显示器"))
@@ -467,18 +456,13 @@ final class RegionStreamSampler {
 
     func stop() {
         stopped = true
-        if #available(macOS 13.0, *), let stream = activeStream as? SCStream {
-            activeStream = nil
-            outputProxy = nil
-            Task { try? await stream.stopCapture() }
-        } else {
-            activeStream = nil
-            outputProxy = nil
-        }
+        let stream = activeStream
+        activeStream = nil
+        outputProxy = nil
+        if let stream { Task { try? await stream.stopCapture() } }
     }
 }
 
-@available(macOS 13.0, *)
 private final class StreamOutputProxy: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let onFrame: @Sendable (CGImage) -> Void
     private let onPixelBuffer: (@Sendable (CVPixelBuffer) -> Void)?

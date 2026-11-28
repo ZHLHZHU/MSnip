@@ -128,17 +128,8 @@ enum MSnipUITheme {
         ctx.restoreGState()
     }
 
-    private static let legacySymbolFallbacks: [String: String] = [
-        "eraser": "delete.left",
-        "figure.arms.open": "hand.raised",
-        "apple.logo": "laptopcomputer"
-    ]
-
-    /// 跨版本加载 SF Symbol：优先返回原符号，在 macOS 12 缺失 macOS 13+ 符号时自动回落兼容图标
     static func systemSymbol(_ name: String) -> NSImage? {
-        if let img = NSImage(systemSymbolName: name, accessibilityDescription: nil) { return img }
-        guard let fallback = legacySymbolFallbacks[name] else { return nil }
-        return NSImage(systemSymbolName: fallback, accessibilityDescription: nil)
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)
     }
 
     static func menuSymbol(_ name: String, pt: CGFloat = 13) -> NSImage? {

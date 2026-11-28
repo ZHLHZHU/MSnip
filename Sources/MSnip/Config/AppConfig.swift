@@ -246,7 +246,7 @@ struct AppConfig: Codable {
     }
 }
 
-/// 开机自启兼容管理（macOS 13+ 走 SMAppService，macOS 12 自动回退 LaunchAgents plist）
+/// 开机自启管理：优先 SMAppService；注册失败或未以 .app 运行（如 swift run）时回退 LaunchAgents plist
 enum LaunchAtLoginManager {
     private static let agentLabel = "top.xy.msnip.launch"
     private static var cachedEnabled: Bool?
@@ -265,7 +265,7 @@ enum LaunchAtLoginManager {
     static func refreshCache() -> Bool {
         let hasPlist = FileManager.default.fileExists(atPath: plistURL.path)
         let enabled: Bool
-        if #available(macOS 13.0, *), Bundle.main.bundlePath.hasSuffix(".app") {
+        if Bundle.main.bundlePath.hasSuffix(".app") {
             enabled = (SMAppService.mainApp.status == .enabled || hasPlist)
         } else {
             enabled = hasPlist
@@ -276,7 +276,7 @@ enum LaunchAtLoginManager {
 
     @discardableResult
     static func setEnabled(_ enabled: Bool) -> Bool {
-        if #available(macOS 13.0, *), Bundle.main.bundlePath.hasSuffix(".app") {
+        if Bundle.main.bundlePath.hasSuffix(".app") {
             do {
                 if enabled {
                     try SMAppService.mainApp.register()

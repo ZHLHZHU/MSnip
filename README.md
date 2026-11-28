@@ -17,7 +17,7 @@
   <a href="https://github.com/xy-tuoren/MSnip/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/xy-tuoren/MSnip?style=flat-square&label=release&color=0C6EF3"></a>
   <a href="https://github.com/xy-tuoren/MSnip/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/xy-tuoren/MSnip/ci.yml?style=flat-square&label=CI"></a>
   <a href="https://github.com/xy-tuoren/MSnip/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/xy-tuoren/MSnip?style=flat-square&color=E3B341"></a>
-  <img alt="macOS 12+" src="https://img.shields.io/badge/macOS-12%2B-111827?style=flat-square&logo=apple&logoColor=white">
+  <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-111827?style=flat-square&logo=apple&logoColor=white">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-native-F05138?style=flat-square&logo=swift&logoColor=white">
   <img alt="App size under 3 MB" src="https://img.shields.io/badge/app_size-%3C3_MB-6366F1?style=flat-square">
   <img alt="Idle CPU 0%" src="https://img.shields.io/badge/idle_CPU-0%25-0EA5E9?style=flat-square">
@@ -38,7 +38,7 @@
 
 ## 为什么用 MSnip
 
-- **小、省、全**：原生安装包不到 3 MB，而 Electron / Qt 打包的工具动辄几十上百 MB；待机时 CPU 占用为 0，没有任何后台轮询，截图用完立即释放内存；零第三方依赖。截图、贴图、长截图、录屏、OCR、翻译集中在一个菜单栏应用里，一个顶四个。
+- **小、省、全**：Apple 芯片版安装包不到 3 MB，而 Electron / Qt 打包的工具动辄几十上百 MB；待机时 CPU 占用为 0，没有任何后台轮询，截图用完立即释放内存；零第三方依赖。截图、贴图、长截图、录屏、OCR、翻译集中在一个菜单栏应用里，一个顶四个。
 - **截图直接喂给 AI 编程助手**：复制截图后，在 Terminal、Ghostty、iTerm2，或 VS Code、Cursor、JetBrains 的内置终端里按 `⌘V`，贴出来的是图片文件路径，Claude Code、Codex 这类命令行助手可以直接读取；切回微信、Slack、浏览器再按 `⌘V`，贴的仍是图片。
 - **发图前一键打码**：用 macOS 自带的 Vision 在本机识别选区里的 API Key / JWT、邮箱、手机号、身份证号、IP 地址和银行卡号，一键打上马赛克，`⌘Z` 可以撤回。
 - **贴图、暂存架、拼图**：截图可以钉在桌面上对照，支持划词和鼠标穿透；鼠标推到屏幕顶边会滑出暂存架，多选几张就能拼成一张图或合并成 PDF。
@@ -48,7 +48,7 @@
 
 | | **MSnip** | 常见 Electron / 跨平台截图工具 |
 | :--- | :--- | :--- |
-| 安装包体积 | **不到 3 MB** | 数十至上百 MB |
+| 安装包体积 | **不到 3 MB**（Apple 芯片版） | 数十至上百 MB |
 | 待机 CPU | **0%**（事件驱动，没有定时轮询） | Electron 应用常驻多个后台进程 |
 | 运行时依赖 | **无**，只用 macOS 自带框架 | 自带 Electron / Qt 运行时、浏览器内核或 `ffmpeg` |
 | 功能范围 | **截图、贴图、长截图、录屏、OCR、翻译、公式，一个应用** | 往往要装好几个工具搭配 |
@@ -75,8 +75,10 @@ brew install --cask msnip
 
 在 [Releases](https://github.com/xy-tuoren/MSnip/releases/latest) 下载：
 
-- `MSnip-v*-macOS.zip`：通用版，Apple Silicon 与 Intel 都能用（约 3 MB）
-- `MSnip-v*-macOS-arm64.zip`：Apple Silicon 专用版（约 1.4 MB）
+- `MSnip-v*-macOS-arm64.zip`：Apple 芯片（M1 及更新）版（约 1.4 MB）
+- `MSnip-v*-macOS-x86_64.zip`：Intel 芯片版（约 1.7 MB）
+
+不确定自己的 Mac 是哪种芯片：点屏幕左上角的苹果菜单 ›「关于本机」，「芯片」一栏写着 Apple M 开头的就是 Apple 芯片，「处理器」一栏写着 Intel 的就是 Intel。用 Homebrew 安装会自动选对。
 
 解压后拖进「应用程序」文件夹即可。安装包目前还没有经过 Apple 公证，首次打开如果提示「已损坏」或「无法验证开发者」，在终端执行一次：
 
@@ -104,10 +106,7 @@ bash scripts/install.sh --rebuild
 
 ### 系统要求
 
-- macOS 12 Monterey 及以上，Apple Silicon 和 Intel 都支持。部分功能需要更新的系统：
-  - 实况文本划词、录制系统声音：macOS 13+
-  - ScreenCaptureKit 静默抓屏：macOS 14+（更早的系统自动改用兼容方式）
-  - Apple 离线翻译：macOS 15+
+- macOS 14 Sonoma 及以上，Apple 芯片和 Intel 都支持；Apple 离线翻译需要 macOS 15+。macOS 12–13 的用户请继续使用 [v1.0.0](https://github.com/xy-tuoren/MSnip/releases/tag/v1.0.0)。
 - 权限：**屏幕录制**（必需）；**辅助功能**（可选，用于控件级吸附、识别编辑器内置终端和接管冲突的快捷键）。
 - 界面语言：简体中文 / English，默认跟随系统，可在「设置 › 通用 › 界面语言」切换。
 
@@ -174,7 +173,7 @@ MSnip 只待在菜单栏里，不占程序坞。
 - **滚动长截图**（`⌥E` / 截图时按 `L`）：支持向下和向右两个方向，自动去掉固定的顶栏、底栏和侧边栏，`⌘Z` 撤回上一段，拼接错位时会自动纠正。
 - **录屏**（`⌥R` / 截图时按 `V`）：
   - MP4 使用硬件 H.264 编码，清晰度可选标准 / 高清 / 原画（Retina 1:1），帧率可选 30 / 60 / 跟随屏幕刷新率；
-  - 可以录制系统声音（macOS 13+），显示点击波纹和按键提示，录制中能用红笔或激光笔标注；
+  - 可以录制系统声音，显示点击波纹和按键提示，录制中能用红笔或激光笔标注；
   - 录完在裁剪窗口里拖动首尾即可无损裁剪，支持空格播放；
   - GIF 分轻巧 / 标准 / 高清三档，录制时边录边写入磁盘，长时间录制也不会占满内存。
 
@@ -307,7 +306,7 @@ MSnip 不依赖任何第三方库：算法和数据模型放在 `MSnipCore`（�
 swift build                         # 编译检查
 swift run MSnipTests                # 运行单元测试
 bash scripts/bundle.sh              # 打包本机架构版本（不到 3 MB）
-bash scripts/bundle.sh --universal  # 打包通用版本（发布用）
+bash scripts/bundle.sh --arch x86_64 # 打包 Intel 版本（不加参数时打包本机架构）
 ```
 
 ```text
@@ -329,8 +328,8 @@ scripts/
 
 | 项目 | 数值 | 说明 |
 | :--- | :--- | :--- |
-| 本机架构应用（arm64） | 2.8 MB（Zip 1.4 MB） | 打包脚本限制不超过 3 MB |
-| 通用应用（arm64 + x86_64） | 6.4 MB（Zip 3.0 MB） | Releases 与 Homebrew 使用 |
+| Apple 芯片版应用（arm64） | 2.9 MB（Zip 1.4 MB） | 打包脚本限制不超过 3 MB |
+| Intel 版应用（x86_64） | 3.7 MB（Zip 1.7 MB） | 打包脚本限制不超过 4 MB |
 | 应用图标 | 68 KB | 程序生成的矢量图标 |
 | 第三方依赖 | 0 | `Package.swift` 的依赖列表为空 |
 | 待机 CPU | 0%（实测） | 纯事件驱动，没有定时轮询；截图、录屏结束后立即释放全屏图像和临时文件 |

@@ -189,10 +189,7 @@ extension AppController {
 
     func beginMenuInteractiveActivity() {
         guard menuActivityToken == nil else { return }
-        let opts: ProcessInfo.ActivityOptions = {
-            if #available(macOS 13.0, *) { return [.userInteractive, .latencyCritical] }
-            return [.userInitiated, .latencyCritical]
-        }()
+        let opts: ProcessInfo.ActivityOptions = [.userInteractive, .latencyCritical]
         menuActivityToken = ProcessInfo.processInfo.beginActivity(options: opts, reason: "MSnip Interactive Menu Tracking")
     }
 

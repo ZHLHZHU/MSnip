@@ -15,7 +15,7 @@ All in one small menu bar app. Source-available and free for personal use.
   <a href="https://github.com/xy-tuoren/MSnip/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/xy-tuoren/MSnip?style=flat-square&label=release&color=0C6EF3"></a>
   <a href="https://github.com/xy-tuoren/MSnip/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/xy-tuoren/MSnip/ci.yml?style=flat-square&label=CI"></a>
   <a href="https://github.com/xy-tuoren/MSnip/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/xy-tuoren/MSnip?style=flat-square&color=E3B341"></a>
-  <img alt="macOS 12+" src="https://img.shields.io/badge/macOS-12%2B-111827?style=flat-square&logo=apple&logoColor=white">
+  <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-111827?style=flat-square&logo=apple&logoColor=white">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-native-F05138?style=flat-square&logo=swift&logoColor=white">
   <img alt="App size under 3 MB" src="https://img.shields.io/badge/app_size-%3C3_MB-6366F1?style=flat-square">
   <img alt="Idle CPU 0%" src="https://img.shields.io/badge/idle_CPU-0%25-0EA5E9?style=flat-square">
@@ -36,7 +36,7 @@ All in one small menu bar app. Source-available and free for personal use.
 
 ## Why MSnip
 
-- **Tiny, idle, complete**: the native app is under 3 MB, where Electron or Qt tools often weigh tens to hundreds of MB. It uses 0% CPU while idle with no background polling, frees memory as soon as a capture ends, and has zero third-party dependencies. Screenshots, pins, scrolling capture, recording, OCR and translation live in one menu bar app instead of four.
+- **Tiny, idle, complete**: the Apple silicon app is under 3 MB, where Electron or Qt tools often weigh tens to hundreds of MB. It uses 0% CPU while idle with no background polling, frees memory as soon as a capture ends, and has zero third-party dependencies. Screenshots, pins, scrolling capture, recording, OCR and translation live in one menu bar app instead of four.
 - **Screenshots straight into your AI coding tools**: copy a screenshot, then press `⌘V` in Terminal, Ghostty, iTerm2, or the terminal inside VS Code, Cursor or JetBrains, and MSnip pastes a file path that Claude Code, Codex and other CLI agents can read. Paste into Slack, a chat app or a browser and you still get the image.
 - **Redact before you share**: macOS Vision finds API keys / JWTs, emails, phone numbers, national ID numbers, IP addresses and card numbers in the selection, on your Mac, and blurs them in one click. `⌘Z` undoes it.
 - **Pins, Shelf and Collage**: pin a screenshot on your desktop to compare against, select text in it, or let clicks pass through. Push the cursor to the top edge of the screen to open the Shelf, pick a few items and turn them into a collage or a merged PDF.
@@ -46,7 +46,7 @@ All in one small menu bar app. Source-available and free for personal use.
 
 | | **MSnip** | Typical Electron / cross-platform screenshot tools |
 | :--- | :--- | :--- |
-| App size | **under 3 MB** | tens to hundreds of MB |
+| App size | **under 3 MB** (Apple silicon) | tens to hundreds of MB |
 | Idle CPU | **0%** (event-driven, no polling timers) | Electron apps keep several background processes running |
 | Runtime dependencies | **none**, only frameworks that ship with macOS | bundled Electron / Qt runtime, a browser engine or `ffmpeg` |
 | Scope | **capture, pins, scrolling capture, recording, OCR, translation and math in one app** | often several tools working together |
@@ -73,8 +73,10 @@ brew install --cask msnip
 
 From [Releases](https://github.com/xy-tuoren/MSnip/releases/latest):
 
-- `MSnip-v*-macOS.zip`: Universal, for Apple Silicon and Intel (about 3 MB)
-- `MSnip-v*-macOS-arm64.zip`: Apple Silicon only (about 1.4 MB)
+- `MSnip-v*-macOS-arm64.zip`: for Apple silicon (M1 and later), about 1.4 MB
+- `MSnip-v*-macOS-x86_64.zip`: for Intel Macs, about 1.7 MB
+
+Not sure which chip you have? Open the Apple menu › About This Mac: a "Chip" line starting with Apple M means Apple silicon, a "Processor" line mentioning Intel means Intel. Homebrew picks the right one automatically.
 
 Unzip and drag it into Applications. The app is not notarized by Apple yet, so if macOS says it is damaged or from an unidentified developer the first time you open it, run once:
 
@@ -102,10 +104,7 @@ bash scripts/install.sh --rebuild
 
 ### Requirements
 
-- macOS 12 Monterey or later, on Apple Silicon or Intel. Some features need a newer macOS:
-  - Live Text selection in pins and system audio recording: macOS 13+
-  - Silent capture through ScreenCaptureKit: macOS 14+ (older versions fall back automatically)
-  - Apple offline translation: macOS 15+
+- macOS 14 Sonoma or later, on Apple silicon or Intel; Apple offline translation needs macOS 15+. On macOS 12–13, please keep using [v1.0.0](https://github.com/xy-tuoren/MSnip/releases/tag/v1.0.0).
 - Permissions: **Screen Recording** (required); **Accessibility** (optional, for control-level snapping, detecting editor terminals and taking over conflicting shortcuts).
 - Interface language: English / 简体中文, following your system by default. Change it in Settings › General › Language.
 
@@ -172,7 +171,7 @@ MSnip also offers offline privacy redaction, automatic path paste in terminals a
 - **Scrolling capture** (`⌥E`, or `L` while capturing): scrolls down or to the right, removes fixed headers, footers and sidebars, `⌘Z` drops the last segment, and recovers automatically when frames fall out of step.
 - **Recording** (`⌥R`, or `V` while capturing):
   - MP4 uses hardware H.264 at Standard / HD / Original (Retina 1:1) quality, at 30 / 60 fps or your display's refresh rate;
-  - records system audio (macOS 13+), shows click ripples and keystrokes, and lets you draw with a red pen or laser pointer while recording;
+  - records system audio, shows click ripples and keystrokes, and lets you draw with a red pen or laser pointer while recording;
   - trim the start and end losslessly in the trim window, with Space to play;
   - GIF comes in Light / Standard / HD and streams to disk while recording, so long clips don't fill your memory.
 
@@ -305,7 +304,7 @@ MSnip has no third-party dependencies. Algorithms and models live in `MSnipCore`
 swift build                         # compile check
 swift run MSnipTests                # run the unit tests
 bash scripts/bundle.sh              # package for this Mac's architecture (under 3 MB)
-bash scripts/bundle.sh --universal  # package the Universal build (for releases)
+bash scripts/bundle.sh --arch x86_64 # package the Intel build (no flag: this Mac's architecture)
 ```
 
 ```text
@@ -327,8 +326,8 @@ scripts/
 
 | Item | Value | Notes |
 | :--- | :--- | :--- |
-| Native app (arm64) | 2.8 MB (1.4 MB zipped) | the packaging script caps it at 3 MB |
-| Universal app (arm64 + x86_64) | 6.4 MB (3.0 MB zipped) | used by Releases and Homebrew |
+| Apple silicon app (arm64) | 2.9 MB (1.4 MB zipped) | the packaging script caps it at 3 MB |
+| Intel app (x86_64) | 3.7 MB (1.7 MB zipped) | the packaging script caps it at 4 MB |
 | App icon | 68 KB | vector icon drawn in code |
 | Third-party dependencies | 0 | `Package.swift` lists none |
 | Idle CPU | 0% (measured) | fully event-driven, no polling timers; full-screen images and temporary files are released as soon as a capture or recording ends |

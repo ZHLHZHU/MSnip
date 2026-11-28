@@ -50,11 +50,11 @@ enum ClipboardAndSave {
     /// 在访达中打开并高亮定位目标文件（先在点击事件上下文内激活应用，再显式置顶 Finder 突破 macOS 14+ 后台焦点拦截）
     @MainActor
     static func revealInFinder(_ fileURL: URL) {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         NSWorkspace.shared.activateFileViewerSelecting([fileURL])
         let bringFinderFront: @MainActor @Sendable () -> Void = {
             for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder") {
-                _ = app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+                _ = app.activate(options: [.activateAllWindows])
             }
         }
         bringFinderFront()
@@ -363,10 +363,7 @@ enum MediaThumbnailLoader {
             let gen = AVAssetImageGenerator(asset: asset)
             gen.appliesPreferredTrackTransform = true
             gen.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
-            if #available(macOS 13.0, *) {
-                return try? await gen.image(at: .zero).image
-            }
-            return await extractVideoFrameLegacy(generator: gen)
+            return try? await gen.image(at: .zero).image
         }
         let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
         let thumbOpts: [CFString: Any] = [
@@ -377,19 +374,5 @@ enum MediaThumbnailLoader {
         ]
         guard let src = CGImageSourceCreateWithURL(url as CFURL, srcOpts as CFDictionary) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary)
-    }
-
-    nonisolated private static func extractVideoFrameLegacy(generator: AVAssetImageGenerator) async -> CGImage? {
-        await withCheckedContinuation { cont in
-            let lock = NSLock()
-            var resumed = false
-            generator.generateCGImagesAsynchronously(forTimes: [NSValue(time: .zero)]) { _, cg, _, _, _ in
-                lock.lock()
-                let shouldResume = !resumed
-                resumed = true
-                lock.unlock()
-                if shouldResume { cont.resume(returning: cg) }
-            }
-        }
     }
 }

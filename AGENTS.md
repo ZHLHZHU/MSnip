@@ -3,7 +3,7 @@
 ## 1. 项目概览
 - **名称**：`MSnip`（麦截）
 - **定位**：轻量纯原生 macOS 截图、圈记、贴图、滚动长截图、GIF/MP4 录屏、离线 OCR / LaTeX 识别与多引擎原位/流式翻译工具（零第三方依赖）。
-- **兼容性目标**：`macOS 12.0+`（Monterey 及以上），支持 `arm64` + `x86_64` Universal Binary。
+- **兼容性目标**：`macOS 14.0+`（Sonoma 及以上），Apple 芯片（`arm64`）与 Intel（`x86_64`）分别出包，不再打 Universal；不要再为 macOS 14 以下写 `#available` 回退分支。
 
 ## 2. 架构与目录规范
 - `Sources/MSnipCore/`：数据模型、核心几何、像素渲染与媒体算法库（不依赖窗口与全局状态，100% 可单测）：
@@ -31,8 +31,8 @@
   - `System/`：Carbon/CGEventTap 全局热键、剪贴板/保存面板、双管线 Vision 提取器、全局外观协调、权限引导、Toast HUD、悬浮速览卡与诊断日志接入（`DiagnosticLogging`）。
 - `Sources/MSnipTests/`：零外部测试框架依赖的自动化单测套件（兼容仅安装 CommandLineTools 的环境）。
 - `Resources/<语言>.lproj/`：`Localizable.strings`（英文译文表，键为源码中的中文原文）与 `InfoPlist.strings`（权限说明）；`bundle.sh` 去掉整行注释后以 UTF-8 文本拷入 App（比二进制 plist 小约 20%），因此注释必须写在单行 `/* … */` 内。
-- `scripts/`：`bundle.sh`（单文件行数守门、本机单架构/发版 `--universal` 双架构构建、纯矢量图标 `.icns` 生成与签名；本地构建也开启加固运行时，`--release` 改用 Developer ID 签名并公证）、`notarize.sh`（Developer ID 签名、Apple 公证、盖章与 Gatekeeper 复核）、`install.sh`、`setup-cert.sh`、`update-cask.sh`（按 Release 包回写 Cask 的版本号与 SHA256）。
-- `.github/workflows/`：`ci.yml`（行数守门、单测与 Universal 打包）、`release.yml`（推送 `v*` 标签时签名公证、上传草稿 Release 并提 Cask PR；仓库变量 `MSNIP_RELEASE_SIGNING=true` 才运行，配置见 `docs/RELEASING.md`）。
+- `scripts/`：`bundle.sh`（单文件行数守门、按芯片单架构构建（默认本机架构，`--arch x86_64` 交叉编译 Intel 版；arm64 ≤ 3 MB、x86_64 ≤ 4 MB 体积守门）、纯矢量图标 `.icns` 生成与签名；本地构建也开启加固运行时，`--release` 改用 Developer ID 签名并公证）、`notarize.sh`（Developer ID 签名、Apple 公证、盖章与 Gatekeeper 复核）、`install.sh`、`setup-cert.sh`、`update-cask.sh`（按 Release 上 arm64 与 x86_64 两个包生成按芯片分发的 Cask，并核对包内版本与架构）。
+- `.github/workflows/`：`ci.yml`（行数守门、单测与 arm64 / x86_64 打包）、`release.yml`（推送 `v*` 标签时签名公证、上传草稿 Release 并提 Cask PR；仓库变量 `MSNIP_RELEASE_SIGNING=true` 才运行，配置见 `docs/RELEASING.md`）。
 
 ## 3. 代码铁律
 1. **按模块内聚组织（硬护栏 ≤ 800 行）**：同一类或同一完整职责模块优先放在同一文件（推荐 200–600 行），避免为机械凑行数将单模块过度切碎；同时任何 `.swift` 源文件不得超过 800 行，超出时按清晰边界拆分。
@@ -49,9 +49,9 @@
 swift build                             # Debug 编译检查
 swift run MSnipTests                    # 运行全部核心几何/撤销栈/渲染/长图/录屏/翻译单测
 bash scripts/bundle.sh                  # 本机单架构极致瘦身打包（< 3 MB）
-bash scripts/bundle.sh --universal      # 构建 Release 双架构通用二进制（发版用）
-bash scripts/bundle.sh --universal --release  # 发版包：Developer ID 签名 + Apple 公证（需证书与凭据，见 docs/RELEASING.md）
+bash scripts/bundle.sh --arch x86_64    # 交叉编译 Intel 版（≤ 4 MB）；不加参数打本机架构
+bash scripts/bundle.sh --arch arm64 --release  # 发版包：Developer ID 签名 + Apple 公证（需证书与凭据，见 docs/RELEASING.md）
 bash scripts/install.sh                 # 停止旧实例并安装启动至 /Applications/MSnip.app
-bash scripts/update-cask.sh             # 上传 Release 后，把线上 Universal Zip 的 SHA256 写入 Casks/msnip.rb
+bash scripts/update-cask.sh             # 上传 Release 后，用线上 arm64 / x86_64 两个 Zip 重新生成 Casks/msnip.rb
 swift run MSnip --debug-render-settings /tmp/shots --lang en  # 仅 Debug：离屏渲染设置窗口（含各服务/引擎表单与三个弹窗）、权限引导、各工具栏、速览卡、暂存架与拼图窗口，并做截断审计与窗口控制器回收检查（只读，不碰用户配置；有截断退出码 2，控制器未释放退出码 3）
 ```

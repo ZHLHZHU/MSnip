@@ -55,7 +55,7 @@ public enum DelayedCaptureSettings {
     }
 }
 
-/// 截图文件保存格式（零第三方依赖，按当前 macOS `ImageIO` 能力运行时动态探测并优雅兜底，100% 兼容 macOS 12.0+）
+/// 截图文件保存格式（零第三方依赖，按当前 macOS `ImageIO` 能力运行时动态探测并优雅兜底，兼容 macOS 14.0+）
 public enum CaptureExportFormat: String, CaseIterable, Codable, Sendable {
     case png = "png"
     case jpeg = "jpg"
@@ -69,7 +69,7 @@ public enum CaptureExportFormat: String, CaseIterable, Codable, Sendable {
         return Set(raw.map { $0.lowercased() })
     }()
 
-    /// 当前运行系统原生 ImageIO 实际支持编码的格式列表（例如 macOS 12 自动隐藏 AVIF，macOS 13/14+ 自动显示）
+    /// 当前运行系统原生 ImageIO 实际支持编码的格式列表（系统不支持编码的格式自动隐藏，例如 AVIF）
     public static var supportedFormats: [CaptureExportFormat] {
         let available = allCases.filter(\.isSupportedOnCurrentOS)
         return available.isEmpty ? [.png, .jpeg] : available

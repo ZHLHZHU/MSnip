@@ -500,7 +500,7 @@ extension TranslationSettingsWindow {
         recCard.addSubview(cursorSw)
 
         recCard.addHairline(atY: rowH * 4)
-        let audioTip = L("仅对 MP4 生效（macOS 13+ ScreenCaptureKit 原生内录系统声音，自动排除 MSnip 自身提示音）")
+        let audioTip = L("仅对 MP4 生效（ScreenCaptureKit 原生内录系统声音，自动排除 MSnip 自身提示音）")
         addRowLabel(L("MP4 录制系统音频"), y: rowH * 4, height: rowH, in: recCard, toolTip: audioTip)
         let audioSw = GeekToggleSwitch(isOn: false)
         audioSw.toolTip = audioTip

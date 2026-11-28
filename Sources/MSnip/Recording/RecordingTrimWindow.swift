@@ -45,7 +45,15 @@ final class RecordingTrimWindowController: NSObject, NSWindowDelegate {
         self.sourceURL = videoURL
         self.onComplete = completion
         let asset = AVURLAsset(url: videoURL)
-        self.totalSeconds = max(0.2, CMTimeGetSeconds(asset.duration).isFinite ? CMTimeGetSeconds(asset.duration) : 1.0)
+        // 时长要异步读取（同步的 `asset.duration` 已废弃且会阻塞主线程），读到后再建窗
+        Task { @MainActor in
+            let seconds = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 1.0
+            self.showTrimWindow(asset: asset, durationSeconds: seconds, on: screen)
+        }
+    }
+
+    private func showTrimWindow(asset: AVURLAsset, durationSeconds: Double, on screen: NSScreen?) {
+        self.totalSeconds = max(0.2, durationSeconds.isFinite ? durationSeconds : 1.0)
 
         let W: CGFloat = 580, H: CGFloat = 446
         let vf = (screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)

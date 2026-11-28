@@ -13,7 +13,7 @@ struct PinResizeDragState {
     fileprivate weak var chromeView: PinResizeChromeView?
 }
 
-/// 全 macOS 12+ 兼容的 8 向缩放光标工厂（macOS 15+ 优先调用原生系统 `frameResize`，低版本回退矢量斜向双箭头）
+/// 8 向缩放光标工厂（macOS 15+ 优先调用原生系统 `frameResize`，macOS 14 回退矢量斜向双箭头）
 @MainActor
 enum PinResizeCursorFactory {
     private static let nwseFallback: NSCursor = makeDiagonalCursor(nwToSe: true)

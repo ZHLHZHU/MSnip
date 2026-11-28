@@ -249,7 +249,7 @@
 "MP4 录制帧率" = "MP4 frame rate";
 "原刷(%@)" = "Native (%@)";
 "录屏显示鼠标光标" = "Show pointer in recordings";
-"仅对 MP4 生效（macOS 13+ ScreenCaptureKit 原生内录系统声音，自动排除 MSnip 自身提示音）" = "MP4 only (records system audio with ScreenCaptureKit on macOS 13+, excluding MSnip's own sounds)";
+"仅对 MP4 生效（ScreenCaptureKit 原生内录系统声音，自动排除 MSnip 自身提示音）" = "MP4 only (records system audio with ScreenCaptureKit, excluding MSnip's own sounds)";
 "MP4 录制系统音频" = "Record system audio (MP4)";
 "命名、贴图与反馈" = "Naming, Pins & Feedback";
 "支持占位符：{date} {time} {yyyy} {MM} {dd} {HH} {mm} {ss} {w} {h}（留空自动恢复默认）" = "Placeholders: {date} {time} {yyyy} {MM} {dd} {HH} {mm} {ss} {w} {h} (leave empty for the default)";
@@ -783,7 +783,6 @@
 "点击立即截图 · Esc 取消" = "Click to capture now · Esc to cancel";
 
 /* Capture/ScreenCapturer.swift */
-"长截图实时流需要 macOS 13.0 及以上系统" = "Scrolling capture needs macOS 13.0 or later";
 "无法识别目标显示器" = "Couldn't identify the target display";
 "长截图选区过小" = "The scrolling capture area is too small";
 "未找到目标屏幕采集源" = "Couldn't find the display to capture";

@@ -1,6 +1,6 @@
 name: Release
 
-# 推送 v* 标签时：构建原生 arm64 与 Universal 两个包 → Developer ID 签名 → Apple 公证并盖章
+# 推送 v* 标签时：构建 Apple 芯片（arm64）与 Intel（x86_64）两个包 → Developer ID 签名 → Apple 公证并盖章
 # → 上传到草稿 Release → 提交更新 Casks/msnip.rb 的 PR。
 # 仓库变量 MSNIP_RELEASE_SIGNING 为 true 才运行（未开启时本 job 显示为跳过）；
 # 证书与公证凭据放在 release 环境的 Secrets 里，配置步骤见 docs/RELEASING.md。
@@ -90,27 +90,23 @@ jobs:
           security list-keychains -d user | tr -d '"' | xargs security list-keychains -d user -s "$KEYCHAIN"
           printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/notary-key.p8"
 
-      - name: Build, sign and notarize (arm64 + Universal)
+      - name: Build, sign and notarize (arm64 + x86_64)
         env:
           MSNIP_NOTARY_KEY: ${{ runner.temp }}/notary-key.p8
           MSNIP_NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           MSNIP_NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
-          if [ "$(uname -m)" != "arm64" ]; then
-            echo "::error::需要 arm64 runner 才能产出原生 arm64 包"
-            exit 1
-          fi
           OUT="$RUNNER_TEMP/release"
           mkdir -p "$OUT"
-          bash scripts/bundle.sh --release --native
-          cp "dist/MSnip-v$VERSION-macOS-arm64.zip" "$OUT/"
-          bash scripts/bundle.sh --release --universal
-          cp "dist/MSnip-v$VERSION-macOS.zip" "$OUT/"
+          for ARCH in arm64 x86_64; do
+            bash scripts/bundle.sh --release --arch "$ARCH"
+            cp "dist/MSnip-v$VERSION-macOS-$ARCH.zip" "$OUT/"
+          done
 
       - name: Upload to draft release
         run: |
           OUT="$RUNNER_TEMP/release"
-          ZIPS=("$OUT/MSnip-v$VERSION-macOS.zip" "$OUT/MSnip-v$VERSION-macOS-arm64.zip")
+          ZIPS=("$OUT/MSnip-v$VERSION-macOS-arm64.zip" "$OUT/MSnip-v$VERSION-macOS-x86_64.zip")
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "${ZIPS[@]}" --clobber
           else
@@ -138,7 +134,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch --depth=1 origin main
           git checkout -B "$BRANCH" FETCH_HEAD
-          bash scripts/update-cask.sh "$VERSION" --zip "$RUNNER_TEMP/release/MSnip-v$VERSION-macOS.zip" --notarized
+          bash scripts/update-cask.sh "$VERSION" --dir "$RUNNER_TEMP/release" --notarized
           if git diff --quiet -- Casks/msnip.rb; then
             echo "Cask 已是最新，无需 PR"
             exit 0
@@ -151,7 +147,7 @@ jobs:
           fi
           gh pr create --base main --head "$BRANCH" \
             --title "build: update Homebrew Cask to $TAG" \
-            --body "把 Casks/msnip.rb 更新到 $TAG 的公证安装包（SHA256 取自上传到 Release 的同一个文件）。**请先发布草稿 Release $TAG 再合并**：草稿里的安装包外部下载不到，提前合并会让 brew 安装失败。" \
+            --body "把 Casks/msnip.rb 更新到 $TAG 的公证安装包（arm64 与 x86_64 两个 SHA256 都取自上传到 Release 的同一批文件）。**请先发布草稿 Release $TAG 再合并**：草稿里的安装包外部下载不到，提前合并会让 brew 安装失败。" \
             || echo "::warning::未能自动创建 PR（仓库需开启 Settings › Actions › General › Allow GitHub Actions to create and approve pull requests），分支 $BRANCH 已推送，可手动开 PR"
 
       - name: Remove signing material

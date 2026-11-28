@@ -31,7 +31,6 @@ struct OCRRecognitionOutput: @unchecked Sendable {
     }
 }
 
-@available(macOS 13.0, *)
 @MainActor
 enum SharedLiveAnalyzer {
     private static var cached: ImageAnalyzer?
@@ -69,8 +68,8 @@ enum SharedLiveAnalyzer {
 
 /// 高精度离线文字与二维码双管线并行提取引擎：
 /// 1. 文本主干：对 @1x / 小图执行自适应 1.5×~2.5× 超分放大、同色安全留白与 SIMD 温和锐化，再调用
-///    `VNRecognizeTextRequest`（macOS 13+ 锁定 `Revision3` + `.accurate` + 自动语种检测），配合空间重排与双栏/缩进还原；
-/// 2. 实况图层：在 macOS 13+ 并发运行 `VisionKit.ImageAnalyzer` 驱动左侧原图划词交互，同时作为特殊艺术字兜底。
+///    `VNRecognizeTextRequest`（锁定 `Revision3` + `.accurate` + 自动语种检测），配合空间重排与双栏/缩进还原；
+/// 2. 实况图层：并发运行 `VisionKit.ImageAnalyzer` 驱动左侧原图划词交互，同时作为特殊艺术字兜底。
 enum VisionTextExtractor {
     private static let ocrLanguages = ["zh-Hans", "zh-Hant", "en-US", "ja-JP", "ko-KR"]
 
@@ -92,7 +91,7 @@ enum VisionTextExtractor {
             let table = OCRTableFormatter.extractTable(from: observations)
 
             // 若精确 Vision 未检出（如极度艺术字/竖排海报），回退使用 VisionKit transcript 兜底
-            if preserved.isEmpty, #available(macOS 13.0, *), let analysis = liveObj as? ImageAnalysis {
+            if preserved.isEmpty, let analysis = liveObj as? ImageAnalysis {
                 let fallback = OCRTextFormatter.sanitizeLine(analysis.transcript)
                 if !fallback.isEmpty {
                     preserved = fallback
@@ -204,7 +203,7 @@ enum VisionTextExtractor {
 
     @MainActor
     static func analyzeLiveTextOverlay(cgImage: CGImage) async -> AnyObject? {
-        guard #available(macOS 13.0, *), ImageAnalyzer.isSupported else { return nil }
+        guard ImageAnalyzer.isSupported else { return nil }
         var cfg = ImageAnalyzer.Configuration([.text, .machineReadableCode])
         cfg.locales = ["zh-Hans", "zh-Hant", "en-US", "ja-JP"]
         return (try? await SharedLiveAnalyzer.analyze(cgImage, configuration: cfg)) as AnyObject?
@@ -255,10 +254,8 @@ enum VisionTextExtractor {
 
     private static func makeAccurateTextRequest(exactCodeMode: Bool) -> VNRecognizeTextRequest {
         let req = VNRecognizeTextRequest()
-        if #available(macOS 13.0, *) {
-            req.revision = VNRecognizeTextRequestRevision3
-            req.automaticallyDetectsLanguage = true
-        }
+        req.revision = VNRecognizeTextRequestRevision3
+        req.automaticallyDetectsLanguage = true
         req.recognitionLevel = .accurate
         req.usesLanguageCorrection = !exactCodeMode
         req.recognitionLanguages = ocrLanguages

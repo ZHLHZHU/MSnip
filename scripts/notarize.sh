@@ -25,7 +25,7 @@ resolve_identity() {
     local wanted="${MSNIP_SIGN_IDENTITY:-Developer ID Application:}"
     local line
     line="$(security find-identity -v -p codesigning 2>/dev/null | grep -F -- "$wanted" | head -n 1 || true)"
-    [ -n "$line" ] || fail "钥匙串里找不到 Developer ID Application 证书${MSNIP_SIGN_IDENTITY:+（MSNIP_SIGN_IDENTITY=$MSNIP_SIGN_IDENTITY）}"
+    [ -n "$line" ] || fail "钥匙串里找不到 Developer ID Application 证书${MSNIP_SIGN_IDENTITY:+（MSNIP_SIGN_IDENTITY=${MSNIP_SIGN_IDENTITY}）}"
     [[ "$line" == *'"Developer ID Application:'* ]] || fail "发版必须用 Developer ID Application 证书，当前匹配到的是：$(sed 's/.*"\(.*\)".*/\1/' <<<"$line")"
     # 用 SHA-1 指纹签名：钥匙串里有同名证书（例如续期后新旧两张）时不会报「ambiguous」
     awk '{print $2}' <<<"$line"
@@ -86,7 +86,7 @@ RESULT="$(xcrun notarytool submit "$UPLOAD_ZIP" "${NOTARY_ARGS[@]}" --wait --out
 STATUS="$(json_field status "$RESULT")"
 SUBMISSION_ID="$(json_field id "$RESULT")"
 if [ "$STATUS" != "Accepted" ]; then
-    echo "  ❌ 公证未通过：${STATUS:-提交失败}${SUBMISSION_ID:+（submission $SUBMISSION_ID）}" >&2
+    echo "  ❌ 公证未通过：${STATUS:-提交失败}${SUBMISSION_ID:+（submission ${SUBMISSION_ID}）}" >&2
     if [ -n "$SUBMISSION_ID" ]; then
         echo "  ── Apple 公证日志 ──" >&2
         xcrun notarytool log "$SUBMISSION_ID" "${NOTARY_ARGS[@]}" >&2 || true
@@ -96,7 +96,7 @@ if [ "$STATUS" != "Accepted" ]; then
     fi
     exit 1
 fi
-echo "  ✓ 公证通过（submission $SUBMISSION_ID）"
+echo "  ✓ 公证通过（submission ${SUBMISSION_ID}）"
 
 # 盖章把公证票据写进 App，用户离线首次打开也能通过 Gatekeeper
 xcrun stapler staple -q "$APP" || fail "公证票据盖章失败"

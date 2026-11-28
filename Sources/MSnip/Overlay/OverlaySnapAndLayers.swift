@@ -152,35 +152,24 @@ extension OverlayView {
         }
     }
 
-    /// 启动统一 VSync 驱动循环（macOS 14+ 锁定屏幕最高刷新率 `CADisplayLink`，每帧直读实时硬件指针 `NSEvent.mouseLocation`，消除非激活面板事件队列拖尾）
+    /// 启动统一 VSync 驱动循环（`CADisplayLink` 锁定屏幕最高刷新率，每帧直读实时硬件指针 `NSEvent.mouseLocation`，消除非激活面板事件队列拖尾）
     func startOverlayVSync() {
-        guard autoSnap.vsyncLink == nil, autoSnap.vsyncTimer == nil else { return }
-        if #available(macOS 14.0, *) {
-            let link = self.displayLink(target: self, selector: #selector(onOverlayVSyncTick(_:)))
-            let maxFPS = Float(max(60, snapshot.screen.maximumFramesPerSecond))
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: maxFPS, maximum: maxFPS, preferred: maxFPS)
-            link.add(to: .main, forMode: .common)
-            autoSnap.vsyncLink = link
-            return
-        }
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stepOverlayVSync(dt: 1.0 / 60.0) }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        autoSnap.vsyncTimer = timer
+        guard autoSnap.vsyncLink == nil else { return }
+        let link = self.displayLink(target: self, selector: #selector(onOverlayVSyncTick(_:)))
+        let maxFPS = Float(max(60, snapshot.screen.maximumFramesPerSecond))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: maxFPS, maximum: maxFPS, preferred: maxFPS)
+        link.add(to: .main, forMode: .common)
+        autoSnap.vsyncLink = link
     }
 
     func stopOverlayVSync() {
         stopSnapGlide(cancelPendingQuery: true)
-        autoSnap.vsyncTimer?.invalidate(); autoSnap.vsyncTimer = nil
-        if #available(macOS 14.0, *), let dl = autoSnap.vsyncLink as? CADisplayLink {
-            dl.invalidate()
-        }
+        autoSnap.vsyncLink?.invalidate()
         autoSnap.vsyncLink = nil
         autoSnap.lastPolledScreenPoint = nil
     }
 
-    var isOverlayVSyncActive: Bool { autoSnap.vsyncLink != nil || autoSnap.vsyncTimer != nil }
+    var isOverlayVSyncActive: Bool { autoSnap.vsyncLink != nil }
 
     func stopSnapGlide(cancelPendingQuery: Bool = true) {
         if cancelPendingQuery {
@@ -225,7 +214,6 @@ extension OverlayView {
         if !isOverlayVSyncActive { startOverlayVSync() }
     }
 
-    @available(macOS 14.0, *)
     @objc private func onOverlayVSyncTick(_ link: CADisplayLink) {
         let dt = min(0.05, max(0.004, link.duration))
         stepOverlayVSync(dt: dt)

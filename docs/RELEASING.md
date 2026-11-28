@@ -2,7 +2,7 @@
 
 配置完成后，推送 `v*` 标签就会由 `.github/workflows/release.yml` 自动完成以下步骤：
 
-1. 构建原生 arm64 和 Universal 两个安装包。
+1. 构建 Apple 芯片（arm64）和 Intel（x86_64）两个安装包。
 2. 用 Developer ID 签名，开启加固运行时和安全时间戳。
 3. 提交 Apple 公证并把公证票据盖章进 App。
 4. 上传到一个草稿 Release。
@@ -48,7 +48,7 @@
   ```bash
   xcrun notarytool store-credentials msnip-notary \
     --key AuthKey_XXXXXXXXXX.p8 --key-id <Key ID> --issuer <Issuer ID>
-  MSNIP_NOTARY_PROFILE=msnip-notary bash scripts/bundle.sh --release --universal
+  MSNIP_NOTARY_PROFILE=msnip-notary bash scripts/bundle.sh --release --arch arm64   # Intel 版换成 --arch x86_64
   ```
 - **日常构建也用 Developer ID 证书签名（推荐）：** 在 `~/.zshrc` 里加一行：
   ```bash

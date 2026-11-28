@@ -1,26 +1,27 @@
 #!/usr/bin/env bash
-# 发版后运行：下载 GitHub Release 上实际发布的 Universal Zip，把它的版本号与 SHA256 写进 Casks/msnip.rb。
+# 发版后运行：取 GitHub Release 上实际发布的 Apple 芯片（arm64）与 Intel（x86_64）两个 Zip，
+# 按它们的版本号与 SHA256 重新生成 Casks/msnip.rb（Homebrew 按用户的芯片自动选包）。
 #
-# 哈希必须取自用户实际会下载的那个文件：Release 里的 Universal 包由 CI 构建，
-# 本机重新打包得到的 Zip 字节不同，用本机哈希会让所有 brew 用户安装失败。
+# 哈希必须取自用户实际会下载的那个文件：本机重新打包得到的 Zip 字节不同，用本机哈希会让所有 brew 用户安装失败。
 #
-# 用法：bash scripts/update-cask.sh [版本号] [--zip <文件>] [--notarized]
+# 用法：bash scripts/update-cask.sh [版本号] [--dir <目录>] [--notarized]
 #   版本号        省略时读取 scripts/bundle.sh 中的 VERSION
-#   --zip <文件>  不下载，直接对这个文件算哈希；只能传与上传到 Release 的完全相同的文件（发版 workflow 用）
-#   --notarized   发布包已经过 Apple 公证：顺带删掉 Cask 里清除隔离属性的 postflight
+#   --dir <目录>  不下载，直接用该目录下的两个 Zip；只能是与上传到 Release 的完全相同的文件（发版 workflow 用）
+#   --notarized   发布包已经过 Apple 公证：不再生成清除隔离属性的 postflight
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CASK="$ROOT_DIR/Casks/msnip.rb"
+REPO_URL="https://github.com/xy-tuoren/MSnip"
 
 VERSION=""
-LOCAL_ZIP=""
+LOCAL_DIR=""
 NOTARIZED=0
 while [ $# -gt 0 ]; do
     case "$1" in
-        --zip)
-            [ $# -ge 2 ] || { echo "❌ --zip 需要文件路径" >&2; exit 1; }
-            LOCAL_ZIP="$2"
+        --dir)
+            [ $# -ge 2 ] || { echo "❌ --dir 需要目录路径" >&2; exit 1; }
+            LOCAL_DIR="$2"
             shift 2
             ;;
         --notarized) NOTARIZED=1; shift ;;
@@ -34,71 +35,94 @@ if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
     exit 1
 fi
 
-URL_TEMPLATE="$(sed -n 's/^  url "\(.*\)"$/\1/p' "$CASK" | head -n 1)"
-if [ -z "$URL_TEMPLATE" ]; then
-    echo "❌ 未能从 $CASK 读取 url 行" >&2
-    exit 1
-fi
-URL="${URL_TEMPLATE//\#\{version\}/$VERSION}"
-
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
-ZIP="$TMP_DIR/release.zip"
 
-if [ -n "$LOCAL_ZIP" ]; then
-    [ -f "$LOCAL_ZIP" ] || { echo "❌ 找不到 Zip: $LOCAL_ZIP" >&2; exit 1; }
-    [ "$(basename "$LOCAL_ZIP")" = "$(basename "$URL")" ] || {
-        echo "❌ Zip 文件名 $(basename "$LOCAL_ZIP") 与 Cask 下载地址的文件名 $(basename "$URL") 不一致" >&2
-        exit 1
-    }
-    echo "==> 使用本地发布包: $(basename "$LOCAL_ZIP")"
-    cp "$LOCAL_ZIP" "$ZIP"
-else
-    echo "==> 下载线上发布包: $URL"
-    curl -fsSL --retry 3 --proto '=https' -o "$ZIP" "$URL"
-fi
-
-ZIP_VERSION="$(unzip -p "$ZIP" "MSnip.app/Contents/Info.plist" 2>/dev/null \
-    | plutil -extract CFBundleShortVersionString raw -o - - 2>/dev/null || true)"
-if [ "$ZIP_VERSION" != "$VERSION" ]; then
-    echo "❌ 包内 App 版本 '${ZIP_VERSION:-无法读取}' 与目标版本 '$VERSION' 不一致，未修改 Cask" >&2
-    exit 1
-fi
-
-SHA="$(shasum -a 256 "$ZIP" | awk '{print $1}')"
-if [[ ! "$SHA" =~ ^[0-9a-f]{64}$ ]]; then
-    echo "❌ SHA256 计算失败: '$SHA'" >&2
-    exit 1
-fi
-
-sed -E \
-    -e "s/^  version \".*\"$/  version \"$VERSION\"/" \
-    -e "s/^  sha256 .*$/  sha256 \"$SHA\"/" \
-    "$CASK" > "$TMP_DIR/msnip.rb"
-
-if [ "$NOTARIZED" = "1" ]; then
-    # 公证包能直接通过 Gatekeeper，不再需要 postflight 里的 xattr -cr；连同其后的空行一起删除
-    awk '
-        /^  postflight do$/ { skip = 1; next }
-        skip && /^  end$/   { skip = 0; drop_blank = 1; next }
-        skip                { next }
-        drop_blank && /^$/  { drop_blank = 0; next }
-        { drop_blank = 0; print }
-    ' "$TMP_DIR/msnip.rb" > "$TMP_DIR/msnip.notarized.rb"
-    mv "$TMP_DIR/msnip.notarized.rb" "$TMP_DIR/msnip.rb"
-    if grep -q 'postflight\|xattr' "$TMP_DIR/msnip.rb"; then
-        echo "❌ 未能删除 Cask 的 postflight，未修改" >&2
-        exit 1
+# 取得某个架构的 Zip，核对包内版本号与 CPU 架构，输出其 SHA256
+sha_for_arch() {
+    local arch="$1"
+    local name="MSnip-v${VERSION}-macOS-${arch}.zip"
+    local zip="$TMP_DIR/$name"
+    if [ -n "$LOCAL_DIR" ]; then
+        [ -f "$LOCAL_DIR/$name" ] || { echo "❌ 找不到 $LOCAL_DIR/$name" >&2; return 1; }
+        cp "$LOCAL_DIR/$name" "$zip"
+        echo "==> 使用本地发布包: $name" >&2
+    else
+        local url="$REPO_URL/releases/download/v${VERSION}/$name"
+        echo "==> 下载线上发布包: $url" >&2
+        curl -fsSL --retry 3 --proto '=https' -o "$zip" "$url"
     fi
+
+    local zip_version
+    zip_version="$(unzip -p "$zip" "MSnip.app/Contents/Info.plist" 2>/dev/null \
+        | plutil -extract CFBundleShortVersionString raw -o - - 2>/dev/null || true)"
+    if [ "$zip_version" != "$VERSION" ]; then
+        echo "❌ $name 内的 App 版本 '${zip_version:-无法读取}' 与目标版本 '$VERSION' 不一致，未修改 Cask" >&2
+        return 1
+    fi
+    unzip -p "$zip" "MSnip.app/Contents/MacOS/MSnip" > "$TMP_DIR/bin-$arch"
+    local bin_arch
+    bin_arch="$(lipo -archs "$TMP_DIR/bin-$arch" 2>/dev/null || true)"
+    if [ "$bin_arch" != "$arch" ]; then
+        echo "❌ $name 内的可执行文件架构是 '${bin_arch:-无法读取}'，不是 ${arch}，未修改 Cask" >&2
+        return 1
+    fi
+
+    local sha
+    sha="$(shasum -a 256 "$zip" | awk '{print $1}')"
+    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "❌ SHA256 计算失败: '$sha'" >&2; return 1; }
+    echo "$sha"
+}
+
+SHA_ARM="$(sha_for_arch arm64)"
+SHA_INTEL="$(sha_for_arch x86_64)"
+
+POSTFLIGHT=""
+if [ "$NOTARIZED" != "1" ]; then
+    # 未公证的包从浏览器下载会带隔离标记；Homebrew 安装后顺手清除，用户首次打开不被 Gatekeeper 拦下
+    POSTFLIGHT='
+  postflight do
+    system_command "/usr/bin/xattr",
+                   args: ["-cr", "#{appdir}/MSnip.app"],
+                   sudo: false
+  end
+'
 fi
 
-if ! grep -qx "  version \"$VERSION\"" "$TMP_DIR/msnip.rb" || ! grep -qx "  sha256 \"$SHA\"" "$TMP_DIR/msnip.rb"; then
-    echo "❌ Cask 中未找到 version / sha256 行，未修改" >&2
+cat > "$TMP_DIR/msnip.rb" <<EOF
+cask "msnip" do
+  arch arm: "arm64", intel: "x86_64"
+
+  version "$VERSION"
+  sha256 arm:   "$SHA_ARM",
+         intel: "$SHA_INTEL"
+
+  url "$REPO_URL/releases/download/v#{version}/MSnip-v#{version}-macOS-#{arch}.zip"
+  name "MSnip"
+  name "麦截"
+  desc "Pure-native macOS screenshot, annotation, long-shot, GIF/MP4 recorder, OCR/LaTeX, translation & Pin utility"
+  homepage "$REPO_URL"
+
+  depends_on macos: ">= :sonoma"
+
+  app "MSnip.app"
+${POSTFLIGHT}
+  zap trash: [
+    "~/Library/Application Support/MSnip",
+    "~/Library/Caches/top.xy.msnip",
+    "~/Library/LaunchAgents/top.xy.msnip.launch.plist",
+  ]
+end
+EOF
+
+if command -v ruby > /dev/null && ! ruby -c "$TMP_DIR/msnip.rb" > /dev/null 2>&1; then
+    echo "❌ 生成的 Cask 语法有误，未修改" >&2
     exit 1
 fi
 cat "$TMP_DIR/msnip.rb" > "$CASK"
 
 echo "✅ 已更新 Casks/msnip.rb"
-echo "  version: $VERSION"
-echo "  sha256:  $SHA"
+echo "  version:      $VERSION"
+echo "  sha256 arm:   $SHA_ARM"
+echo "  sha256 intel: $SHA_INTEL"
 echo "  记得提交该文件；之后若重新上传了同名 Zip，需要再运行一次本脚本。"
