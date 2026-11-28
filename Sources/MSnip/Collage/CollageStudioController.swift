@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// 精致大画布「拼图与 PDF」工作室（892×568 一体化顶栏浮窗）：
 /// 左侧高清大预览画布 + 原窗口内嵌无弹窗图片编辑器（单张素材与合成拼图双阶段裁剪/旋转/11种标注打码）。
 @MainActor
-final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
+final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDelegate, ReleasableWindowOwner {
     enum StudioMode: Int { case collage = 0, pdfMerge = 1 }
 
     static let presets: [(title: String, gap: Int, pad: Int, radius: Int)] = [
@@ -24,6 +24,8 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
     var historyRingProvider: (() -> CaptureHistoryRing?)?
 
     var window: CollageStudioWindow?
+    var onWindowClosed: (() -> Void)?
+    var isWindowVisible: Bool { window?.isVisible ?? false }
     var rootView, topBarView, topBarDivider: GeekSurfaceView?
     var titleLabel: NSTextField?
     var metaPill: CollageMetaPillView?
@@ -92,6 +94,7 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         resetCollageEdits(); clearDiscardedBackup(); items.removeAll()
         canvasView?.previewImage = nil; canvasView?.pdfPageItems = []
         stripDocView?.subviews.forEach { $0.removeFromSuperview() }
+        onWindowClosed?()
     }
 
     func windowDidResize(_ notification: Notification) { layoutUI() }

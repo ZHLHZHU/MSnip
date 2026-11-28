@@ -20,15 +20,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let pinManager = PinManager()
     var hasDelayedCapture = false
     var hasShelfInitialized = false
-    var hasSettingsInitialized = false
-    var hasCollageInitialized = false
     var hasQuickAccessInitialized = false
     lazy var ocrController: OCRResultController = makeOCRController()
     lazy var latexController: LatexResultController = makeLatexController()
-    lazy var translationSettings: TranslationSettingsWindow = makeTranslationSettings()
+    /// 设置与拼图窗口关闭即释放（见 OnDemandWindowSlot），需要时再重建
+    lazy var settingsSlot = OnDemandWindowSlot { [unowned self] in self.makeTranslationSettings() }
+    var translationSettings: TranslationSettingsWindow { settingsSlot.value }
     lazy var permissionGuide: PermissionGuideController = makePermissionGuide()
     lazy var delayedCapture: DelayedCaptureController = { hasDelayedCapture = true; return DelayedCaptureController() }()
-    lazy var collageStudio: CollageStudioController = makeCollageStudio()
+    lazy var collageSlot = OnDemandWindowSlot { [unowned self] in self.makeCollageStudio() }
+    var collageStudio: CollageStudioController { collageSlot.value }
     lazy var shelfController: ShelfPanelController = makeShelfController()
     lazy var quickAccessOverlay: QuickAccessOverlayController = { hasQuickAccessInitialized = true; return makeQuickAccessOverlay() }()
     var activeSession: OverlaySession?
@@ -123,7 +124,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         config.pinGlowStrength = clamped
         pinManager.defaultGlowStrength = clamped
         if applyToExistingPins { pinManager.applyGlowStrengthToAll(clamped) }
-        if hasSettingsInitialized { translationSettings.modeControls.extra.pinGlowSlider?.value = clamped }
+        settingsSlot.loaded?.modeControls.extra.pinGlowSlider?.value = clamped
         scheduleConfigSave()
     }
 

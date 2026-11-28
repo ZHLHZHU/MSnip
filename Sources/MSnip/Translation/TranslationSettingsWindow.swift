@@ -4,7 +4,7 @@ import MSnipCore
 
 /// 极客简约 3 标签设置窗口（780×600 Carbon Dark HUD，高可读字阶、宽敞留白、实时自动保存）
 @MainActor
-final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, ReleasableWindowOwner {
     enum SettingsTab: Int, CaseIterable {
         case general = 0, shortcuts = 1, ocrAndLatex = 2, translation = 3
         var title: String {
@@ -27,6 +27,8 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var onOpenPermissionGuide: ((PermissionPane?) -> Void)?
 
     var window: GeekSettingsWindowPanel?
+    var onWindowClosed: (() -> Void)?
+    var isWindowVisible: Bool { window?.isVisible ?? false }
     nonisolated(unsafe) private var appearanceObserver: NSObjectProtocol?
     deinit { if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) } }
     var activeTab: SettingsTab = .general
@@ -288,6 +290,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         HotKeyConflictPopover.shared.closeIfShown(); ProviderAddAndPresetPopover.shared.closeIfShown()
         stopLiveHotKeyProbe(restoreHotKeys: true)
         cancelInlineHotKeyRecording(restoreHotKeys: true); commitCurrentFormEdits(); commitOCRAndLatexEdits(); persistDraft(); saveOCRAndLatexConfigs()
+        onWindowClosed?()
     }
 
     func persistDraft() {

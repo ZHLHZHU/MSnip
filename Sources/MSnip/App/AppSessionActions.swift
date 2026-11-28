@@ -32,7 +32,6 @@ extension AppController {
     }
 
     func makeTranslationSettings() -> TranslationSettingsWindow {
-        hasSettingsInitialized = true
         let w = TranslationSettingsWindow()
         w.appConfigProvider = { [weak self] in self?.config ?? AppConfig() }
         w.isPriorityTapActiveProvider = { [weak self] in self?.hotKeyManager.isPriorityTapActive ?? false }
@@ -53,7 +52,7 @@ extension AppController {
                 self.shelfController.applyTheme()
                 self.shelfController.refreshIfVisible()
             }
-            if self.hasCollageInitialized { self.collageStudio.options = self.config.collageOptions }
+            self.collageSlot.loaded?.options = self.config.collageOptions
             self.hotKeyManager.apply(config: self.config)
             self.rebuildMenu()
         }
@@ -64,7 +63,6 @@ extension AppController {
     }
 
     func makeCollageStudio() -> CollageStudioController {
-        hasCollageInitialized = true
         let c = CollageStudioController()
         c.options = config.collageOptions
         c.historyRingProvider = { [weak self] in self?.historyRing }

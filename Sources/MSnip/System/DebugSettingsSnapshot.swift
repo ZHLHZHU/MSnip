@@ -30,12 +30,28 @@ enum DebugSettingsSnapshot {
         TruncationAudit.isRecording = true
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
-        TranslationSettingsWindow().debugRender(to: outDir, suffix: suffix)
-        PermissionGuideController().debugRender(to: outDir, suffix: suffix)
+        // 回收检查：渲染完放掉强引用后，这些控制器必须被销毁（否则说明有循环引用，关窗释放会失效）
+        weak var settingsProbe: TranslationSettingsWindow?
+        weak var guideProbe: PermissionGuideController?
+        weak var collageProbe: CollageStudioController?
+        autoreleasepool {
+            let settings = TranslationSettingsWindow(); settingsProbe = settings
+            settings.debugRender(to: outDir, suffix: suffix)
+            let guide = PermissionGuideController(); guideProbe = guide
+            guide.debugRender(to: outDir, suffix: suffix)
+        }
         renderCustomBars(to: outDir, suffix: suffix)
-        renderCollageStudio(to: outDir, suffix: suffix)
+        autoreleasepool { collageProbe = renderCollageStudio(to: outDir, suffix: suffix) }
         renderPopovers(to: outDir, suffix: suffix)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let leaked = [("TranslationSettingsWindow", settingsProbe != nil), ("PermissionGuideController", guideProbe != nil),
+                      ("CollageStudioController", collageProbe != nil)].filter(\.1).map(\.0)
+        let report = leaked.isEmpty ? "All window controllers were released.\n"
+            : leaked.map { "NOT RELEASED: \($0) is still alive after its window was dropped (retain cycle?)" }.joined(separator: "\n") + "\n"
+        try? report.write(to: outDir.appendingPathComponent("release-report-\(suffix).txt"), atomically: true, encoding: .utf8)
+        print("[release-audit] " + report, terminator: "")
         if TruncationAudit.writeReport(to: outDir, suffix: suffix) > 0 { exit(2) }
+        if !leaked.isEmpty { exit(3) }
         return true
     }
 
@@ -92,10 +108,10 @@ enum DebugSettingsSnapshot {
 
     /// 拼图与 PDF 工作台：拼图模式（网格 + 水印输入）、PDF 模式与窗内编辑器顶栏
     @MainActor
-    private static func renderCollageStudio(to dir: URL, suffix: String) {
+    private static func renderCollageStudio(to dir: URL, suffix: String) -> CollageStudioController {
         let studio = CollageStudioController()
         studio.ensureWindowBuilt()
-        guard let win = studio.window, let root = win.contentView else { return }
+        guard let win = studio.window, let root = win.contentView else { return studio }
         win.delegate = nil
         studio.options.layout = .grid
         studio.options.watermark = .corner
@@ -110,6 +126,7 @@ enum DebugSettingsSnapshot {
             studio.layoutUI()
             writePNG(root, named: "\(suffix)-collage-editor", to: dir, background: GeekTheme.windowBg)
         }
+        return studio
     }
 
     /// 设置里的三个弹窗：目标语种、添加服务 / 大模型预设、热键冲突体检（不探测注册热键，只读系统与运行中应用）
