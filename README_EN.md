@@ -66,8 +66,10 @@ All in one small menu bar app. Source-available and free for personal use.
 
 ```bash
 brew tap xy-tuoren/msnip https://github.com/xy-tuoren/MSnip
-brew install --cask msnip
+brew install --cask xy-tuoren/msnip/msnip
 ```
+
+Upgrade later with `brew upgrade --cask msnip`. Since Homebrew 7, third-party taps are untrusted by default, so the first install uses the full name (which trusts it); if an upgrade complains about an untrusted tap, run `brew trust xy-tuoren/msnip` once.
 
 ### Direct download
 

@@ -68,8 +68,10 @@
 
 ```bash
 brew tap xy-tuoren/msnip https://github.com/xy-tuoren/MSnip
-brew install --cask msnip
+brew install --cask xy-tuoren/msnip/msnip
 ```
+
+以后升级用 `brew upgrade --cask msnip`。Homebrew 7 起第三方仓库默认不受信任，第一次安装要写完整名称（会自动信任）；如果升级时提示 untrusted tap，运行一次 `brew trust xy-tuoren/msnip`。
 
 ### 直接下载
 
