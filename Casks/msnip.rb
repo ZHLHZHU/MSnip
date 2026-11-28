@@ -1,21 +1,25 @@
 cask "msnip" do
-  version "1.0.0"
-  sha256 "3f9c1b2c131774ca1b1a8c88e9a74ebe4934842d5354ddbcc12a726ef518ba6f"
+  arch arm: "arm64", intel: "x86_64"
 
-  url "https://github.com/xy-tuoren/MSnip/releases/download/v#{version}/MSnip-v#{version}-macOS.zip"
+  version "1.1.0"
+  sha256 arm:   "96d4a745b87ab2b8ea938b45cb357916f5c59f539bcc4c6cf108ba00fb7043d7",
+         intel: "f5b507a0b9f90af493f12c954386b015b456578daa285aa55cc5913ff7a93d69"
+
+  url "https://github.com/xy-tuoren/MSnip/releases/download/v#{version}/MSnip-v#{version}-macOS-#{arch}.zip"
   name "MSnip"
   name "麦截"
-  desc "Pure-native macOS screenshot, annotation, long-shot, GIF/MP4 recorder, OCR/LaTeX, translation & Pin utility"
+  desc "Screenshot, annotation, pinning, recording, OCR and translation tool"
   homepage "https://github.com/xy-tuoren/MSnip"
 
-  depends_on macos: ">= :monterey"
+  depends_on macos: :sonoma
 
   app "MSnip.app"
 
-  postflight do
-    system_command "/usr/bin/xattr",
-                   args: ["-cr", "#{appdir}/MSnip.app"],
-                   sudo: false
+  postflight_steps do
+    run "/usr/bin/xattr",
+        args:           ["-dr", "com.apple.quarantine", "{{appdir}}/MSnip.app"],
+        writable_paths: ["MSnip.app"],
+        writable_base:  :appdir
   end
 
   zap trash: [

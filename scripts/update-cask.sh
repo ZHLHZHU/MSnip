@@ -38,19 +38,21 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-# 取得某个架构的 Zip，核对包内版本号与 CPU 架构，输出其 SHA256
+# 取得某个架构的 Zip，核对包内版本号与 CPU 架构，输出其 SHA256。
+# 注意：macOS 自带的 bash 3.2 在 $(...) 里不继承 set -e，所以每一步都显式 `|| return 1`
 sha_for_arch() {
     local arch="$1"
     local name="MSnip-v${VERSION}-macOS-${arch}.zip"
     local zip="$TMP_DIR/$name"
     if [ -n "$LOCAL_DIR" ]; then
         [ -f "$LOCAL_DIR/$name" ] || { echo "❌ 找不到 $LOCAL_DIR/$name" >&2; return 1; }
-        cp "$LOCAL_DIR/$name" "$zip"
+        cp "$LOCAL_DIR/$name" "$zip" || return 1
         echo "==> 使用本地发布包: $name" >&2
     else
         local url="$REPO_URL/releases/download/v${VERSION}/$name"
         echo "==> 下载线上发布包: $url" >&2
-        curl -fsSL --retry 3 --proto '=https' -o "$zip" "$url"
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --proto '=https' -o "$zip" "$url" \
+            || { echo "❌ 下载失败: $url" >&2; return 1; }
     fi
 
     local zip_version
@@ -60,7 +62,7 @@ sha_for_arch() {
         echo "❌ $name 内的 App 版本 '${zip_version:-无法读取}' 与目标版本 '$VERSION' 不一致，未修改 Cask" >&2
         return 1
     fi
-    unzip -p "$zip" "MSnip.app/Contents/MacOS/MSnip" > "$TMP_DIR/bin-$arch"
+    unzip -p "$zip" "MSnip.app/Contents/MacOS/MSnip" > "$TMP_DIR/bin-$arch" || { echo "❌ $name 中找不到 MSnip 可执行文件" >&2; return 1; }
     local bin_arch
     bin_arch="$(lipo -archs "$TMP_DIR/bin-$arch" 2>/dev/null || true)"
     if [ "$bin_arch" != "$arch" ]; then
@@ -69,7 +71,7 @@ sha_for_arch() {
     fi
 
     local sha
-    sha="$(shasum -a 256 "$zip" | awk '{print $1}')"
+    sha="$(shasum -a 256 "$zip" | awk '{print $1}')" || return 1
     [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "❌ SHA256 计算失败: '$sha'" >&2; return 1; }
     echo "$sha"
 }
@@ -80,11 +82,13 @@ SHA_INTEL="$(sha_for_arch x86_64)"
 POSTFLIGHT=""
 if [ "$NOTARIZED" != "1" ]; then
     # 未公证的包从浏览器下载会带隔离标记；Homebrew 安装后顺手清除，用户首次打开不被 Gatekeeper 拦下
+    # Homebrew 7 起旧的 postflight 块已弃用，改用声明式 postflight_steps（run 需声明可写路径）
     POSTFLIGHT='
-  postflight do
-    system_command "/usr/bin/xattr",
-                   args: ["-cr", "#{appdir}/MSnip.app"],
-                   sudo: false
+  postflight_steps do
+    run "/usr/bin/xattr",
+        args:           ["-dr", "com.apple.quarantine", "{{appdir}}/MSnip.app"],
+        writable_paths: ["MSnip.app"],
+        writable_base:  :appdir
   end
 '
 fi
@@ -100,10 +104,10 @@ cask "msnip" do
   url "$REPO_URL/releases/download/v#{version}/MSnip-v#{version}-macOS-#{arch}.zip"
   name "MSnip"
   name "麦截"
-  desc "Pure-native macOS screenshot, annotation, long-shot, GIF/MP4 recorder, OCR/LaTeX, translation & Pin utility"
+  desc "Screenshot, annotation, pinning, recording, OCR and translation tool"
   homepage "$REPO_URL"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "MSnip.app"
 ${POSTFLIGHT}
