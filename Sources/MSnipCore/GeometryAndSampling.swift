@@ -131,6 +131,19 @@ public enum Geometry {
         return r
     }
 
+    /// 内容按比例缩放后居中放进容器时所占的区域，用相对容器的单位坐标（0–1）表示。
+    /// `allowUpscale = false` 时内容最多按原尺寸显示（对应 NSImageView 的 scaleProportionallyDown）；
+    /// 任一尺寸为 0 时返回整块。居中摆放上下（左右）对称，所以结果与坐标原点在上还是在下无关。
+    public static func aspectFitUnitRect(content: CGSize, container: CGSize, allowUpscale: Bool = true) -> CGRect {
+        let full = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard content.width > 0, content.height > 0, container.width > 0, container.height > 0 else { return full }
+        var scale = min(container.width / content.width, container.height / content.height)
+        if !allowUpscale { scale = min(scale, 1) }
+        let w = min(1, content.width * scale / container.width)
+        let h = min(1, content.height * scale / container.height)
+        return CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
+    }
+
     /// 命中检测：判断点 `p` 是否落在给定矩形的八向控制柄上
     public static func hitHandle(at p: CGPoint, in rect: CGRect, tolerance: CGFloat = 7) -> ResizeHandle? {
         for handle in ResizeHandle.allCases {

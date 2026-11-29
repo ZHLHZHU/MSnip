@@ -2,13 +2,15 @@ import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
+import MSnipCore
 import VisionKit
 
 /// 原生实况文本（Live Text）图像容器：
 /// - 自动挂载系统 `ImageAnalysisOverlayView`，直接支持原图 `I` 光标划词复制与链接点击；
-/// - 强制开启 `isSupplementaryInterfaceHidden = true` 隐藏右下角系统自带的「翻译/实况文本」冗余悬浮角标。
+/// - 强制开启 `isSupplementaryInterfaceHidden = true` 隐藏右下角系统自带的「翻译/实况文本」冗余悬浮角标；
+/// - 自己告诉系统原图实际画在哪（`contentsRect(for:)`）：按比例缩放留白时，高亮字块与拖选才能对准文字。
 @MainActor
-final class LiveTextImageView: NSView {
+final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
     let imageView = NSImageView()
     private var overlay: ImageAnalysisOverlayView?
     private var analysisTask: Task<Void, Never>?
@@ -68,6 +70,7 @@ final class LiveTextImageView: NSView {
             ov.trackingImageView = imageView
             ov.preferredInteractionTypes = [.textSelection, .dataDetectors]
             ov.isSupplementaryInterfaceHidden = true
+            ov.delegate = self
             addSubview(ov)
             overlay = ov
         }
@@ -80,6 +83,26 @@ final class LiveTextImageView: NSView {
         analysisTask?.cancel()
     }
 
+    /// 系统图层即使设置了 `trackingImageView`，也按「原图铺满整个视图」换算字块位置（`contentsRect` 恒为整块）。
+    /// 识字窗口左栏按比例缩放、上下或左右留白时，高亮框和拖选会整体偏进留白里，所以按 NSImageView 的缩放方式
+    /// 算出原图实际所占区域（单位坐标，原图始终居中）。拉伸铺满时返回整块，与系统默认一致。
+    func contentsRect(for overlayView: ImageAnalysisOverlayView) -> CGRect {
+        let imageSize = imageView.image?.size ?? .zero
+        switch imageView.imageScaling {
+        case .scaleAxesIndependently:
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        case .scaleProportionallyUpOrDown:
+            return Geometry.aspectFitUnitRect(content: imageSize, container: overlayView.bounds.size)
+        default:
+            return Geometry.aspectFitUnitRect(content: imageSize, container: overlayView.bounds.size, allowUpscale: false)
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        overlay?.setContentsRectNeedsUpdate()
+    }
+
     func setPreviewImageOnly(cgImage: CGImage, logicalSize: NSSize, highlightBlocks: Bool = false) {
         analysisTask?.cancel()
         self.highlightBlocks = highlightBlocks
@@ -87,6 +110,7 @@ final class LiveTextImageView: NSView {
         if let ov = overlay {
             ov.analysis = nil
             ov.isSupplementaryInterfaceHidden = true
+            ov.setContentsRectNeedsUpdate()
         }
     }
 
@@ -97,6 +121,7 @@ final class LiveTextImageView: NSView {
             ov.analysis = analysis
             ov.isSupplementaryInterfaceHidden = true
             ov.selectableItemsHighlighted = highlightBlocks
+            ov.setContentsRectNeedsUpdate()
         }
     }
 
@@ -114,6 +139,7 @@ final class LiveTextImageView: NSView {
             ov.analysis = analysis
             ov.isSupplementaryInterfaceHidden = true
             ov.selectableItemsHighlighted = self.highlightBlocks
+            ov.setContentsRectNeedsUpdate()
         }
     }
 
@@ -129,6 +155,13 @@ final class LiveTextImageView: NSView {
             ov.resetSelection()
         }
     }
+
+    #if DEBUG
+    /// 仅供对位检查：`point` 的 y 从视图顶部量起（与系统图层 `hasText(at:)` 的约定一致，见 `LiveTextAlignmentAudit`）
+    func debugHasText(atPointFromTop point: CGPoint) -> Bool {
+        overlay?.hasText(at: point) ?? false
+    }
+    #endif
 
     func clearAll() {
         analysisTask?.cancel()

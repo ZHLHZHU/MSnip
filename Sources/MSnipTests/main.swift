@@ -29,6 +29,21 @@ private func testGeometry() {
     let d = Geometry.distanceToSegment(point: CGPoint(x: 50, y: 12), a: CGPoint(x: 0, y: 0), b: CGPoint(x: 100, y: 0))
     check(abs(d - 12.0) < 0.001, "点到线段距离应等于垂距")
 
+    // 按比例缩放居中：扁长图放进较高的栏位上下留白，竖长图左右留白，比例相同铺满，不放大时小图按原尺寸居中
+    func near(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) < 1e-6 && abs(a.minY - b.minY) < 1e-6 && abs(a.width - b.width) < 1e-6 && abs(a.height - b.height) < 1e-6
+    }
+    let wide = Geometry.aspectFitUnitRect(content: CGSize(width: 600, height: 100), container: CGSize(width: 460, height: 300))
+    check(near(wide, CGRect(x: 0, y: (1 - 460.0 / 6 / 300) / 2, width: 1, height: 460.0 / 6 / 300)), "扁长图应铺满宽度、上下等量留白")
+    let tall = Geometry.aspectFitUnitRect(content: CGSize(width: 100, height: 400), container: CGSize(width: 400, height: 200))
+    check(near(tall, CGRect(x: 0.4375, y: 0, width: 0.125, height: 1)), "竖长图应铺满高度、左右等量留白")
+    check(near(Geometry.aspectFitUnitRect(content: CGSize(width: 40, height: 30), container: CGSize(width: 400, height: 300)),
+               CGRect(x: 0, y: 0, width: 1, height: 1)), "比例相同的图应铺满")
+    check(near(Geometry.aspectFitUnitRect(content: CGSize(width: 100, height: 50), container: CGSize(width: 400, height: 200), allowUpscale: false),
+               CGRect(x: 0.375, y: 0.375, width: 0.25, height: 0.25)), "不放大时小图应按原尺寸居中")
+    check(near(Geometry.aspectFitUnitRect(content: .zero, container: CGSize(width: 400, height: 300)), CGRect(x: 0, y: 0, width: 1, height: 1)),
+          "尺寸为 0 时应返回整块")
+
     let arrow = Geometry.arrowGeometry(from: .zero, to: CGPoint(x: 100, y: 0), lineWidth: 4.0)
     check(arrow != nil && arrow!.shaftEnd.x < 100.0 && arrow!.headPoints[0] == CGPoint(x: 100, y: 0), "箭杆终点应缩入箭头内部防穿模")
 }

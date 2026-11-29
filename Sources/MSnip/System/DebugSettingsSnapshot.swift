@@ -4,7 +4,8 @@ import Foundation
 import MSnipCore
 
 /// 仅 Debug 构建：`swift run MSnip --debug-render-settings <输出目录> [--lang en]`
-/// 离屏构建设置窗口并把各标签页（含滚动区完整内容）渲染为 PNG，用于检查不同界面语言下的截断与重叠。
+/// 离屏构建设置窗口并把各标签页（含滚动区完整内容）渲染为 PNG，用于检查不同界面语言下的截断与重叠；
+/// 同时做窗口控制器回收检查（退出码 3）与识字窗口实况文本对位检查（退出码 4）。
 /// 全程只读：使用默认配置与内置示例服务，断开窗口代理、不调用 `switchTab` / `close` 等会落盘的方法，也不注册热键或显示窗口。
 enum DebugSettingsSnapshot {
     /// 为 true 时三个设置弹窗只构建内容、不真正弹出（供离屏渲染）
@@ -43,6 +44,7 @@ enum DebugSettingsSnapshot {
         renderCustomBars(to: outDir, suffix: suffix)
         autoreleasepool { collageProbe = renderCollageStudio(to: outDir, suffix: suffix) }
         renderPopovers(to: outDir, suffix: suffix)
+        let liveTextAligned = LiveTextAlignmentAudit.run(to: outDir)
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         let leaked = [("TranslationSettingsWindow", settingsProbe != nil), ("PermissionGuideController", guideProbe != nil),
                       ("CollageStudioController", collageProbe != nil)].filter(\.1).map(\.0)
@@ -52,6 +54,7 @@ enum DebugSettingsSnapshot {
         print("[release-audit] " + report, terminator: "")
         if TruncationAudit.writeReport(to: outDir, suffix: suffix) > 0 { exit(2) }
         if !leaked.isEmpty { exit(3) }
+        if !liveTextAligned { exit(4) }
         return true
     }
 
