@@ -234,19 +234,28 @@ private enum InPlaceTranslateRenderer {
         ctx.draw(base, in: CGRect(x: 0, y: 0, width: w, height: h))
         let sampler = PixelSampler(cgImage: base)
         let isSingleShort = (blocks.count == 1 && blocks[0].lineCount == 1)
+        let W = CGFloat(w), H = CGFloat(h)
+        // 左下角原点（CGContext）与左上角原点（采样器、排版）互换：y 翻转，两次即还原
+        func flipped(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: H - r.maxY, width: r.width, height: r.height) }
+        func sourceRect(_ blk: OCRParagraphBlock) -> CGRect {
+            let lineHPx = max(12, blk.avgLineHeight * H)
+            let padX = max(5, lineHPx * 0.22), padY = max(3, lineHPx * 0.16)
+            let bx = max(2, blk.box.minX * W - padX), by = max(2, blk.box.minY * H - padY)
+            let bx2 = min(W - 2, blk.box.maxX * W + padX), by2 = min(H - 2, blk.box.maxY * H + padY)
+            return CGRect(x: bx, y: by, width: max(8, bx2 - bx), height: max(8, by2 - by))
+        }
+        // 先算出所有段落的原文底色块：译文向外扩时既不能压住别的段落，也不能压住先扩出去的底色块
+        let sourceRects = blocks.map(sourceRect)
+        var placed: [CGRect] = []
 
         for (i, blk) in blocks.enumerated() where translations.indices.contains(i) {
             let text = translations[i].trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
 
-            let lineHPx = max(12, blk.avgLineHeight * CGFloat(h))
-            let padX = max(5, lineHPx * 0.22)
-            let padY = max(3, lineHPx * 0.16)
-            var bx = max(2, blk.box.minX * CGFloat(w) - padX)
-            let by = max(2, blk.box.minY * CGFloat(h) - padY)
-            var bx2 = min(CGFloat(w) - 2, blk.box.maxX * CGFloat(w) + padX)
-            let by2 = min(CGFloat(h) - 2, blk.box.maxY * CGFloat(h) + padY)
-            var rect = CGRect(x: bx, y: by, width: max(8, bx2 - bx), height: max(8, by2 - by))
+            let lineHPx = max(12, blk.avgLineHeight * H)
+            var rect = sourceRects[i]
+            let by = rect.minY, by2 = rect.maxY
+            var bx = rect.minX, bx2 = rect.maxX
 
             // 采样外沿 8 点中位底色，抗文字边缘色污染，自动决定深/浅对比字色
             let bgRGB = samplePerimeterColor(sampler: sampler, rectBottomLeft: rect, imgW: w, imgH: h)
@@ -255,7 +264,7 @@ private enum InPlaceTranslateRenderer {
                 srgbRed: CGFloat(bgRGB.0) / 255.0,
                 green: CGFloat(bgRGB.1) / 255.0,
                 blue: CGFloat(bgRGB.2) / 255.0,
-                alpha: 0.96
+                alpha: 1.0 // 完全盖住原文：半透明会让原文残影透出来，和译文叠在一起
             )
             let fgColor = luma < 138
                 ? CGColor(srgbRed: 0.97, green: 0.97, blue: 0.98, alpha: 1.0)
@@ -275,7 +284,23 @@ private enum InPlaceTranslateRenderer {
                     bx2 = min(CGFloat(w) - 2, bx + expand)
                     rect = CGRect(x: bx, y: by, width: max(8, bx2 - bx), height: max(8, by2 - by))
                 }
+            } else {
+                // 译文按原字号（允许略缩）放不下时，把底色块扩进右侧、再下方的空白处，而不是压小字号挤在原文框里
+                let fitPt = paragraphMaxPoint(lineHeight: lineHPx, scale: sc) * 0.92
+                let others = sourceRects.indices.filter { $0 != i }.map { flipped(sourceRects[$0]) } + placed
+                let grown = TranslationPatchLayout.grow(
+                    flipped(rect),
+                    within: CGRect(x: 2, y: 2, width: W - 4, height: H - 4),
+                    avoiding: others,
+                    step: max(4, (lineHPx * 0.3).rounded()),
+                    isBlank: { isPlain(sampler: sampler, region: $0, like: bgRGB) },
+                    heightNeeded: { width in
+                        paragraphHeight(text: text, pointSize: fitPt, width: width - 8 * sc, centered: false) + 4 * sc
+                    }
+                )
+                rect = flipped(grown)
             }
+            placed.append(flipped(rect))
 
             let radius = min(8 * sc, min(rect.width, rect.height) * 0.18)
             let bgPath = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
@@ -312,20 +337,11 @@ private enum InPlaceTranslateRenderer {
         ctx: CGContext
     ) {
         guard box.width >= 6 * sc, box.height >= 6 * sc else { return }
-        let maxPt = min(max(11.0 * sc, baseLineHeight * 0.80), 44.0 * sc)
+        let maxPt = paragraphMaxPoint(lineHeight: baseLineHeight, scale: sc)
         let minPt: CGFloat = 8.5 * sc
-        let fgKey = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
 
         func makeAttr(_ pt: CGFloat) -> NSAttributedString {
-            let pStyle = NSMutableParagraphStyle()
-            pStyle.lineBreakMode = .byWordWrapping
-            pStyle.lineSpacing = max(1.5, pt * 0.16)
-            pStyle.alignment = centered ? .center : .left
-            return NSAttributedString(string: text, attributes: [
-                .font: NSFont.systemFont(ofSize: pt, weight: .medium),
-                fgKey: fgColor,
-                .paragraphStyle: pStyle
-            ])
+            paragraphAttributes(text: text, pointSize: pt, fgColor: fgColor, centered: centered)
         }
 
         // 二分查找可完整容纳于段落框内的最大字号
@@ -362,6 +378,47 @@ private enum InPlaceTranslateRenderer {
         ctx.textMatrix = .identity
         CTFrameDraw(ctFrame, ctx)
         ctx.restoreGState()
+    }
+
+    /// 译文字号上限：与原文行高相当（行高的 80%），并限制在 11–44 点之间
+    private static func paragraphMaxPoint(lineHeight: CGFloat, scale sc: CGFloat) -> CGFloat {
+        min(max(11.0 * sc, lineHeight * 0.80), 44.0 * sc)
+    }
+
+    private static func paragraphAttributes(text: String, pointSize pt: CGFloat, fgColor: CGColor, centered: Bool) -> NSAttributedString {
+        let pStyle = NSMutableParagraphStyle()
+        pStyle.lineBreakMode = .byWordWrapping
+        pStyle.lineSpacing = max(1.5, pt * 0.16)
+        pStyle.alignment = centered ? .center : .left
+        return NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: pt, weight: .medium),
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): fgColor,
+            .paragraphStyle: pStyle
+        ])
+    }
+
+    /// 译文在给定宽度、字号下排版后的高度
+    private static func paragraphHeight(text: String, pointSize: CGFloat, width: CGFloat, centered: Bool) -> CGFloat {
+        guard width > 1 else { return .greatestFiniteMagnitude }
+        let attr = paragraphAttributes(text: text, pointSize: pointSize, fgColor: CGColor(gray: 0, alpha: 1), centered: centered)
+        let fs = CTFramesetterCreateWithAttributedString(attr)
+        return ceil(CTFramesetterSuggestFrameSizeWithConstraints(
+            fs, CFRange(location: 0, length: 0), nil, CGSize(width: width, height: .greatestFiniteMagnitude), nil
+        ).height)
+    }
+
+    /// 这块区域（左上角原点像素坐标）在原图上是否只有底色：每隔 3 像素取样，任一点与底色差得明显就算有内容
+    private static func isPlain(sampler: PixelSampler, region r: CGRect, like bg: (Int, Int, Int)) -> Bool {
+        let x0 = Int(r.minX.rounded(.down)), x1 = Int(r.maxX.rounded(.up)) - 1
+        let y0 = Int(r.minY.rounded(.down)), y1 = Int(r.maxY.rounded(.up)) - 1
+        guard x1 >= x0, y1 >= y0 else { return true }
+        for y in stride(from: y0, through: y1, by: 3) {
+            for x in stride(from: x0, through: x1, by: 3) {
+                let c = sampler.sampleRGB(px: x, py: y)
+                if max(abs(c.0 - bg.0), abs(c.1 - bg.1), abs(c.2 - bg.2)) > 26 { return false }
+            }
+        }
+        return true
     }
 
     private static func samplePerimeterColor(
