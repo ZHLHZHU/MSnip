@@ -6,10 +6,8 @@
 
 **A native macOS screenshot tool in under 3 MB**
 
-0% idle CPU · Zero dependencies · Captures stay on your Mac by default
-
 Capture & annotate · Pin to desktop · Scrolling capture · Shelf & collage · GIF / MP4 recording · OCR · Translation · Math to LaTeX<br/>
-All in one small menu bar app. Source-available and free for personal use.
+All in one menu bar app. Captures stay on your Mac by default; source-available and free for personal use.
 
 <p>
   <a href="https://github.com/xy-tuoren/MSnip/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/xy-tuoren/MSnip?style=flat-square&label=release&color=0C6EF3"></a>
@@ -36,25 +34,37 @@ All in one small menu bar app. Source-available and free for personal use.
 
 ## Why MSnip
 
-- **Screenshots straight into your AI coding tools**: copy a screenshot, then press `⌘V` in Terminal, Ghostty, iTerm2, or the terminal inside VS Code, Cursor or JetBrains, and MSnip pastes a file path that Claude Code, Codex and other CLI agents can read, with no saving and dragging first. Paste into Slack, a chat app or a browser and you still get the image.
-- **Tiny, idle, complete**: the Apple silicon app is under 3 MB. It uses 0% CPU while idle with no background polling, frees memory as soon as a capture ends, and uses only frameworks that ship with macOS. Screenshots, pins, scrolling capture, recording, OCR, translation and math live in one menu bar app instead of several.
-- **Redact before you share**: macOS Vision finds API keys / JWTs, emails, phone numbers, national ID numbers, IP addresses and card numbers in the selection, on your Mac, and blurs them in one click. `⌘Z` undoes it. Arrows, numbered steps, spotlight and redaction go on in one pass when you write docs or file bugs.
+- **Screenshots straight into your AI coding tools**: copy a screenshot, then press `⌘V` in Terminal, Ghostty, iTerm2, or the terminal inside VS Code, Cursor or JetBrains, and you get a file path that Claude Code, Codex and other CLI agents can read, with no saving and dragging first. Paste into Slack, a chat app or a browser and you still get the image.
+- **Small but complete**: the Apple silicon app is under 3 MB, idles at 0% CPU with no background polling, frees memory as soon as a capture ends, and uses only frameworks that ship with macOS. Screenshots, pins, scrolling capture, recording, OCR, translation and math recognition live in one menu bar app.
+- **Redact before you share**: MSnip finds API keys / JWTs, emails, phone numbers, national ID numbers, IP addresses and card numbers in the selection, on your Mac, and pixelates them in one click; `⌘Z` undoes it. Add arrows, numbered steps and a spotlight, and a doc or bug report is marked up in one pass.
 - **Read foreign text, copy formulas**: capture to extract text or translate in place; tables become Markdown and formulas become LaTeX. Apple's offline OCR and translation work out of the box, and you can plug in OpenAI, Claude, Gemini, DeepSeek and other models, or Baidu, Tencent, Youdao and DeepL.
-- **Pins, Shelf and Collage**: pin a screenshot on your desktop to compare against, select text in it, or let clicks pass through. Push the cursor to the top edge of the screen to open the Shelf, pick a few items and turn them into a collage or a merged PDF.
-- **Scrolling capture and recording**: scroll vertically or horizontally to capture long pages. Record MP4 or GIF with system audio, click and keystroke overlays, and live drawing. Trim the start and end of an MP4 before saving it.
+- **Pins, Shelf and collage**: pin a screenshot on your desktop to compare against, select text in it, or let clicks pass through. Move the pointer to the top edge of the screen to open the Shelf, pick a few items and turn them into a collage or a merged PDF.
+- **Scrolling capture and recording**: capture long pages scrolling vertically or horizontally. Record MP4 or GIF with system audio, click and keystroke overlays and live drawing, and trim the start and end of an MP4 before saving it.
 - **Source-available, no telemetry**: no account and no analytics. Capturing and recognition run locally by default, and API keys you add can live in the macOS Keychain.
 
 ## See it in action
 
-These clips were recorded in MSnip using a fictional atlas, documents, code and configuration.
+These clips were recorded in MSnip. The atlas, documents, code and configuration are made up.
 
-[Menu bar](#menu-bar) · [Top Shelf](#top-shelf) · [Image collage](#image-collage) · [Record and trim](#record-and-trim) · [Translation, LaTeX and redaction](#translation-latex-and-redaction)
+[Translate in place](#translate-in-place) · [Math to LaTeX](#math-to-latex) · [One-click redaction](#one-click-redaction) · [Top Shelf](#top-shelf) · [Image collage](#image-collage) · [Record and trim](#record-and-trim) · [Menu bar](#menu-bar)
 
-### Menu bar
+### Translate in place
 
-Click the MSnip icon in the Mac menu bar to see the capture, OCR, recording and collage commands alongside their shortcuts. `⌥`-click the icon to open the Shelf directly.
+Select a passage and press `Y`. Apple's offline translator puts the translation where each paragraph was, and longer English text expands into the free space beside it. Hold the mouse button to compare with the original.
 
-![Clicking the MSnip icon opens the menu, with the pointer moving from Record Area to Top Shelf](docs/showcase/menu-bar-en.webp)
+![Select a Chinese API guide and press Y: the English translation appears in place of each paragraph, and holding the mouse shows the original](docs/showcase/translate-en.gif)
+
+### Math to LaTeX
+
+Select an equation and press `⇧T` to have a vision model turn it into LaTeX. The result window shows the original on the left and a live preview with the source on the right; check it, then copy.
+
+![Select the softmax equation and press ⇧T: the result window shows the original, a rendered preview and the LaTeX source](docs/showcase/latex-en.gif)
+
+### One-click redaction
+
+Select the output of `cat .env` in a terminal and click Redact. The API key, email address and phone number are masked, and the variable names stay readable.
+
+![The API key, email address and phone number in a terminal's .env output are pixelated](docs/showcase/stills/redaction-en.png)
 
 ### Top Shelf
 
@@ -70,25 +80,17 @@ Click the Shelf’s collage button to see the three maps in a row. Choose **Grid
 
 ### Record and trim
 
-Press `⌥R`, drag around the atlas and press `↩` to start the countdown. You can still click the map tabs inside the recording area. Click the scissors to stop, drag the blue handles to trim both ends and save the MP4. [Play the trimmed clip (4 seconds)](docs/showcase/outputs/coast-atlas-en.mp4)
+Press `⌥R`, drag around the atlas and press `↩` to start the countdown; you can still click the map tabs inside the recording area. Click the scissors to stop, drag the blue handles to trim both ends and save the MP4. [Play the trimmed clip (4 seconds)](docs/showcase/outputs/coast-atlas-en.mp4)
 
 ![Selecting the atlas, recording two tab changes, then clicking the scissors and trimming both ends of the recording](docs/showcase/record-and-trim-en.webp)
 
-### Translation, LaTeX and redaction
+### Menu bar
 
-**Translate in place**: select a passage and press `Y`. Apple's offline translator puts the translation where the original text was, and the English expands into the free space beside it. Hold the mouse button to compare with the original.
+Click the MSnip icon in the Mac menu bar to see the capture, OCR, recording and collage commands with their shortcuts. `⌥`-click the icon to open the Shelf directly.
 
-![Select a Chinese API guide and press Y: the English translation appears in place of each paragraph, and holding the mouse shows the original](docs/showcase/translate-en.gif)
+![Clicking the MSnip icon opens the menu, with the pointer moving from Record Area to Top Shelf](docs/showcase/menu-bar-en.webp)
 
-**Copy an equation as LaTeX**: select an equation and press `⇧T`. A vision model turns it into LaTeX; check it against the original and the live preview, then copy it.
-
-![Select the softmax equation and press ⇧T: the result window shows the original, a rendered preview and the LaTeX source](docs/showcase/latex-en.gif)
-
-**One-click redaction**: select the output of `cat .env` in a terminal and click Redact. The API key, email address and phone number are masked; the variable names stay readable.
-
-![The API key, email address and phone number in a terminal's .env output are pixelated](docs/showcase/stills/redaction-en.png)
-
-The full tours also show scrolling capture, table OCR and drawing while recording. [North Ridge (35 s)](docs/showcase/tour.mp4) · [Apollo 11 (18 s)](docs/showcase/apollo-11/tour.mp4) · [All workflows](docs/showcase/README.md)
+Scrolling capture, table OCR and drawing while recording are in the full tours: [North Ridge (35 s)](docs/showcase/tour.mp4) · [Apollo 11 (18 s)](docs/showcase/apollo-11/tour.mp4) · [All workflows](docs/showcase/README.md)
 
 <p align="center">
   <img src="docs/msnip-settings-en.png" alt="MSnip settings, General tab: appearance, language, launch at login, save location and update checks" width="760"/>
@@ -341,7 +343,7 @@ MSnip uses the PolyForm Noncommercial 1.0.0 license: the source is available, an
 
 ## Development
 
-MSnip has no third-party dependencies. Algorithms and models live in `MSnipCore` (no UI, testable on its own) and the AppKit interface lives in `MSnip`. CI checks that no source file exceeds 800 lines and runs 600+ unit test assertions.
+MSnip has no third-party dependencies. Algorithms and models live in `MSnipCore` (no UI, testable on its own) and the AppKit interface lives in `MSnip`. CI checks that no source file exceeds 800 lines and runs 700+ unit test assertions.
 
 ```bash
 swift build                         # compile check
