@@ -158,8 +158,51 @@ func paeth(_ a: Int, _ b: Int, _ c: Int) -> Int {
     return pb <= pc ? b : c
 }
 
-/// 零依赖高压缩 PNG 编码器（逐行自适应 5 种 PNG 滤镜 + zlib Level 9，零冗余 ICC/元数据块）
-func encodeOptimalPNG(rgba: [UInt8], width: Int, height: Int) -> Data {
+func zlibBest(_ bytes: [UInt8]) -> Data {
+    var destLen = compressBound(uLong(bytes.count))
+    var compressed = [UInt8](repeating: 0, count: Int(destLen))
+    let rc = compressed.withUnsafeMutableBufferPointer { dst in
+        bytes.withUnsafeBufferPointer { src in
+            compress2(dst.baseAddress, &destLen, src.baseAddress, uLong(src.count), Z_BEST_COMPRESSION)
+        }
+    }
+    precondition(rc == Z_OK, "zlib compress2 failed (\(rc))")
+    return Data(compressed[0..<Int(destLen)])
+}
+
+/// 组装 PNG：IHDR + sRGB + 调用方给出的数据块 + IEND，零冗余 ICC/元数据块
+func makePNG(width: Int, height: Int, colorType: UInt8, chunks: [(String, Data)]) -> Data {
+    func appendBE32(_ val: UInt32, to d: inout Data) {
+        var be = val.bigEndian
+        withUnsafeBytes(of: &be) { d.append(contentsOf: $0) }
+    }
+    func appendChunk(_ type: String, payload: Data, to d: inout Data) {
+        let typeBytes = Data(type.utf8)
+        appendBE32(UInt32(payload.count), to: &d)
+        d.append(typeBytes)
+        d.append(payload)
+        var crc = uLong(crc32(0, nil, 0))
+        crc = typeBytes.withUnsafeBytes { crc32(crc, $0.bindMemory(to: Bytef.self).baseAddress, uInt(typeBytes.count)) }
+        if !payload.isEmpty {
+            crc = payload.withUnsafeBytes { crc32(crc, $0.bindMemory(to: Bytef.self).baseAddress, uInt(payload.count)) }
+        }
+        appendBE32(UInt32(crc & 0xFFFF_FFFF), to: &d)
+    }
+
+    var png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    var ihdr = Data()
+    appendBE32(UInt32(width), to: &ihdr)
+    appendBE32(UInt32(height), to: &ihdr)
+    ihdr.append(contentsOf: [8, colorType, 0, 0, 0]) // 8-bit，2 = RGBA 真彩，3 = 调色板
+    appendChunk("IHDR", payload: ihdr, to: &png)
+    appendChunk("sRGB", payload: Data([0]), to: &png) // Perceptual sRGB，避免 macOS 广色域屏幕按未标记色彩空间解码偏移
+    for (type, payload) in chunks { appendChunk(type, payload: payload, to: &png) }
+    appendChunk("IEND", payload: Data(), to: &png)
+    return png
+}
+
+/// 真彩 RGBA PNG（逐行自适应 5 种 PNG 滤镜 + zlib Level 9）：调色板放不下时的兜底
+func encodeRGBAPNG(rgba: [UInt8], width: Int, height: Int) -> Data {
     let bpp = 4
     let stride = width * bpp
     var filtered = [UInt8]()
@@ -195,49 +238,112 @@ func encodeOptimalPNG(rgba: [UInt8], width: Int, height: Int) -> Data {
         filtered.append(UInt8(bestType))
         filtered.append(contentsOf: candidates[bestType])
     }
+    return makePNG(width: width, height: height, colorType: 6, chunks: [("IDAT", zlibBest(filtered))])
+}
 
-    var destLen = compressBound(uLong(filtered.count))
-    var compressed = [UInt8](repeating: 0, count: Int(destLen))
-    let rc = compressed.withUnsafeMutableBufferPointer { dst in
-        filtered.withUnsafeBufferPointer { src in
-            compress2(dst.baseAddress, &destLen, src.baseAddress, uLong(src.count), Z_BEST_COMPRESSION)
+/// 调色板 PNG（PLTE + tRNS，每像素 1 字节）：图标是扁平色块，128px 及以下本来就不到 256 色、完全无损；
+/// 更大的切片只有抗锯齿边缘超出 256 色，在预乘 RGBA 空间按 Ward 准则反复合并代价最小的两色，
+/// 像素占比大的底板、墨色、钴蓝与投影主体都不会被动到。任一像素误差超过 maxError（0–255）时返回 nil。
+func encodePalettePNG(rgba: [UInt8], width: Int, height: Int, maxColors: Int = 256, maxError: Double = 8) -> Data? {
+    let pixelCount = width * height
+    var keyIndex = [UInt32: Int]()
+    var original: [[Double]] = []   // 每种原始颜色的预乘 RGBA
+    var colorOfPixel = [Int](repeating: 0, count: pixelCount)
+    var weight: [Double] = []
+    for p in 0..<pixelCount {
+        let i = p * 4
+        let key = UInt32(rgba[i]) | UInt32(rgba[i + 1]) << 8 | UInt32(rgba[i + 2]) << 16 | UInt32(rgba[i + 3]) << 24
+        if let idx = keyIndex[key] {
+            weight[idx] += 1
+            colorOfPixel[p] = idx
+        } else {
+            let a = Double(rgba[i + 3]) / 255
+            keyIndex[key] = original.count
+            colorOfPixel[p] = original.count
+            original.append([Double(rgba[i]) * a, Double(rgba[i + 1]) * a, Double(rgba[i + 2]) * a, Double(rgba[i + 3])])
+            weight.append(1)
         }
     }
-    precondition(rc == Z_OK, "zlib compress2 failed (\(rc))")
-    compressed.removeSubrange(Int(destLen)..<compressed.count)
 
-    func appendBE32(_ val: UInt32, to d: inout Data) {
-        var be = val.bigEndian
-        withUnsafeBytes(of: &be) { d.append(contentsOf: $0) }
+    let n = original.count
+    var center = original
+    var parent = Array(0..<n)
+    var alive = [Bool](repeating: true, count: n)
+    func mergeCost(_ a: Int, _ b: Int) -> Double {
+        var d = 0.0
+        for j in 0..<4 { let t = center[a][j] - center[b][j]; d += t * t }
+        return weight[a] * weight[b] / (weight[a] + weight[b]) * d
     }
-    func appendChunk(_ type: String, payload: Data, to d: inout Data) {
-        let typeBytes = Data(type.utf8)
-        appendBE32(UInt32(payload.count), to: &d)
-        d.append(typeBytes)
-        d.append(payload)
-        var crc = uLong(crc32(0, nil, 0))
-        crc = typeBytes.withUnsafeBytes { crc32(crc, $0.bindMemory(to: Bytef.self).baseAddress, uInt(typeBytes.count)) }
-        if !payload.isEmpty {
-            crc = payload.withUnsafeBytes { crc32(crc, $0.bindMemory(to: Bytef.self).baseAddress, uInt(payload.count)) }
+    var nearest = [Int](repeating: -1, count: n)
+    var nearestCost = [Double](repeating: .infinity, count: n)
+    func refreshNearest(_ a: Int) {
+        nearest[a] = -1
+        nearestCost[a] = .infinity
+        for b in 0..<n where b != a && alive[b] {
+            let k = mergeCost(a, b)
+            if k < nearestCost[a] { nearestCost[a] = k; nearest[a] = b }
         }
-        appendBE32(UInt32(crc & 0xFFFF_FFFF), to: &d)
+    }
+    if n > maxColors { for a in 0..<n { refreshNearest(a) } }
+    var remaining = n
+    while remaining > maxColors {
+        var a = -1
+        for x in 0..<n where alive[x] && (a < 0 || nearestCost[x] < nearestCost[a]) { a = x }
+        let b = nearest[a]
+        let total = weight[a] + weight[b]
+        for j in 0..<4 { center[a][j] = (center[a][j] * weight[a] + center[b][j] * weight[b]) / total }
+        weight[a] = total
+        alive[b] = false
+        parent[b] = a
+        remaining -= 1
+        for x in 0..<n where alive[x] && (x == a || nearest[x] == a || nearest[x] == b) { refreshNearest(x) }
+        for x in 0..<n where alive[x] && x != a {
+            let k = mergeCost(x, a)
+            if k < nearestCost[x] { nearestCost[x] = k; nearest[x] = a }
+        }
+    }
+    func root(_ x: Int) -> Int { var x = x; while parent[x] != x { x = parent[x] }; return x }
+
+    // 半透明色排在前面：tRNS 只需写到最后一个半透明色，其后的颜色默认不透明
+    let roots = (0..<n).filter { alive[$0] }.sorted { center[$0][3] < center[$1][3] }
+    var slotOfRoot = [Int: UInt8]()
+    var palette: [[UInt8]] = []
+    for r in roots {
+        let a = min(255, max(0, center[r][3].rounded()))
+        let unpremultiply = a > 0 ? 255 / a : 0
+        slotOfRoot[r] = UInt8(palette.count)
+        palette.append([UInt8(min(255, (center[r][0] * unpremultiply).rounded())),
+                        UInt8(min(255, (center[r][1] * unpremultiply).rounded())),
+                        UInt8(min(255, (center[r][2] * unpremultiply).rounded())), UInt8(a)])
+    }
+    let slotOfColor = (0..<n).map { slotOfRoot[root($0)]! }
+    for c in 0..<n {
+        let q = palette[Int(slotOfColor[c])]
+        let qa = Double(q[3]) / 255
+        let decoded = [Double(q[0]) * qa, Double(q[1]) * qa, Double(q[2]) * qa, Double(q[3])]
+        for j in 0..<4 where abs(original[c][j] - decoded[j]) > maxError { return nil }
     }
 
-    var png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-    var ihdr = Data()
-    appendBE32(UInt32(width), to: &ihdr)
-    appendBE32(UInt32(height), to: &ihdr)
-    ihdr.append(contentsOf: [8, 6, 0, 0, 0]) // 8-bit RGBA
-    appendChunk("IHDR", payload: ihdr, to: &png)
-    appendChunk("sRGB", payload: Data([0]), to: &png) // Perceptual sRGB，避免 macOS 广色域屏幕按未标记色彩空间解码偏移
-    appendChunk("IDAT", payload: Data(compressed), to: &png)
-    appendChunk("IEND", payload: Data(), to: &png)
-    return png
+    // 调色板图像逐行不加滤镜（类型 0）压缩率最好：实测比 Sub/Up/Paeth 小 5%–20%
+    var raw = [UInt8]()
+    raw.reserveCapacity(height * (width + 1))
+    for y in 0..<height {
+        raw.append(0)
+        for x in 0..<width { raw.append(slotOfColor[colorOfPixel[y * width + x]]) }
+    }
+    let plte = Data(palette.flatMap { $0[0..<3] })
+    var chunks: [(String, Data)] = [("PLTE", plte)]
+    if let lastTranslucent = palette.lastIndex(where: { $0[3] < 255 }) {
+        chunks.append(("tRNS", Data(palette[0...lastTranslucent].map { $0[3] })))
+    }
+    chunks.append(("IDAT", zlibBest(raw)))
+    return makePNG(width: width, height: height, colorType: 3, chunks: chunks)
 }
 
 var pngCache: [Int: Data] = [:]
 for px in [16, 32, 64, 128, 256, 512, 1024] {
-    pngCache[px] = encodeOptimalPNG(rgba: renderVectorIconRGBA(px: px), width: px, height: px)
+    let rgba = renderVectorIconRGBA(px: px)
+    pngCache[px] = encodePalettePNG(rgba: rgba, width: px, height: px) ?? encodeRGBAPNG(rgba: rgba, width: px, height: px)
 }
 
 if outPath.hasSuffix(".icns") {

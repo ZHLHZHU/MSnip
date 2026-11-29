@@ -104,6 +104,34 @@ private func auditLocalizationTable() {
         }
     }
     check(badValues.isEmpty, "英文译文有误:\n  " + badValues.sorted().prefix(20).joined(separator: "\n  "))
+
+    checkCompressedTableLoading(source: tableURL, expected: raw)
+}
+
+/// 打包后的英文表是 LZMA 压缩的 `Localizable.strings.lzma`：Foundation 压缩与 bundle.sh 所用 compression_tool 产出的文件都要能原样读回
+private func checkCompressedTableLoading(source: URL, expected: [String: String]) {
+    check(MSnipL10n.loadTable(contentsOf: source) == expected, "未压缩的 .strings 应原样解析")
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("msnip-l10n-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let viaFoundation = dir.appendingPathComponent("foundation.strings.lzma")
+    if let data = try? Data(contentsOf: source), let packed = try? (data as NSData).compressed(using: .lzma) {
+        try? (packed as Data).write(to: viaFoundation)
+    }
+    check(MSnipL10n.loadTable(contentsOf: viaFoundation) == expected, "Foundation LZMA 压缩的译文表应原样读回")
+
+    let tool = URL(fileURLWithPath: "/usr/bin/compression_tool")
+    guard FileManager.default.isExecutableFile(atPath: tool.path) else { return }
+    let viaTool = dir.appendingPathComponent("tool.strings.lzma")
+    let process = Process()
+    process.executableURL = tool
+    process.arguments = ["-encode", "-a", "lzma", "-i", source.path, "-o", viaTool.path]
+    try? process.run()
+    process.waitUntilExit()
+    check(process.terminationStatus == 0 && MSnipL10n.loadTable(contentsOf: viaTool) == expected,
+          "bundle.sh 用 compression_tool 压缩的译文表应能原样读回")
+    check(MSnipL10n.loadTable(contentsOf: dir.appendingPathComponent("missing.strings.lzma")) == nil, "文件不存在时应返回 nil")
 }
 
 /// 从 Swift 源码中提取 `L("…")` 的键（按 Swift 转义规则还原），并报告无法静态审计的调用

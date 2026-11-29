@@ -97,11 +97,13 @@ cp "$FINAL_BIN" "$MACOS_DIR/$APP_NAME"
 rm -f "$FINAL_BIN"
 chmod +x "$MACOS_DIR/$APP_NAME"
 
-echo "==> [3/5] 生成纯矢量高压缩应用图标 AppIcon.icns 并编译本地化文案..."
+echo "==> [3/5] 生成纯矢量调色板 PNG 应用图标 AppIcon.icns 并编译本地化文案..."
 swift "$ROOT_DIR/scripts/generate-icon.swift" "$RES_DIR/AppIcon.icns"
 # Resources/<语言>.lproj/*.strings 以 UTF-8 文本打包并去掉整行注释与空行：
 # 二进制 plist 会把含「·」「…」等非 ASCII 字符的英文整串存成 UTF-16，反而比 UTF-8 文本大约 20%。
 # 打包后再校验语法与条目数，与源文件不一致直接中断。
+# Localizable.strings 只由 MSnipL10n 自己读取，再用 LZMA 压成 Localizable.strings.lzma（约省 2/3）；
+# InfoPlist.strings 由系统读取，必须保持原样。
 for LPROJ in "$ROOT_DIR"/Resources/*.lproj; do
     LPROJ_DEST="$RES_DIR/$(basename "$LPROJ")"
     mkdir -p "$LPROJ_DEST"
@@ -113,6 +115,15 @@ for LPROJ in "$ROOT_DIR"/Resources/*.lproj; do
         if ! plutil -lint -s "$OUT" || [ "$SRC_N" = "0" ] || [ "$SRC_N" != "$OUT_N" ]; then
             echo "  ❌ 本地化文件语法错误或条目丢失: $STRINGS ($SRC_N → $OUT_N)" >&2
             exit 1
+        fi
+        if [ "$(basename "$STRINGS")" = "Localizable.strings" ]; then
+            compression_tool -encode -a lzma -i "$OUT" -o "$OUT.lzma"
+            compression_tool -decode -a lzma -i "$OUT.lzma" -o "$OUT.check"
+            if ! cmp -s "$OUT" "$OUT.check"; then
+                echo "  ❌ 译文表 LZMA 压缩后无法还原: $STRINGS" >&2
+                exit 1
+            fi
+            rm -f "$OUT" "$OUT.check"
         fi
     done
 done

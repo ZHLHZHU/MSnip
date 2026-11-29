@@ -32,11 +32,23 @@ public enum MSnipL10n {
     /// 导致选了简体中文仍显示英文。
     private static let englishTable: [String: String]? = {
         guard shouldUseEnglish(preferredLocalizations: Bundle.main.preferredLocalizations),
-              let path = Bundle.main.path(forResource: "Localizable", ofType: "strings", inDirectory: nil, forLocalization: "en") else {
+              let url = Bundle.main.url(forResource: "Localizable.strings", withExtension: "lzma", subdirectory: nil, localization: "en")
+                ?? Bundle.main.url(forResource: "Localizable", withExtension: "strings", subdirectory: nil, localization: "en") else {
             return nil
         }
-        return NSDictionary(contentsOfFile: path) as? [String: String]
+        return loadTable(contentsOf: url)
     }()
+
+    /// 读取 `.strings` 译文表。`bundle.sh` 打包时用 LZMA 把英文表压成 `Localizable.strings.lzma`（93 KB → 约 29 KB），
+    /// 这里按扩展名先解压（连同解析约 3 ms，进程内只做一次）；未压缩的 `.strings` 原样解析
+    public static func loadTable(contentsOf url: URL) -> [String: String]? {
+        guard var data = try? Data(contentsOf: url) else { return nil }
+        if url.pathExtension == "lzma" {
+            guard let raw = try? (data as NSData).decompressed(using: .lzma) as Data else { return nil }
+            data = raw
+        }
+        return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: String]
+    }
 
     private static var bundleUsesEnglish: Bool { englishTable != nil }
 
