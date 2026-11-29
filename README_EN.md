@@ -44,9 +44,10 @@ All in one menu bar app. Captures stay on your Mac by default; source-available 
 
 ## See it in action
 
-These clips were recorded in MSnip. The atlas, documents, code and configuration are made up.
+These clips were recorded in MSnip using sample field notes, maps, code and configuration files.
 
-[Translate in place](#translate-in-place) · [Math to LaTeX](#math-to-latex) · [One-click redaction](#one-click-redaction) · [Top Shelf](#top-shelf) · [Image collage](#image-collage) · [Record and trim](#record-and-trim) · [Menu bar](#menu-bar)
+[Translate in place](#translate-in-place) · [Math to LaTeX](#math-to-latex) · [One-click redaction](#one-click-redaction) · [Table OCR](#table-ocr) · [Scrolling capture](#scrolling-capture)<br/>
+[Open the Shelf from the menu bar](#open-the-shelf-from-the-menu-bar) · [Select items on the Shelf](#top-shelf) · [Image collage](#image-collage) · [Record and trim](#record-and-trim) · [Draw while recording](#draw-while-recording)
 
 ### Translate in place
 
@@ -66,6 +67,26 @@ Select the output of `cat .env` in a terminal and click Redact. The API key, ema
 
 ![The API key, email address and phone number in a terminal's .env output are pixelated](docs/showcase/stills/redaction-en.png)
 
+### Table OCR
+
+Press `⌥A` to select the table, then `⌘O` to open the text recognition window. Click **Copy Table** and paste into a note with `⌘V`. The three stations, their elevations and their distances keep their rows and columns in Markdown.
+
+![Selecting the field log, clicking Copy Table and pasting all three columns into a Markdown note](docs/showcase/table-ocr-en.webp)
+
+### Scrolling capture
+
+Press `⌥E`, select the list and scroll down. The preview on the right grows as you scroll. All 18 stations in this field log fit into one image, with the header appearing only once. [View the full 832 × 1688 PNG](docs/showcase/outputs/trail-log.png)
+
+![The Chinese field log scrolls to station 18 as the preview grows, followed by the exported image and close-ups of its first and last rows](docs/showcase/scrolling-capture.webp)
+
+<a name="menu-bar"></a>
+
+### Open the Shelf from the menu bar
+
+Click the small **MSnip camera icon** on the right side of your Mac’s menu bar, then choose **Top Shelf**. The Shelf slides down with recent screenshots and files you’ve dragged in. Here it holds three maps you can select for a collage.
+
+![The pointer clicks the highlighted MSnip icon, chooses Top Shelf and reveals three map cards along the top edge](docs/showcase/menu-bar-en.webp)
+
 ### Top Shelf
 
 Rest the pointer at the top edge of the screen to open the Shelf. Hold `⌘` and click Breakwater, Tide pools and Lookout. The 1, 2 and 3 on the cards show the order they’ll appear in the collage.
@@ -80,17 +101,33 @@ Click the Shelf’s collage button to see the three maps in a row. Choose **Grid
 
 ### Record and trim
 
-Press `⌥R`, drag around the atlas and press `↩` to start the countdown; you can still click the map tabs inside the recording area. Click the scissors to stop, drag the blue handles to trim both ends and save the MP4. [Play the trimmed clip (4 seconds)](docs/showcase/outputs/coast-atlas-en.mp4)
+Press `⌥R`, drag around the atlas and press `↩` to start the countdown; you can still click the map tabs inside the recording area. Click the scissors to stop, drag the blue handles to trim both ends and save the MP4. [Download the trimmed MP4 (4 seconds)](docs/showcase/outputs/coast-atlas-en.mp4?raw=true)
 
 ![Selecting the atlas, recording two tab changes, then clicking the scissors and trimming both ends of the recording](docs/showcase/record-and-trim-en.webp)
 
-### Menu bar
+### Draw while recording
 
-Click the MSnip icon in the Mac menu bar to see the capture, OCR, recording and collage commands with their shortcuts. `⌥`-click the icon to open the Shelf directly.
+Click the pen on the recording toolbar and drag to mark what you’re talking about. The pen circles the top of the rocket. The last shot plays back the exported MP4 with the same circle in place. [Launch photo courtesy of NASA](https://www.nasa.gov/mission/apollo-11/)
 
-![Clicking the MSnip icon opens the menu, with the pointer moving from Record Area to Top Shelf](docs/showcase/menu-bar-en.webp)
+![A red stroke circles the top of the Apollo 11 rocket while the timer runs, then the same mark appears in the exported MP4](docs/showcase/apollo-11/recording-ink.webp)
 
-Scrolling capture, table OCR and drawing while recording are in the full tours: [North Ridge (35 s)](docs/showcase/tour.mp4) · [Apollo 11 (18 s)](docs/showcase/apollo-11/tour.mp4) · [All workflows](docs/showcase/README.md)
+<details>
+<summary>Watch the full North Ridge tour here (35 seconds)</summary>
+
+![The full trail workflow, from annotation, table OCR and scrolling capture to the Shelf, collage and video trimming](docs/showcase/north-ridge-tour.webp)
+
+[Download the North Ridge MP4](docs/showcase/tour.mp4?raw=true)
+
+</details>
+
+<details>
+<summary>Watch the full Apollo 11 tour here (18 seconds)</summary>
+
+![The full Apollo 11 recording, trimming and OCR workflow, including copying the launch and splashdown dates](docs/showcase/apollo-11/apollo-11-tour.webp)
+
+[Download the Apollo 11 MP4](docs/showcase/apollo-11/tour.mp4?raw=true)
+
+</details>
 
 <p align="center">
   <img src="docs/msnip-settings-en.png" alt="MSnip settings, General tab: appearance, language, launch at login, save location and update checks" width="760"/>

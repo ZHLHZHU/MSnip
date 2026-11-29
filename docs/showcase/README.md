@@ -18,10 +18,10 @@ Recorded in MSnip 1.2.0. The same three fictional maps appear on the Shelf, in t
 
 | 操作 / Workflow | 中文界面 | English UI | 成品 / Result |
 | --- | --- | --- | --- |
-| 点图标，找到录屏和暂存架 / Open the menu and find Record Area and Top Shelf | [菜单栏](menu-bar.webp) | [Menu bar](menu-bar-en.webp) | — |
+| 单击麦截图标 → 点「顶部暂存架」→ 三张地图滑出 / Click MSnip, choose Top Shelf and reveal three map cards | [菜单栏](menu-bar.webp) | [Menu bar](menu-bar-en.webp) | — |
 | 鼠标碰顶，按 ⌘ 点选三张图 / Open the Shelf from the top edge and ⌘-click three maps in order | [暂存架](top-shelf.webp) | [Top Shelf](top-shelf-en.webp) | — |
 | 从横排切到网格并保存 / Switch from a row to a grid and save | [多图拼接](collage.webp) | [Image collage](collage-en.webp) | [中文 PNG](outputs/coast-atlas.png) · [English PNG](outputs/coast-atlas-en.png) |
-| 框选、切换图页、裁剪首尾 / Record two tab changes and trim both ends | [区域录屏](record-and-trim.webp) | [Record and trim](record-and-trim-en.webp) | [中文 MP4](outputs/coast-atlas.mp4) · [English MP4](outputs/coast-atlas-en.mp4) |
+| 框选、切换图页、裁剪首尾 / Record two tab changes and trim both ends | [区域录屏](record-and-trim.webp) | [Record and trim](record-and-trim-en.webp) | [中文 MP4](outputs/coast-atlas.mp4?raw=true) · [English MP4](outputs/coast-atlas-en.mp4?raw=true) |
 
 ## 截图翻译 · Translate in place
 
@@ -55,11 +55,19 @@ One click masks the demo API key, email address and phone number while keeping t
 
 ## 更多操作 · More workflows
 
-![滚动经过 18 个站点，右侧实时显示拼接进度 / Live stitching through 18 survey stations](scroll.gif)
+![截取三站巡检表，复制表格，再粘贴进 Markdown 笔记 / Copy a three-station survey into a Markdown note](table-ocr.webp)
+
+[English UI · Copy Table and paste into a note](table-ocr-en.webp) · [粘贴后的表格](outputs/field-notes.md) · [English Markdown result](outputs/field-notes-en.md)
+
+![滚过 18 个站点，右侧预览逐步变长，最后显示导出的长图 / Live stitching through 18 stations and the exported PNG](scrolling-capture.webp)
 
 [滚动拼接过程 / Live preview](stills/scroll-preview.png) · [完整长图 / Full stitched log](outputs/trail-log.png)
 
-[▶ 北岭步道完整实录 · North Ridge tour (35 s)](tour.mp4)
+**北岭步道完整实录 · North Ridge tour (35 s)**
+
+![北岭步道从截图标注到录屏裁剪 / Full North Ridge workflow from annotation to video trimming](north-ridge-tour.webp)
+
+[下载 MP4 / Download MP4](tour.mp4?raw=true)
 
 | 时间 / Time | 操作 / Workflow | 截图 / Still |
 | --- | --- | --- |
@@ -68,9 +76,17 @@ One click masks the demo API key, email address and phone number while keeping t
 | 0:23 | 逐页查看合并后的 PDF / Preview the merged PDF | [分页预览 / PDF pages](stills/pdf-pages.png) |
 | 0:29 | 拖动手柄裁剪录屏 / Trim the recording with timeline handles | [时间轴 / Timeline](stills/trim-timeline.png) |
 
-[![录屏时用红笔圈出火箭顶部 / Marking the rocket during recording](apollo-11/stills/recording-ink.jpg)](apollo-11/tour.mp4)
+**录屏画笔 · Draw while recording**
 
-[▶ 阿波罗 11 号录屏与识字 · Apollo 11 tour (18 s)](apollo-11/tour.mp4)
+![录制时用红笔圈出火箭，再看导出的 MP4 / Circle the rocket and see the same mark in the exported clip](apollo-11/recording-ink.webp)
+
+[查看录制工具栏 / Recording toolbar still](apollo-11/stills/recording-ink.jpg)
+
+**阿波罗 11 号完整实录 · Apollo 11 tour (18 s)**
+
+![阿波罗 11 号录屏圈画、裁剪和日期识字 / Full Apollo 11 drawing, trimming and date recognition workflow](apollo-11/apollo-11-tour.webp)
+
+[下载 MP4 / Download MP4](apollo-11/tour.mp4?raw=true)
 
 发射照片与任务日期来自 NASA，录屏与圈记由 MSnip 项目制作。Launch photo and mission dates courtesy of NASA. Recordings and annotations by MSnip. [NASA · Apollo 11](https://www.nasa.gov/mission/apollo-11/)
 
