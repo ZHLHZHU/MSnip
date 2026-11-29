@@ -520,7 +520,15 @@ final class LatexPreviewWebView: NSView, WKNavigationDelegate {
         webView.evaluateJavaScript("window.renderMSnipLatex(\(jsLiteral));", completionHandler: nil)
     }
 
-    private static let shellHTML = #"""
+    /// 预览网页：占位文字随界面语言（模板里写的是中文原文）
+    private static var shellHTML: String {
+        let placeholder = L("公式渲染预览")
+            .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "'", with: "&#39;")
+        return shellTemplate.replacingOccurrences(of: "公式渲染预览", with: placeholder)
+    }
+
+    private static let shellTemplate = #"""
     <!doctype html><html><head><meta charset="utf-8">
     <style>
       *{box-sizing:border-box;margin:0;padding:0}
