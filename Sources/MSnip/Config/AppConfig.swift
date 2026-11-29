@@ -232,7 +232,28 @@ struct AppConfig: Codable {
         }
     }
 
-    func save() {
+    private static let writeQueue = DispatchQueue(label: "top.xy.msnip.config.write", qos: .utility)
+    @MainActor private static var pendingWrite: DispatchWorkItem?
+
+    @MainActor func scheduleSave() {
+        Self.pendingWrite?.cancel()
+        let work = DispatchWorkItem { self.writeToDisk() }
+        Self.pendingWrite = work
+        Self.writeQueue.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    @MainActor func save() {
+        Self.pendingWrite?.cancel()
+        Self.pendingWrite = nil
+        // 旧快照可能已经开始写入。新值排到同一串行队列，返回时一定已最后写入。
+        Self.writeQueue.sync { writeToDisk() }
+    }
+
+    @MainActor func flushPendingSave() {
+        if Self.pendingWrite != nil { save() }
+    }
+
+    private func writeToDisk() {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {

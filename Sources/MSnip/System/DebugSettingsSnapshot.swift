@@ -5,7 +5,7 @@ import MSnipCore
 
 /// 仅 Debug 构建：`swift run MSnip --debug-render-settings <输出目录> [--lang en]`
 /// 离屏构建设置窗口并把各标签页（含滚动区完整内容）渲染为 PNG，用于检查不同界面语言下的截断与重叠；
-/// 同时做窗口控制器回收检查（退出码 3）与识字窗口实况文本对位检查（退出码 4）。
+/// 同时检查窗口控制器回收（退出码 3）、实况文本对位（退出码 4）与设置表单联动（退出码 5）。
 /// 全程只读：使用默认配置与内置示例服务，断开窗口代理、不调用 `switchTab` / `close` 等会落盘的方法，也不注册热键或显示窗口。
 enum DebugSettingsSnapshot {
     /// 为 true 时三个设置弹窗只构建内容、不真正弹出（供离屏渲染）
@@ -35,9 +35,11 @@ enum DebugSettingsSnapshot {
         weak var settingsProbe: TranslationSettingsWindow?
         weak var guideProbe: PermissionGuideController?
         weak var collageProbe: CollageStudioController?
+        var formFailures: [String] = []
         autoreleasepool {
             let settings = TranslationSettingsWindow(); settingsProbe = settings
             settings.debugRender(to: outDir, suffix: suffix)
+            formFailures = settings.debugCheckFormBindings()
             let guide = PermissionGuideController(); guideProbe = guide
             guide.debugRender(to: outDir, suffix: suffix)
         }
@@ -55,6 +57,10 @@ enum DebugSettingsSnapshot {
         if TruncationAudit.writeReport(to: outDir, suffix: suffix) > 0 { exit(2) }
         if !leaked.isEmpty { exit(3) }
         if !liveTextAligned { exit(4) }
+        if !formFailures.isEmpty {
+            for failure in formFailures { print("[settings-audit] FAIL: \(failure)") }
+            exit(5)
+        }
         return true
     }
 
@@ -282,6 +288,43 @@ extension TranslationSettingsWindow {
             write(doc, named: "\(suffix)-1-canvas-scroll\(i)", to: dir)
         }
         // 不调用 close()：进程随即退出，避免任何收尾保存逻辑
+    }
+
+    /// 所有截图完成后，用虚构凭据、内存配置驱动真实控件，不调用任何配置写盘入口。
+    func debugCheckFormBindings() -> [String] {
+        guard window != nil, let preview = modeControls.extra.filenamePreviewLabel,
+              let field = modeControls.extra.filenameField else { return ["Settings form unavailable"] }
+        var failures: [String] = []
+        let firstRow = draft.profiles.count
+        for key in ["fixture-a", "fixture-b"] {
+            var profile = TranslationProviderProfile.makePreset(.openAICompatible)
+            profile.apiKey = key
+            draft.profiles.append(profile)
+        }
+        tableView.reloadData()
+        tableView.selectRowIndexes(IndexSet(integer: firstRow), byExtendingSelection: false)
+        toggleAPIKeyVisibility()
+        if apiKeyPlainBox.isHidden || apiKeyPlainField.stringValue != "fixture-a" {
+            failures.append("Could not reveal the selected service key")
+        }
+        tableView.selectRowIndexes(IndexSet(integer: firstRow + 1), byExtendingSelection: false)
+        if !apiKeyPlainBox.isHidden || !apiKeyPlainField.stringValue.isEmpty || apiKeySecureBox.isHidden || apiKeySecureField.stringValue != "fixture-b" {
+            failures.append("Selecting another service must mask its own key")
+        }
+
+        var config = AppConfig()
+        appConfigProvider = { config }
+        onAppConfigMutated = { $0(&config) }
+        field.stringValue = "sample-{w}"
+        for format: CaptureExportFormat in [.jpeg, .png] {
+            guard let index = CaptureExportFormat.supportedFormats.firstIndex(of: format) else { return failures + ["Missing \(format) export format"] }
+            modeControls.exportFmtPill?.onSelect?(index)
+            let filename = "sample-1920.\(format.fileExtension)"
+            if !preview.stringValue.hasSuffix(filename) || preview.toolTip?.hasSuffix(filename) != true {
+                failures.append("Export format change did not refresh the filename example for \(format)")
+            }
+        }
+        return failures
     }
 
     private func scrollViews(in view: NSView) -> [NSScrollView] {

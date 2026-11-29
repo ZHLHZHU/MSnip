@@ -42,18 +42,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     weak var trackingRootMenu: NSMenu?
     var menuActivityToken: NSObjectProtocol?
     var statusBarMouseMonitor: Any?
-    private var configSaveWork: DispatchWorkItem?
-
-    func scheduleConfigSave() {
-        configSaveWork?.cancel()
-        let snap = config
-        let work = DispatchWorkItem { snap.save() }
-        configSaveWork = work
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.25, execute: work)
-    }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if configSaveWork != nil { configSaveWork?.cancel(); configSaveWork = nil; config.save() }
+        config.flushPendingSave()
         historyRing.flushPendingWrites()
         MSnipLog.info(.app, "Terminate")
         MSnipLog.flush()
@@ -63,7 +54,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppAppearanceCoordinator.shared.start(initialMode: config.appearanceMode) { [weak self] mode in
             guard let self else { return }
             self.config.appearanceMode = mode
-            self.scheduleConfigSave()
+            self.config.scheduleSave()
         }
         SmartClipboardProjectionManager.shared.isAdaptiveEnabled = config.terminalPasteAdaptEnabled
         pinManager.defaultGlowStrength = config.pinGlowStrength
@@ -155,7 +146,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pinManager.defaultGlowStrength = clamped
         if applyToExistingPins { pinManager.applyGlowStrengthToAll(clamped) }
         settingsSlot.loaded?.modeControls.extra.pinGlowSlider?.value = clamped
-        scheduleConfigSave()
+        config.scheduleSave()
     }
 
     // MARK: - Core Capture & LongShot Actions
@@ -206,18 +197,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             session.onStyleUpdated = { [weak self] cIdx, width in
                 guard let self else { return }
-                self.config.defaultColorIndex = cIdx; self.config.defaultLineWidth = width; self.scheduleConfigSave()
+                self.config.defaultColorIndex = cIdx; self.config.defaultLineWidth = width; self.config.scheduleSave()
             }
             session.onCapsuleUpdated = { [weak self] cap in
-                guard let self else { return }; self.config.defaultTextCapsule = cap; self.scheduleConfigSave()
+                guard let self else { return }; self.config.defaultTextCapsule = cap; self.config.scheduleSave()
             }
             session.onPrefsUpdated = { [weak self] fmt, showTips in
                 guard let self else { return }
-                self.config.colorCopyFormat = fmt; self.config.showShortcutTips = showTips; self.scheduleConfigSave()
+                self.config.colorCopyFormat = fmt; self.config.showShortcutTips = showTips; self.config.scheduleSave()
             }
             session.onRecordingPrefsUpdated = { [weak self] fmt, hud in
                 guard let self else { return }
-                self.config.preferredRecordingFormat = fmt; self.config.recordInteractionHUD = hud; self.scheduleConfigSave()
+                self.config.preferredRecordingFormat = fmt; self.config.recordInteractionHUD = hud; self.config.scheduleSave()
             }
             session.onGlowStrengthUpdated = { [weak self] g in
                 self?.syncPinGlowStrength(g, applyToExistingPins: true)

@@ -48,8 +48,8 @@ final class OCRLatexSettingsControls {
     var transModeSegment: GeekSegmentControl?
     var transEnginePill: GeekDropdownPill?
 
-    var ocrConfig: OCRRecognitionConfig = OCRRecognitionConfig.load()
-    var latexConfig: LatexRecognitionConfig = LatexRecognitionConfig.load()
+    lazy var ocrConfig: OCRRecognitionConfig = OCRRecognitionConfig.load()
+    lazy var latexConfig: LatexRecognitionConfig = LatexRecognitionConfig.load()
     var visionProfiles: [TranslationProviderProfile] = []
     var translationProfiles: [TranslationProviderProfile] = []
 }
@@ -376,7 +376,9 @@ extension TranslationSettingsWindow {
             guard let self, self.ocrLatex.translationProfiles.indices.contains(idx) else { return }
             let pickedID = self.ocrLatex.translationProfiles[idx].id
             self.draft.activeProfileID = pickedID
-            if let rowIdx = self.draft.profiles.firstIndex(where: { $0.id == pickedID }) { self.selectedIndex = rowIdx }
+            if let row = self.draft.profiles.firstIndex(where: { $0.id == pickedID }) {
+                self.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            }
             self.persistDraft(); self.refreshOCRAndLatexUI()
         }
         ocrLatex.transEnginePill = trEngPill; trCard.addSubview(trEngPill)

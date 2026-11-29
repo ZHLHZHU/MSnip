@@ -71,7 +71,7 @@ extension AppController {
         c.onOptionsChanged = { [weak self] opts in
             guard let self else { return }
             self.config.collageOptions = opts
-            self.scheduleConfigSave()
+            self.config.scheduleSave()
         }
         c.onCopyCollage = { [weak self] img, scale in
             guard let self else { return }

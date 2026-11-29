@@ -57,5 +57,5 @@ bash scripts/bundle.sh --arch x86_64    # 交叉编译 Intel 版（≤ 4 MB）�
 bash scripts/bundle.sh --arch arm64 --release  # 发版包：Developer ID 签名 + Apple 公证（需证书与凭据，见 docs/RELEASING.md）
 bash scripts/install.sh                 # 停止旧实例并安装启动至 /Applications/MSnip.app
 bash scripts/update-cask.sh             # 上传 Release 后，用线上 arm64 / x86_64 两个 Zip 重新生成 Casks/msnip.rb
-swift run MSnip --debug-render-settings /tmp/shots --lang en  # 仅 Debug：离屏渲染设置窗口（含各服务/引擎表单与三个弹窗）、权限引导、各工具栏、速览卡、暂存架与拼图窗口，并做截断审计、窗口控制器回收检查与识字窗口实况文本对位检查（只读，不碰用户配置；有截断退出码 2，控制器未释放退出码 3，高亮字块与拖选偏离原图退出码 4）
+swift run MSnip --debug-render-settings /tmp/shots --lang en  # 仅 Debug：离屏渲染设置窗口（含各服务/引擎表单与三个弹窗）、权限引导、各工具栏、速览卡、暂存架与拼图窗口，并做截断审计、窗口控制器回收检查与识字窗口实况文本对位检查（只读，不碰用户配置；有截断退出码 2，控制器未释放退出码 3，高亮字块与拖选偏离原图退出码 4，设置表单联动出错（切换服务后密钥仍以明文显示、改导出格式后文件名示例未刷新）退出码 5）
 ```

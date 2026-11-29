@@ -42,11 +42,11 @@ extension TranslationSettingsWindow {
         llmPresetPill.customDisplayTitle = LLMQuickPreset.match(endpoint: p.endpoint)?.shortName ?? L("自定义 / 中转站")
         appIdField.stringValue = p.appIdOrSecretId
         endpointField.stringValue = p.endpoint
-        apiKeySecureField.stringValue = p.apiKey
-        apiKeyPlainField.stringValue = p.apiKey
+        displayAPIKey(p.apiKey, revealed: formProfileID == p.id && isAPIKeyRevealed)
         modelField.stringValue = p.model
         testStatusLabel.setTextWithTooltip("")
         updateFieldVisibility(for: p)
+        formProfileID = p.id
     }
 
     private func makeSubtitle(for p: TranslationProviderProfile) -> String {
@@ -68,18 +68,20 @@ extension TranslationSettingsWindow {
         let wasFocused = (window?.firstResponder as? NSTextView)?.delegate as AnyObject?
             === (isAPIKeyRevealed ? apiKeyPlainField : apiKeySecureField)
         window?.makeFirstResponder(nil)
-        if isAPIKeyRevealed {
-            apiKeySecureField.stringValue = apiKeyPlainField.stringValue
-        } else {
-            apiKeyPlainField.stringValue = apiKeySecureField.stringValue
-        }
-        isAPIKeyRevealed.toggle()
-        eyeToggleBtn.symbolName = isAPIKeyRevealed ? "eye.slash" : "eye"
-        apiKeySecureBox.isHidden = isAPIKeyRevealed
-        apiKeyPlainBox.isHidden = !isAPIKeyRevealed
+        let key = isAPIKeyRevealed ? apiKeyPlainField.stringValue : apiKeySecureField.stringValue
+        displayAPIKey(key, revealed: !isAPIKeyRevealed)
         if wasFocused {
             window?.makeFirstResponder(isAPIKeyRevealed ? apiKeyPlainField : apiKeySecureField)
         }
+    }
+
+    private func displayAPIKey(_ key: String, revealed: Bool) {
+        isAPIKeyRevealed = revealed
+        apiKeyPlainBox.isHidden = !revealed
+        apiKeySecureBox.isHidden = revealed
+        eyeToggleBtn.symbolName = revealed ? "eye.slash" : "eye"
+        apiKeySecureField.stringValue = key
+        apiKeyPlainField.stringValue = revealed ? key : ""
     }
 
     func onPasteAPIKeyClicked() {
@@ -88,8 +90,7 @@ extension TranslationSettingsWindow {
             testStatusLabel.setTextWithTooltip(L("剪贴板中暂无文本"), color: GeekTheme.amber)
             return
         }
-        apiKeySecureField.stringValue = raw
-        apiKeyPlainField.stringValue = raw
+        displayAPIKey(raw, revealed: isAPIKeyRevealed)
         commitCurrentFormEdits()
         persistDraft()
         tableView.reloadData()
@@ -137,8 +138,6 @@ extension TranslationSettingsWindow {
         presetRowView.isHidden = !isLLMKind
         appIdRow.isHidden = !primaryNeedsAppId
         apiKeyRow.isHidden = !primaryNeedsKey
-        apiKeySecureBox.isHidden = isAPIKeyRevealed
-        apiKeyPlainBox.isHidden = !isAPIKeyRevealed
         fetchModelsBtn.isHidden = !isLLMKind
         let nextModelW = isLLMKind ? (fullW - 74) : fullW
         modelInputBox.frame.size.width = nextModelW
@@ -235,7 +234,7 @@ extension TranslationSettingsWindow {
     }
 
     func commitCurrentFormEdits() {
-        guard draft.profiles.indices.contains(selectedIndex), nameField != nil else { return }
+        guard draft.profiles.indices.contains(selectedIndex), formProfileID == draft.profiles[selectedIndex].id else { return }
         let old = draft.profiles[selectedIndex]
         var p = old
         let trimmedName = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)

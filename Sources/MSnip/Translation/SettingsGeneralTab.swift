@@ -141,9 +141,9 @@ extension TranslationSettingsWindow {
         expPill.toolTip = L("快存与另存为的默认图片格式（按当前 macOS 原生硬件编码能力自动列出支持格式，低版本系统安全兼容）")
         expPill.frame = NSRect(x: cardW - insetX - 240, y: segY, width: 240, height: segH)
         expPill.onSelect = { [weak self] idx in
-            let list = CaptureExportFormat.supportedFormats
-            guard list.indices.contains(idx) else { return }
-            self?.onAppConfigMutated? { $0.exportImageFormat = list[idx] }
+            guard let self, supportedFmts.indices.contains(idx) else { return }
+            self.onAppConfigMutated? { $0.exportImageFormat = supportedFmts[idx] }
+            self.updateFilenamePreview()
         }
         modeControls.exportFmtPill = expPill
         fmtCard.addSubview(expPill)
@@ -551,12 +551,12 @@ extension TranslationSettingsWindow {
         let fnBox = GeekInputBox(frame: NSRect(x: rightColX, y: segY, width: rightColW, height: segH), field: fnField, placeholder: SaveFilenameTemplate.defaultTemplate, mono: true)
         fnBox.hintToolTip = fnTip
         let fnDel = InlineGeekFieldDelegate(
-            onChange: { [weak self] raw in self?.updateFilenamePreview(template: raw) },
+            onChange: { [weak self] _ in self?.updateFilenamePreview() },
             onCommit: { [weak self] raw in
                 let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 let val = trimmed.isEmpty ? SaveFilenameTemplate.defaultTemplate : trimmed
                 self?.modeControls.extra.filenameField?.stringValue = val
-                self?.updateFilenamePreview(template: val)
+                self?.updateFilenamePreview()
                 self?.onAppConfigMutated? { $0.filenameTemplate = val }
             }
         )
@@ -659,7 +659,8 @@ extension TranslationSettingsWindow {
         return bakCard.frame.maxY
     }
 
-    private func updateFilenamePreview(template: String) {
+    private func updateFilenamePreview() {
+        guard let template = modeControls.extra.filenameField?.stringValue else { return }
         let ext = (appConfigProvider?().exportImageFormat.resolvedForCurrentOS ?? .png).fileExtension
         let sample = SaveFilenameTemplate.render(template: template, pixelWidth: 1920, pixelHeight: 1080, fileExtension: ext)
         modeControls.extra.filenamePreviewLabel?.stringValue = L("例：%@", sample)
@@ -674,7 +675,7 @@ extension TranslationSettingsWindow {
         modeControls.recordCursorSwitch?.isOn = ro.showsCursor
         modeControls.recordAudioSwitch?.isOn = ro.captureSystemAudio
         modeControls.extra.filenameField?.stringValue = cfg.filenameTemplate
-        updateFilenamePreview(template: cfg.filenameTemplate)
+        updateFilenamePreview()
         modeControls.extra.pinGlowSlider?.value = cfg.pinGlowStrength
         if let sIdx = TopShelfTriggerMode.allCases.firstIndex(of: cfg.topShelfTriggerMode) { modeControls.extra.shelfTriggerSeg?.selectedIndex = sIdx }
         modeControls.extra.quickAccessSwitch?.isOn = cfg.showQuickAccessOverlay

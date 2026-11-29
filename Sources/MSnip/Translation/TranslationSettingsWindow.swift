@@ -66,8 +66,10 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var shortcutAudit = ShortcutConflictUIState()
 
     // 翻译页状态与控件
-    var draft: TranslationSettingsConfig = TranslationSettingsConfig.load()
+    lazy var draft: TranslationSettingsConfig = TranslationSettingsConfig.load()
     var selectedIndex: Int = 0
+    // 行号会在删除服务时复用。只有表单仍属于同一服务，才能提交编辑或保留明文状态。
+    var formProfileID: UUID?
     var isAPIKeyRevealed = false
     var isAdvancedExpanded = false
     var targetLangPill: GeekDropdownPill!
@@ -281,6 +283,9 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         let row = tableView.selectedRow
         guard row >= 0, row != selectedIndex, draft.profiles.indices.contains(row) else { return }
         activeTestTask?.cancel(); activeFetchModelsTask?.cancel(); testBtn.isEnabled = true; fetchModelsBtn.isEnabled = true
+        if apiKeyPlainField.currentEditor() != nil || apiKeySecureField.currentEditor() != nil {
+            window?.makeFirstResponder(tableView)
+        }
         commitCurrentFormEdits()
         selectedIndex = row; isAdvancedExpanded = false
         tableView.reloadData(); tableView.selectRowIndexes(IndexSet(integer: selectedIndex), byExtendingSelection: false)
