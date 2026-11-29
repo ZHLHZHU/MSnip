@@ -40,7 +40,7 @@
 
 ## 3. 代码铁律
 1. **按模块内聚组织（硬护栏 ≤ 800 行）**：同一类或同一完整职责模块优先放在同一文件（推荐 200–600 行），避免为机械凑行数将单模块过度切碎；同时任何 `.swift` 源文件不得超过 800 行，超出时按清晰边界拆分。
-2. **零第三方 Package 依赖**：`Package.swift` 的 `dependencies` 保持为空，仅链接 macOS 系统内置框架。
+2. **零第三方 Package 依赖**：`Package.swift` 的 `dependencies` 保持为空，仅链接 macOS 系统内置框架。注意体积：标准库 SIMD 的泛型类型转换（如 `SIMD16<UInt8>(clamping:)`）在 `-Osize` 下每处会特化出约 50 KB 代码，改成逐分量转换即可；改完看 `bundle.sh` 输出的 App 总大小，增量异常时用链接映射表（`-Xlinker -map`）按函数对比。
 3. **坐标系明确区分**：
    - 视图与鼠标交互使用窗口逻辑点（`CGPoint` / `CGRect`，在 `isFlipped = true` 的覆盖层视图中统一为**左上角原点**）；
    - 最终导出与马赛克/毛玻璃采样按屏幕 `backingScaleFactor` 换算为物理像素，严禁 Retina 模糊失真。

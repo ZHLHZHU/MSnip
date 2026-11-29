@@ -5,8 +5,14 @@ struct ScrollRevisitIndex {
         let chroma: SIMD16<Int8>
 
         init(_ row: ScrollRowSig) {
-            luma = SIMD16<UInt8>(clamping: row.bands &>> 2)
-            chroma = SIMD16<Int8>(clamping: row.chroma &>> 2)
+            // 逐分区限幅。标准库的 SIMD16(clamping:) 在 -Osize 下每种类型会特化出约 50 KB 代码，结果与这里完全一致
+            var l = SIMD16<UInt8>(), c = SIMD16<Int8>()
+            for i in 0..<16 {
+                l[i] = UInt8(min(255, max(0, Int(row.bands[i]) >> 2)))
+                c[i] = Int8(min(127, max(-128, Int(row.chroma[i]) >> 2)))
+            }
+            luma = l
+            chroma = c
         }
 
         func difference(from other: Row, band: Int) -> Int {
