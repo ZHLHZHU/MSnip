@@ -17,6 +17,7 @@ extension TranslationSettingsWindow {
         )
         shortcutModeSegment.frame = NSRect(x: 8, y: 8, width: 268, height: 32)
         shortcutModeSegment.onSelect = { [weak self] idx in self?.switchShortcutSubMode(idx) }
+        shortcutModeSegment.setAccessibilityLabel(L("快捷键"))
         topStrip.addSubview(shortcutModeSegment)
 
         let auditBtn = GeekButton(title: L("无冲突 · 已占热键"), symbol: "checkmark.shield", style: .emeraldSoft)

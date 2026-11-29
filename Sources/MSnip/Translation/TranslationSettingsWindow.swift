@@ -185,6 +185,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         win.backgroundColor = GeekTheme.windowBg
         win.level = .normal
         win.collectionBehavior = [.moveToActiveSpace]
+        win.autorecalculatesKeyViewLoop = true // 打开「键盘导航」后按位置顺序 Tab 经过各控件
         win.delegate = self
         win.onKeyDownIntercept = { [weak self] ev in
             self?.handleInlineHotKeyEvent(ev) ?? false
@@ -202,6 +203,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         buildGeneralPage(in: generalPage); buildShortcutsPage(in: shortcutsPage)
         buildOCRAndLatexPage(in: ocrAndLatexPage); buildTranslationPage(in: translationPage)
         buildFooterBar(in: root, width: W, y: H - 42)
+        GeekAccessibility.linkRowLabels(in: root)
         self.window = win
         if appearanceObserver == nil {
             appearanceObserver = NotificationCenter.default.addObserver(forName: .msnipAppearanceDidChange, object: nil, queue: .main) { [weak self] _ in
@@ -226,6 +228,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
             selectedIndex: 0
         )
         tabSegment.frame = NSRect(x: round((W - 432) * 0.5), y: 12, width: 432, height: 34)
+        tabSegment.setAccessibilityLabel(L("设置"))
         tabSegment.onSelect = { [weak self] idx in
             guard let tab = SettingsTab(rawValue: idx) else { return }
             self?.switchTab(tab)

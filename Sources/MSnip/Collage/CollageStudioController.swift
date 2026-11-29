@@ -255,7 +255,7 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         }
         iCard.addSubview(wSeg)
 
-        let wmField = NSTextField(frame: .zero); wmField.delegate = self
+        let wmField = NSTextField(frame: .zero); wmField.delegate = self; wmField.setAccessibilityLabel(L("水印"))
         let wmBox = GeekInputBox(frame: NSRect(x: 0, y: 0, width: 206, height: 25), field: wmField, placeholder: L("水印文字（留空默认 MSnip）"), mono: false)
         iCard.addSubview(wmBox)
 

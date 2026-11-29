@@ -5,7 +5,7 @@ import MSnipCore
 
 /// 仅 Debug 构建：`swift run MSnip --debug-render-settings <输出目录> [--lang en]`
 /// 离屏构建设置窗口并把各标签页（含滚动区完整内容）渲染为 PNG，用于检查不同界面语言下的截断与重叠；
-/// 同时检查窗口控制器回收（退出码 3）、实况文本对位（退出码 4）与设置表单联动（退出码 5）。
+/// 同时检查窗口控制器回收（退出码 3）、实况文本对位（退出码 4）、设置表单联动（退出码 5）与旁白可读性（退出码 6）。
 /// 使用示例服务离屏渲染。真实切页、失焦与关闭回调的持久化审计使用内存替身，始终不触碰用户配置。
 enum DebugSettingsSnapshot {
     /// 为 true 时三个设置弹窗只构建内容、不真正弹出（供离屏渲染）
@@ -36,16 +36,24 @@ enum DebugSettingsSnapshot {
         weak var guideProbe: PermissionGuideController?
         weak var collageProbe: CollageStudioController?
         var formFailures: [String] = []
+        var accessibilityFailures: [String] = []
         autoreleasepool {
             let settings = TranslationSettingsWindow(); settingsProbe = settings
             settings.debugRender(to: outDir, suffix: suffix)
+            accessibilityFailures = (settings.window?.contentView.map { GeekAccessibility.audit(in: $0) } ?? ["Settings window unavailable"])
+                + GeekAccessibility.selfTest()
+            let axReport = settings.window?.contentView.map { GeekAccessibility.report(in: $0) } ?? []
+            try? (axReport.joined(separator: "\n") + "\n").write(to: outDir.appendingPathComponent("a11y-report-\(suffix).txt"), atomically: true, encoding: .utf8)
             formFailures = settings.debugCheckFormBindings() + DebugSettingsPersistenceAudit.run()
             let guide = PermissionGuideController(); guideProbe = guide
             guide.debugRender(to: outDir, suffix: suffix)
         }
         formFailures += auditLongShotDelivery()
         renderCustomBars(to: outDir, suffix: suffix)
-        autoreleasepool { collageProbe = renderCollageStudio(to: outDir, suffix: suffix) }
+        autoreleasepool {
+            let studio = renderCollageStudio(to: outDir, suffix: suffix); collageProbe = studio
+            if let root = studio.window?.contentView { accessibilityFailures += GeekAccessibility.audit(in: root).map { "Collage: " + $0 } }
+        }
         renderPopovers(to: outDir, suffix: suffix)
         let liveTextAligned = LiveTextAlignmentAudit.run(to: outDir)
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
@@ -63,6 +71,10 @@ enum DebugSettingsSnapshot {
             exit(5)
         }
         print("[settings-audit] Form bindings and persistence checks passed.")
+        if !accessibilityFailures.isEmpty {
+            for failure in accessibilityFailures { print("[a11y-audit] FAIL: \(failure)") }
+            exit(6)
+        }
         return true
     }
 

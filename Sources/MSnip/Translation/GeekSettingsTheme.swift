@@ -215,9 +215,9 @@ final class GeekToggleSwitch: NSView {
 /// 行内点击即可直接录制的立体等宽键帽（支持已绑定、未设置、已自定义高亮与录入态）
 final class GeekHotKeyPill: NSView {
     var onClick: (() -> Void)?
-    private var text: String = ""
-    private var isRecording = false
-    private var isUnset = false
+    private(set) var text: String = ""
+    private(set) var isRecording = false
+    private(set) var isUnset = false
     private var isModified = false
     private var conflictSeverity: HotKeyConflictSeverity?
     private var hovered = false { didSet { if oldValue != hovered { needsDisplay = true } } }
@@ -523,7 +523,7 @@ final class GeekWindowCloseButton: NSView {
 
 /// 顶栏左侧品牌与版本微胶囊标识（与关闭圆点及中间分段切换共享绝对中轴）；点版本胶囊立即检查更新
 final class GeekBrandTitleView: NSView {
-    private let versionText: String
+    let versionText: String
     /// 点击版本胶囊时回调（检查更新）；为 nil 时胶囊只作展示
     var onVersionClick: (() -> Void)? {
         didSet { window?.invalidateCursorRects(for: self); updateTrackingAreas(); refreshToolTip() }
@@ -540,7 +540,7 @@ final class GeekBrandTitleView: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     private var brandWidth: CGFloat { GeekTheme.measureTextWidth("MSnip", font: brandFont) }
-    private var versionPillRect: CGRect {
+    var versionPillRect: CGRect {
         let pillW = GeekTheme.measureTextWidth(versionText, font: verFont) + 12, pillH: CGFloat = 20
         return CGRect(x: GeekTheme.snap(brandWidth + 8), y: GeekTheme.snap((bounds.height - pillH) * 0.5), width: pillW, height: pillH)
     }

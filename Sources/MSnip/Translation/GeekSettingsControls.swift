@@ -12,6 +12,8 @@ final class GeekSegmentControl: NSView {
     /// 强制各段按文字宽度分配；为 false 时等宽，但等宽放不下（如较长译文）会自动改为按文字宽度分配
     var proportional: Bool = false { didSet { needsDisplay = true } }
     var onSelect: ((Int) -> Void)?
+    /// 旁白读到的各段（见 GeekControlAccessibility），段数变化时重建
+    var accessibilityItems: [GeekSegmentAXItem] = []
     private var hoveredIdx: Int? { didSet { if oldValue != hoveredIdx { needsDisplay = true } } }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -63,7 +65,7 @@ final class GeekSegmentControl: NSView {
         ceil((contentWidths().max() ?? 0) * CGFloat(items.count) + Self.pad * 2)
     }
 
-    private func segmentRects() -> [CGRect] {
+    func segmentRects() -> [CGRect] {
         let inner = bounds.width - Self.pad * 2
         let h = bounds.height - Self.pad * 2
         var widths = Array(repeating: inner / CGFloat(max(1, items.count)), count: items.count)
@@ -294,7 +296,10 @@ final class GeekDropdownPill: NSView {
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }
 
-    override func mouseDown(with event: NSEvent) {
+    override func mouseDown(with event: NSEvent) { openMenu() }
+
+    /// 弹出选项菜单（鼠标、键盘与旁白共用）
+    func openMenu() {
         if let custom = onCustomClick {
             custom(self)
             return
@@ -359,9 +364,9 @@ final class GeekDropdownPill: NSView {
 
 /// 翻译服务列表行视图（38px 行高 + 悬停柔和底色 + 清晰「使用中 / 已就绪 / 填 Key」状态胶囊）
 final class ProviderRowCellView: NSTableCellView {
-    private let titleText: String
-    private let isPrimary: Bool
-    private let isReady: Bool
+    let titleText: String
+    let isPrimary: Bool
+    let isReady: Bool
     private let isRowSelected: Bool
     private let dotColor: NSColor
     private var hovered = false { didSet { if oldValue != hovered { needsDisplay = true } } }
