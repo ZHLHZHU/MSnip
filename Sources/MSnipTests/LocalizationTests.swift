@@ -12,6 +12,16 @@ func testLocalization() {
     check(MSnipL10n.placeholderSignature("%@ / %@") == [1, 2] && MSnipL10n.placeholderSignature("%2$@ / %1$@") == [1, 2],
           "顺序与位置占位符应得到相同签名")
     check(MSnipL10n.placeholderSignature("100%% 无参数") == [], "无占位符的模板签名应为空")
+    // (s) 按前面最近的数量取单复数
+    check(MSnipL10n.format("✓ Redacted %@ item(s) of sensitive info", ["1"]) == "✓ Redacted 1 item of sensitive info", "数量为 1 时应去掉 (s)")
+    check(MSnipL10n.format("✓ Redacted %@ item(s)", ["3"]) == "✓ Redacted 3 items" && MSnipL10n.format("✓ Redacted %@ item(s)", ["0"]) == "✓ Redacted 0 items",
+          "数量不是 1 时应补成复数")
+    check(MSnipL10n.format("%@ line(s) · %@ char(s)", ["1", "12"]) == "1 line · 12 chars", "每个 (s) 应各自按前面最近的参数取单复数")
+    check(MSnipL10n.format("%@ conflict(s) or warning(s) · Scanned at %@", ["1", "10:30"]) == "1 conflict or warning · Scanned at 10:30",
+          "同一段文字里的多个 (s) 共用前面那个数量，不受后面参数影响")
+    check(MSnipL10n.format("%2$@ file(s) from %1$@", ["Finder", "1"]) == "1 file from Finder", "位置占位符也应按其参数取单复数")
+    check(MSnipL10n.format("Pin(s) on %@", ["Desktop"]) == "Pin(s) on Desktop", "数量不是数字时应原样保留 (s)")
+    check(MSnipL10n.format("Hid %@ pin(s)", ["1,200"]) == "Hid 1,200 pins", "带千分位的数量也应按复数处理")
 
     // 2) L()：命中译文表返回译文，缺译回落中文原文
     MSnipL10n.setOverrideTable(["复制": "Copy", "共 %@ 项": "%@ items", "%@ 秒后截图": "Capture in %@ s"])

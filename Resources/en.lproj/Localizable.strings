@@ -444,7 +444,7 @@
 "正在探测连通性…" = "Testing connection…";
 "%@ · 已启用" = "%@ · Enabled";
 "正在拉取服务端模型列表…" = "Fetching the model list…";
-"✓ 已拉取 %@ 个可用模型，请选择" = "✓ Found %@ models. Pick one";
+"✓ 已拉取 %@ 个可用模型，请选择" = "✓ Found %@ model(s). Pick one";
 "共 %@ 个模型（已显示前 %@ 项，其余可直接输入）" = "%@ models (showing the first %@; type any other name)";
 "✓ 已选择模型：%@" = "✓ Model selected: %@";
 
@@ -980,7 +980,7 @@
 "✓ %@ · %@ms · 已复制" = "✓ %@ · %@ ms · Copied";
 "✓ 已复制（%@）" = "✓ Copied (%@)";
 "复制 %@ (⌘↩)" = "Copy %@ (⌘↩)";
-"%@ 字符 · 编辑源码实时预览" = "%@ chars · Edit the source to update the preview";
+"%@ 字符 · 编辑源码实时预览" = "%@ char(s) · Edit the source to update the preview";
 "重识" = "Retry";
 "设置" = "Settings";
 "前往「设置 → 识字与翻译」配置公式引擎与密钥" = "Set the formula engine and keys in Settings › OCR & Translate";
@@ -1004,15 +1004,15 @@
 "✓ 已自动复制 · %@ 字" = "✓ Copied · %@ chars";
 "✓ 识别完成 · %@ 字" = "✓ Done · %@ chars";
 "二维码：%@" = "QR code: %@";
-"✓ 已复制左图划选（%@ 字）" = "✓ Copied the selection (%@ chars)";
+"✓ 已复制左图划选（%@ 字）" = "✓ Copied the selection (%@ char(s))";
 "✓ 已复制左图划选文本" = "✓ Copied the selected text";
-"✓ 已复制选中译文（%@ 字）" = "✓ Copied the selected translation (%@ chars)";
+"✓ 已复制选中译文（%@ 字）" = "✓ Copied the selected translation (%@ char(s))";
 "正在翻译…" = "Translating…";
 "等待识别原文…" = "Waiting for the recognized text…";
-"✓ 已复制全文译文（%@ 字）" = "✓ Copied the full translation (%@ chars)";
-"✓ 已复制选中文本（%@ 字）" = "✓ Copied the selected text (%@ chars)";
-"✓ 已复制全文（%@ 字）" = "✓ Copied all text (%@ chars)";
-"%@ 行 · %@ 字" = "%@ lines · %@ chars";
+"✓ 已复制全文译文（%@ 字）" = "✓ Copied the full translation (%@ char(s))";
+"✓ 已复制选中文本（%@ 字）" = "✓ Copied the selected text (%@ char(s))";
+"✓ 已复制全文（%@ 字）" = "✓ Copied all text (%@ char(s))";
+"%@ 行 · %@ 字" = "%@ line(s) · %@ char(s)";
 "翻译对照" = "Translate";
 "高亮字块" = "Highlight";
 "✓ 已切换并复制 · %@ 字" = "✓ Switched and copied · %@ chars";
@@ -1095,7 +1095,7 @@
 "文件" = "File";
 "%@ 字" = "%@ chars";
 "已复制文件：%@" = "Copied file: %@";
-"已复制暂存文本 (%@ 字)" = "Copied the text (%@ chars)";
+"已复制暂存文本 (%@ 字)" = "Copied the text (%@ char(s))";
 "截图 %@" = "Screenshot %@";
 
 /* Shelf/ShelfViews.swift */
@@ -1448,7 +1448,7 @@
 "MSnip-合并文档-%@.pdf" = "MSnip-Merged-%@.pdf";
 "✓ 已合并导出 %@ 页 PDF 文档" = "✓ Exported a %@-page PDF";
 "导出 PDF 失败" = "Failed to export the PDF";
-"共 %@ 页 · 原图无损" = "%@ pages · Original quality";
+"共 %@ 页 · 原图无损" = "%@ page(s) · Original quality";
 "%@ 张 · %@×%@ · 已标注" = "%@ images · %@×%@ · Annotated";
 "%@ 张 · %@×%@" = "%@ images · %@×%@";
 

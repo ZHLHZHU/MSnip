@@ -62,22 +62,34 @@ public enum MSnipL10n {
 
     /// 只识别 `%@`、`%1$@`…`%9$@` 与 `%%`：参数一律先转成字符串，个数不足时留空，
     /// 不会像 `String(format:)` 那样因译文占位符与参数类型或个数不符而崩溃；其余 `%` 原样保留。
+    /// 英文译文里的 `(s)` 按它前面最近一个参数（前面没有参数时用第一个）取单复数，见 `resolvePlural`。
     public static func format(_ template: String, _ args: [String]) -> String {
         guard template.contains("%") else { return template }
         var out = ""
         var sequential = 0
+        var lastArg: String?
         for token in tokenize(template) {
             switch token {
             case .text(let s):
-                out += s
+                out += s.contains("(s)") ? resolvePlural(String(s), count: lastArg ?? args.first) : String(s)
             case .next:
-                if sequential < args.count { out += args[sequential] }
+                lastArg = sequential < args.count ? args[sequential] : nil
+                out += lastArg ?? ""
                 sequential += 1
             case .position(let n):
-                if n <= args.count { out += args[n - 1] }
+                lastArg = n <= args.count ? args[n - 1] : nil
+                out += lastArg ?? ""
             }
         }
         return out
+    }
+
+    /// `(s)` 单复数：数量是 1 时去掉，其他数字补成 s（「1 item」「0 items」「3 items」）；
+    /// 参数不是数字时原样保留 `(s)`，不猜
+    static func resolvePlural(_ text: String, count: String?) -> String {
+        guard let raw = count?.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ""),
+              let value = Double(raw) else { return text }
+        return text.replacingOccurrences(of: "(s)", with: value == 1 ? "" : "s")
     }
 
     /// 模板用到的参数序号（`%@ %@` 与 `%2$@ %1$@` 都是 [1, 2]），用于校验译文与原文的占位符一致
