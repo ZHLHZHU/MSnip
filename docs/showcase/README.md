@@ -10,6 +10,19 @@ Hover over the TypeScript error to snap to its bounds. Mark the failing expressi
 
 [中文首图](hero.png) · [English GIF](hero-en.gif) · [English screenshot](hero-en.png)
 
+## 从菜单栏到沿岸图册 · From the menu bar to a coastal atlas
+
+在 MSnip 1.2.0 中实录。三张虚构的沿岸地图既是暂存架和拼图的素材，也是区域录屏中点击切换的图页。最后一列可以打开成品。
+
+Recorded in MSnip 1.2.0. The same three fictional maps appear on the Shelf, in the collage and as tabs you can click while recording.
+
+| 操作 / Workflow | 中文界面 | English UI | 成品 / Result |
+| --- | --- | --- | --- |
+| 点图标，找到录屏和暂存架 / Open the menu and find Record Area and Top Shelf | [菜单栏](menu-bar.webp) | [Menu bar](menu-bar-en.webp) | — |
+| 鼠标碰顶，按 ⌘ 点选三张图 / Open the Shelf from the top edge and ⌘-click three maps in order | [暂存架](top-shelf.webp) | [Top Shelf](top-shelf-en.webp) | — |
+| 从横排切到网格并保存 / Switch from a row to a grid and save | [多图拼接](collage.webp) | [Image collage](collage-en.webp) | [中文 PNG](outputs/coast-atlas.png) · [English PNG](outputs/coast-atlas-en.png) |
+| 框选、切换图页、裁剪首尾 / Record two tab changes and trim both ends | [区域录屏](record-and-trim.webp) | [Record and trim](record-and-trim-en.webp) | [中文 MP4](outputs/coast-atlas.mp4) · [English MP4](outputs/coast-atlas-en.mp4) |
+
 ## 截图翻译 · Translate in place
 
 框选 Shop API 的「List orders」标题，以及介绍订单排序和游标分页的两段正文。按 **Y**，Apple 离线翻译在原位显示中文。按住鼠标读原文，松开回到译文。下方的 `GET /v1/orders` 请求示例留在选区外。

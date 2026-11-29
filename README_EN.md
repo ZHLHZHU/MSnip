@@ -8,7 +8,7 @@
 
 0% idle CPU · Zero dependencies · Captures stay on your Mac by default
 
-Capture & annotate · Pin to desktop · Scrolling capture · GIF / MP4 recording · OCR · Translation · Math to LaTeX<br/>
+Capture & annotate · Pin to desktop · Scrolling capture · Shelf & collage · GIF / MP4 recording · OCR · Translation · Math to LaTeX<br/>
 All in one small menu bar app. Source-available and free for personal use.
 
 <p>
@@ -41,12 +41,40 @@ All in one small menu bar app. Source-available and free for personal use.
 - **Redact before you share**: macOS Vision finds API keys / JWTs, emails, phone numbers, national ID numbers, IP addresses and card numbers in the selection, on your Mac, and blurs them in one click. `⌘Z` undoes it. Arrows, numbered steps, spotlight and redaction go on in one pass when you write docs or file bugs.
 - **Read foreign text, copy formulas**: capture to extract text or translate in place; tables become Markdown and formulas become LaTeX. Apple's offline OCR and translation work out of the box, and you can plug in OpenAI, Claude, Gemini, DeepSeek and other models, or Baidu, Tencent, Youdao and DeepL.
 - **Pins, Shelf and Collage**: pin a screenshot on your desktop to compare against, select text in it, or let clicks pass through. Push the cursor to the top edge of the screen to open the Shelf, pick a few items and turn them into a collage or a merged PDF.
-- **Scrolling capture and recording**: scroll vertically or horizontally to capture long pages. Record MP4 or GIF with system audio, click and keystroke overlays, and live drawing, then trim the start and end right away.
+- **Scrolling capture and recording**: scroll vertically or horizontally to capture long pages. Record MP4 or GIF with system audio, click and keystroke overlays, and live drawing. Trim the start and end of an MP4 before saving it.
 - **Source-available, no telemetry**: no account and no analytics. Capturing and recognition run locally by default, and API keys you add can live in the macOS Keychain.
 
 ## See it in action
 
-The animations below are recorded from MSnip itself. The documents, code and configuration shown are made up for the demos.
+These clips were recorded in MSnip using a fictional atlas, documents, code and configuration.
+
+[Menu bar](#menu-bar) · [Top Shelf](#top-shelf) · [Image collage](#image-collage) · [Record and trim](#record-and-trim) · [Translation, LaTeX and redaction](#translation-latex-and-redaction)
+
+### Menu bar
+
+Click the MSnip icon in the Mac menu bar to see the capture, OCR, recording and collage commands alongside their shortcuts. `⌥`-click the icon to open the Shelf directly.
+
+![Clicking the MSnip icon opens the menu, with the pointer moving from Record Area to Top Shelf](docs/showcase/menu-bar-en.webp)
+
+### Top Shelf
+
+Rest the pointer at the top edge of the screen to open the Shelf. Hold `⌘` and click Breakwater, Tide pools and Lookout. The 1, 2 and 3 on the cards show the order they’ll appear in the collage.
+
+![The Shelf slides down and the three maps receive numbered badges in the order they are selected](docs/showcase/top-shelf-en.webp)
+
+### Image collage
+
+Click the Shelf’s collage button to see the three maps in a row. Choose **Grid** for a two-column preview, then click **Save** to export the PNG. The same window can also put each image on its own PDF page. [View the finished atlas (PNG)](docs/showcase/outputs/coast-atlas-en.png)
+
+![The three coastal maps switch from a horizontal strip to a two-column grid in the collage window before saving](docs/showcase/collage-en.webp)
+
+### Record and trim
+
+Press `⌥R`, drag around the atlas and press `↩` to start the countdown. You can still click the map tabs inside the recording area. Click the scissors to stop, drag the blue handles to trim both ends and save the MP4. [Play the trimmed clip (4 seconds)](docs/showcase/outputs/coast-atlas-en.mp4)
+
+![Selecting the atlas, recording two tab changes, then clicking the scissors and trimming both ends of the recording](docs/showcase/record-and-trim-en.webp)
+
+### Translation, LaTeX and redaction
 
 **Translate in place**: select a passage and press `Y`. Apple's offline translator puts the translation where the original text was, and the English expands into the free space beside it. Hold the mouse button to compare with the original.
 
@@ -60,7 +88,7 @@ The animations below are recorded from MSnip itself. The documents, code and con
 
 ![The API key, email address and phone number in a terminal's .env output are pixelated](docs/showcase/stills/redaction-en.png)
 
-**Long screenshots, collage and recording**: the [North Ridge tour (35 s)](docs/showcase/tour.mp4) shows a scrolling capture, table OCR, a Shelf collage and trimming a recording; the [Apollo 11 tour (18 s)](docs/showcase/apollo-11/tour.mp4) shows drawing while recording and OCR on the mission dates. See [all workflows](docs/showcase/README.md).
+The full tours also show scrolling capture, table OCR and drawing while recording. [North Ridge (35 s)](docs/showcase/tour.mp4) · [Apollo 11 (18 s)](docs/showcase/apollo-11/tour.mp4) · [All workflows](docs/showcase/README.md)
 
 <p align="center">
   <img src="docs/msnip-settings-en.png" alt="MSnip settings, General tab: appearance, language, launch at login, save location and update checks" width="760"/>
@@ -138,7 +166,7 @@ MSnip lives in the menu bar and stays out of the Dock.
 | **Source available** | — | — | — | — | — | **✓** |
 | **Pin to desktop** | — | ✓ | ✓ | ✓ | ✓ | **✓** |
 | **Scrolling capture** | — | ✓ | — | ✓ vertical + horizontal | ✓ | **✓ vertical + horizontal** |
-| **Screen recording** | ✓ video | — | — | ✓ video + GIF | ✓ video + GIF | **✓ MP4 + GIF, with trimming** |
+| **Screen recording** | ✓ video | — | — | ✓ video + GIF | ✓ video + GIF | **✓ MP4 + GIF, MP4 trimming** |
 | **Text recognition (OCR)** | after opening in Preview | ✓ | ✓ Pro | ✓ | ✓ | **✓ offline, or a cloud service** |
 | **Translate a capture** | after opening in Preview | — | — | — | ✓ membership | **✓ offline, or an LLM** |
 | **Math to LaTeX** | — | — | — | — | ✓ membership | **✓ with a recognition service you set up** |
@@ -186,7 +214,7 @@ MSnip also has the top Shelf, collage and merged PDF, table-to-Markdown, and LLM
 - **Recording** (`⌥R`, or `V` while capturing):
   - MP4 uses hardware H.264 at Standard / HD / Original (Retina 1:1) quality, at 30 / 60 fps or your display's refresh rate;
   - records system audio, shows click ripples and keystrokes, and lets you draw with a red pen or laser pointer while recording;
-  - trim the start and end losslessly in the trim window, with Space to play;
+  - trim an MP4's start and end losslessly in the trim window, with Space to play;
   - GIF comes in Light / Standard / HD and streams to disk while recording, so long clips don't fill your memory.
 
 ### OCR, translation and math (`⌥F` / `⌥D`)
