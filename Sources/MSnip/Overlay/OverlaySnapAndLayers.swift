@@ -4,29 +4,21 @@ import Foundation
 import MSnipCore
 import QuartzCore
 
-/// 覆盖层的 PixPin 级零延迟矩阵吸附、最新优先后台合并探测与干脆 VSync 过渡扩展
+/// 覆盖层的悬停吸附、后台探测与手动切层过渡。
 extension OverlayView {
     func refreshAutoSnapAtCurrentMouse() {
         guard let win = window else { return }
         let winPt = win.convertPoint(fromScreen: NSEvent.mouseLocation)
         let localPt = convert(winPt, from: nil)
         if bounds.contains(localPt) {
+            lastMousePoint = localPt
             updateAutoSnap(at: localPt, immediate: true)
         }
     }
 
-    /// 0ms 瞬时响应光标移动：
-    /// 1. 先查 0.005ms 内存快表（程序坞/菜单栏/已缓存控件/窗口边界）立即出框，绝不因防抖而冻住；
-    /// 2. 未命中的新位置立即推入 0ms 最新优先后台队列（Latest-Wins），拿到真实 AX/视觉框后干脆落位。
+    /// 首帧、跨窗和系统栏立即出框。同一窗口内由落点精查提交切换，避免临时窗口框抢占高亮。
     func updateAutoSnap(at localPoint: CGPoint, previousPoint: CGPoint? = nil, immediate: Bool = false, fastWindowOnly: Bool? = nil) {
         guard selection == nil else { return }
-
-        // 光标离开滚轮切层锚点 > 14pt 时恢复自动选择，做到指哪吸哪、绝不粘滞
-        if let anchor = autoSnap.tierAnchorPoint, hypot(localPoint.x - anchor.x, localPoint.y - anchor.y) > 14.0 {
-            autoSnap.tierAnchorPoint = nil
-            autoSnap.manualTierIndex = nil
-        }
-
         let now = ProcessInfo.processInfo.systemUptime
         let dist = previousPoint.map { hypot(localPoint.x - $0.x, localPoint.y - $0.y) } ?? 0
         if previousPoint != nil && !immediate {
@@ -38,9 +30,7 @@ extension OverlayView {
         }
         autoSnap.lastMoveUptime = now
 
-        // 高速扫屏移动时优先复用已确认的面板外框，否则保持整窗级稳定，不频繁乱跳路过的小控件；减速/停稳后 55ms 精准细化到目标卡片或按钮
         let isFastSweep = !immediate && (fastWindowOnly != true) && (autoSnap.smoothedSpeed > 950.0)
-        let effectiveWindowOnly = (fastWindowOnly == true) || isFastSweep
         let fast = regionDetector.fastMemoryHierarchy(at: localPoint, in: snapshot, windowOnly: fastWindowOnly == true, panelsOnly: isFastSweep)
         let crossedWindow: Bool = {
             switch (autoSnap.activeWindowRect, fast.winRect) {
@@ -49,105 +39,104 @@ extension OverlayView {
             default: return true
             }
         }()
-        let leftCurrentTarget: Bool = {
-            guard let cur = hoveredAutoRect else { return true }
-            return !cur.contains(localPoint)
-        }()
+        if let anchor = autoSnap.tierAnchorPoint {
+            if !crossedWindow, hoveredAutoRect?.contains(localPoint) == true,
+               hypot(localPoint.x - anchor.x, localPoint.y - anchor.y) <= 14 { return }
+            autoSnap.tierAnchorPoint = nil
+            autoSnap.manualTierIndex = nil
+        }
 
-        // 命中预索引系统栏、命中已校验空间缓存（含全屏/最大化窗口内单卡片命中）、首次上屏、跨入新窗口、高速扫屏或光标离开当前旧框 -> 0ms 立即更新，杜绝旧框粘滞不跟手！
-        // 光标仍在当前目标里时，缓存只能换成更具体的子框：祖先框或部分重叠的旧框会和后台结果来回抢，造成「变了又跳回」
-        let hasFineCacheHit = !effectiveWindowOnly && fast.hasFineHit
-            && AutoSnapPolicy.fastCacheMayReplace(current: hoveredAutoRect, fastInnermost: fast.hierarchy.preferredRect, point: localPoint)
-        if fast.isComplete || hasFineCacheHit || effectiveWindowOnly || autoSnap.displayedRect == nil || crossedWindow || leftCurrentTarget {
+        if fast.isComplete || hoveredAutoRect == nil || crossedWindow {
+            autoSnap.discardHoverProbe()
             autoSnap.activeWindowRect = fast.winRect
-            if isFastSweep || crossedWindow {
-                autoSnap.appliedSeq = autoSnap.querySeq
-            }
             autoSnap.confirmedPoint = fast.isComplete ? localPoint : nil
-            applyDetectedSnapStack(fast.hierarchy, immediate: immediate || autoSnap.displayedRect == nil)
+            applyDetectedSnapStack(fast.hierarchy)
         }
-        if fast.isComplete || fastWindowOnly == true {
-            autoSnap.settleTimer?.invalidate(); autoSnap.settleTimer = nil
-            return
-        }
-        if isFastSweep {
-            autoSnap.settleTimer?.invalidate(); autoSnap.settleTimer = nil
+        if fast.isComplete || fastWindowOnly == true { return }
+        let current = hoveredAutoRect
+        autoSnap.hoverDwell.moved(to: localPoint, current: current)
+        if isFastSweep, current?.contains(localPoint) == true {
+            // 在同一个框内扫过时只推迟精查。离开当前框后，即使仍在快速移动，也定期探测新位置。
+            autoSnap.discardHoverProbe()
             scheduleTrailingSnapSettle(after: 0.055)
             return
         }
+        if !isFastSweep, fast.hasFineHit, let cached = fast.hierarchy.preferredRect, let current {
+            autoSnap.hoverDwell.noteCacheHit(cached, current: current, point: localPoint, now: now)
+        }
 
-        let minInterval: TimeInterval = (dist > 14.0) ? 0.038 : 0.020
+        let minInterval: TimeInterval = (isFastSweep || dist > 14.0) ? 0.038 : 0.020
         let elapsed = now - autoSnap.lastQueryDispatchUptime
         if immediate || elapsed >= minInterval {
-            dispatchRefinedSnapQuery(at: localPoint, immediate: immediate)
+            dispatchRefinedSnapQuery(at: localPoint)
         } else {
             scheduleTrailingSnapSettle(after: max(0.016, minInterval - elapsed))
         }
     }
 
-    private func dispatchRefinedSnapQuery(at localPoint: CGPoint, immediate: Bool) {
+    private func dispatchRefinedSnapQuery(at localPoint: CGPoint) {
         autoSnap.settleTimer?.invalidate(); autoSnap.settleTimer = nil
         autoSnap.lastQueryDispatchUptime = ProcessInfo.processInfo.systemUptime
         autoSnap.querySeq &+= 1
         let seq = autoSnap.querySeq
         let token = autoSnap.cancelToken
         regionDetector.requestLatestHierarchy(at: localPoint, in: snapshot) { [weak self] refined, winRect in
-            guard let self, self.selection == nil,
-                  self.autoSnap.cancelToken == token,
-                  seq > self.autoSnap.appliedSeq else { return }
-            // 查询期间光标移开后，旧位置的结果不再覆盖光标就直接作废（不论移动多远），也不倒退回比当前目标更大的框，
-            // 新位置的查询已在排队或由尾随计时器补发，绝不把高亮框拉回旧位置
-            if !refined.rects.isEmpty {
-                let target = refined.rects[refined.index(forManualTier: self.autoSnap.manualTierIndex)]
-                guard AutoSnapPolicy.refinedResultMayApply(target: target, queryPoint: localPoint,
-                                                           livePoint: self.lastMousePoint, current: self.hoveredAutoRect) else { return }
+            guard let self, self.selection == nil, self.dragOp == nil, self.autoSnap.tierAnchorPoint == nil,
+                  self.autoSnap.cancelToken == token, seq > self.autoSnap.appliedSeq,
+                  let live = self.lastMousePoint else { return }
+            let current = self.autoSnap.confirmedPoint == nil ? nil : self.hoveredAutoRect
+            let stable = refined.stabilizingBoundary(keeping: current, at: live)
+            guard let target = stable.preferredRect,
+                  AutoSnapPolicy.refinedResultMayApply(target: target, queryPoint: localPoint, livePoint: live, current: current) else { return }
+            self.autoSnap.appliedSeq = seq
+            let delay = self.autoSnap.hoverDwell.remainingDelay(for: target, current: current, point: live,
+                                                                now: ProcessInfo.processInfo.systemUptime)
+            if delay > 0 {
+                self.scheduleTrailingSnapSettle(after: delay)
+                return
             }
             self.autoSnap.confirmedPoint = localPoint
-            self.autoSnap.appliedSeq = seq
             self.autoSnap.activeWindowRect = winRect
-            self.applyDetectedSnapStack(refined, immediate: immediate && self.autoSnap.displayedRect == nil)
+            self.applyDetectedSnapStack(stable)
         }
     }
 
     private func scheduleTrailingSnapSettle(after delay: TimeInterval) {
-        guard autoSnap.settleTimer == nil else { return }
+        if let timer = autoSnap.settleTimer {
+            if timer.fireDate.timeIntervalSinceNow <= delay { return }
+            timer.invalidate()
+        }
         let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.autoSnap.settleTimer = nil
                 self.autoSnap.smoothedSpeed = 0
-                guard self.selection == nil, let pt = self.lastMousePoint, self.bounds.contains(pt) else { return }
-                self.dispatchRefinedSnapQuery(at: pt, immediate: false)
+                guard self.selection == nil, self.dragOp == nil, let pt = self.lastMousePoint, self.bounds.contains(pt) else { return }
+                self.dispatchRefinedSnapQuery(at: pt)
             }
         }
         RunLoop.main.add(t, forMode: .common)
         autoSnap.settleTimer = t
     }
 
-    private func applyDetectedSnapStack(_ hierarchy: AutoSnapHierarchy, immediate: Bool) {
-        guard !hierarchy.rects.isEmpty else { return }
-        let prevTarget = hoveredAutoRect
+    private func applyDetectedSnapStack(_ hierarchy: AutoSnapHierarchy) {
+        guard let target = hierarchy.preferredRect else { return }
+        let previous = autoSnap.displayedRect
+        if hoveredAutoRect != target { autoSnap.scrollAccumulator = 0 }
         autoSnap.stack = hierarchy.rects
-        autoSnap.index = hierarchy.index(forManualTier: autoSnap.manualTierIndex)
-        autoSnap.scrollAccumulator = 0
-
-        guard let target = hoveredAutoRect else { return }
-        if immediate || autoSnap.displayedRect == nil {
-            let prevDisplayed = autoSnap.displayedRect
-            stopSnapGlide(cancelPendingQuery: false)
-            autoSnap.displayedRect = target
-            invalidateAutoSnapTransition(from: prevDisplayed, to: target)
-        } else if prevTarget != target {
-            startSnapGlideToTarget()
-        } else {
-            invalidateAutoSnapTransition(from: autoSnap.displayedRect, to: target)
-        }
+        autoSnap.index = hierarchy.preferredIndex
+        // 自动切换只画真实边界。插值产生的中间框对应不到可截取的区域。
+        stopSnapGlide(cancelPendingQuery: false)
+        autoSnap.displayedRect = target
+        invalidateAutoSnapTransition(from: previous, to: target)
     }
 
     func stepAutoSnapTier(by step: Int) {
         guard autoSnap.stack.count > 1 else { return }
         let nextIdx = min(max(0, autoSnap.index + step), autoSnap.stack.count - 1)
         guard nextIdx != autoSnap.index else { return }
+        autoSnap.discardHoverProbe()
+        autoSnap.confirmedPoint = nil
         autoSnap.index = nextIdx
         autoSnap.manualTierIndex = nextIdx
         autoSnap.tierAnchorPoint = lastMousePoint
@@ -179,8 +168,7 @@ extension OverlayView {
     func stopSnapGlide(cancelPendingQuery: Bool = true) {
         if cancelPendingQuery {
             autoSnap.cancelToken &+= 1
-            autoSnap.settleTimer?.invalidate()
-            autoSnap.settleTimer = nil
+            autoSnap.discardHoverProbe()
         }
         autoSnap.isGliding = false
     }

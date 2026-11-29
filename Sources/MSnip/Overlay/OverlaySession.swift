@@ -347,6 +347,7 @@ struct OverlayAutoSnapState {
     var tierAnchorPoint: CGPoint?
     var manualTierIndex: Int?
     var confirmedPoint: CGPoint?
+    var hoverDwell = AutoSnapHoverDwell()
     var clickSequence: UInt64 = 0
     var displayedRect: CGRect?
     var activeWindowRect: CGRect?
@@ -366,7 +367,15 @@ struct OverlayAutoSnapState {
         return stack[index]
     }
 
+    mutating func discardHoverProbe() {
+        appliedSeq = querySeq
+        settleTimer?.invalidate()
+        settleTimer = nil
+        hoverDwell.reset()
+    }
+
     mutating func clearTargets() {
+        discardHoverProbe()
         stack = []
         index = 0
         scrollAccumulator = 0

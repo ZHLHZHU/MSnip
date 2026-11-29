@@ -16,8 +16,8 @@ public struct SnapCacheEntry: Equatable, Sendable {
 
 /// 层级仍按面积排列，滚轮可以选中通栏分区。自动档在面板留白处默认选择完整面板。
 public struct AutoSnapHierarchy: Sendable {
-    public let rects: [CGRect]
-    public let preferredIndex: Int
+    public private(set) var rects: [CGRect]
+    public private(set) var preferredIndex: Int
     public var preferredRect: CGRect? { rects.isEmpty ? nil : rects[preferredIndex] }
 
     public init(_ candidates: [CGRect], panel: CGRect? = nil, leaves: [CGRect] = []) {
@@ -43,6 +43,67 @@ public struct AutoSnapHierarchy: Sendable {
     public func index(forManualTier tier: Int?) -> Int {
         tier.map { min(max(0, $0), max(0, rects.count - 1)) } ?? preferredIndex
     }
+
+    /// 在同一控件内从中心移向圆角时，射线有时会命中相邻几列像素。沿用已确认的边框，
+    /// 但光标必须仍在两个框内，且精查不能已把它们识别成两个独立层级。
+    public func stabilizingBoundary(keeping current: CGRect?, at point: CGPoint) -> Self {
+        guard let current, let hit = preferredRect, current != hit, current.contains(point), hit.contains(point),
+              max(abs(current.minX - hit.minX), abs(current.maxX - hit.maxX),
+                  abs(current.minY - hit.minY), abs(current.maxY - hit.maxY)) <= 8,
+              VisualDetector.iou(current, hit) > 0.86, !rects.contains(current) else { return self }
+        var result = self
+        result.rects.remove(at: preferredIndex)
+        result.preferredIndex = result.rects.firstIndex { $0.width * $0.height >= current.width * current.height } ?? result.rects.endIndex
+        result.rects.insert(current, at: result.preferredIndex)
+        return result
+    }
+}
+
+/// 同一窗口内切换悬停高亮时，给刚经过的目标一个很短的确认期。只保存几何和单调时钟时间。
+public struct AutoSnapHoverDwell {
+    private struct Candidate {
+        let rect: CGRect
+        let since: TimeInterval
+        let startedOutsideCurrent: Bool
+    }
+    private var candidate: Candidate?
+    public var isPending: Bool { candidate != nil }
+
+    public init() {}
+    public mutating func reset() { candidate = nil }
+
+    public mutating func moved(to point: CGPoint, current: CGRect?) {
+        guard let candidate else { return }
+        if !candidate.rect.contains(point) || (candidate.startedOutsideCurrent && current?.contains(point) == true) {
+            reset()
+        }
+    }
+
+    /// 命中过的子框可以提前开始计时。只有落点的精查结果能提交切换。
+    public mutating func noteCacheHit(_ rect: CGRect, current: CGRect, point: CGPoint, now: TimeInterval) {
+        guard candidate == nil, rect != current, !AutoSnapPolicy.isStrictlyInside(current, rect),
+              AutoSnapPolicy.fastCacheMayReplace(current: current, fastInnermost: rect, point: point) else { return }
+        candidate = Candidate(rect: rect, since: now, startedOutsideCurrent: !current.contains(point))
+    }
+
+    /// 返回需要等待多久再复查。首次精查立即出框，连续命中同一候选沿用首次时间（移动中也能切换）。
+    public mutating func remainingDelay(for target: CGRect, current: CGRect?, point: CGPoint, now: TimeInterval) -> TimeInterval {
+        guard let current, target != current else { reset(); return 0 }
+        let hit: Candidate
+        if let candidate, AutoSnapPolicy.isSameRegion(candidate.rect, target) {
+            hit = candidate
+        } else {
+            hit = Candidate(rect: target, since: now, startedOutsideCurrent: !current.contains(point))
+            candidate = hit
+        }
+        let nearEdge = !target.insetBy(dx: 3, dy: 3).contains(point)
+        let outward = AutoSnapPolicy.isStrictlyInside(current, target)
+            || (current.contains(point) && !AutoSnapPolicy.isStrictlyInside(target, current))
+        let dwell: TimeInterval = outward || nearEdge ? 0.050 : 0.024
+        let remaining = max(0, hit.since + dwell - now)
+        if remaining == 0 { reset() }
+        return remaining
+    }
 }
 
 /// 自动吸附的取舍规则（纯函数，可单测）：内存快表与后台探测结果什么时候能替换当前高亮框，以及已校验缓存如何更新。
@@ -56,9 +117,7 @@ public enum AutoSnapPolicy {
         return preview
     }
 
-    /// 光标仍在当前目标里时，快表只有给出比当前目标更具体（被它包含且更小）的框才替换。
-    /// 更大的祖先、或与当前目标只是部分重叠的旧缓存框，都不能抢走后台刚确认的目标，否则会在两个框之间来回跳。
-    /// 光标已离开当前目标（或还没有目标）时总是立即替换。
+    /// 光标仍在当前目标里时，仅更具体的子框可作为来自快表的候选。
     public static func fastCacheMayReplace(current: CGRect?, fastInnermost: CGRect?, point: CGPoint) -> Bool {
         guard let current, current.contains(point) else { return true }
         guard let inner = fastInnermost else { return false }
@@ -69,10 +128,11 @@ public enum AutoSnapPolicy {
     /// - 结果选中的框必须仍覆盖光标，否则就是旧位置的结果，直接作废（新位置的探测已在排队或由尾随计时器补发）；
     /// - 光标移动过、且当前目标仍覆盖光标并比结果更具体时，也不倒退回更大的框，等新位置的结果。
     public static func refinedResultMayApply(target: CGRect, queryPoint: CGPoint, livePoint: CGPoint?, current: CGRect?) -> Bool {
-        guard let live = livePoint else { return true }
-        guard target.insetBy(dx: -1, dy: -1).contains(live) else { return false }
+        guard let live = livePoint, target.contains(live) else { return false }
         let moved = hypot(live.x - queryPoint.x, live.y - queryPoint.y) > 0.5
-        if moved, let current, current.contains(live), isStrictlyInside(current, target) { return false }
+        if moved, let current, current.contains(live) {
+            return isSameRegion(current, target) || isStrictlyInside(target, current)
+        }
         return true
     }
 

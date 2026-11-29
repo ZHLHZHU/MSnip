@@ -187,7 +187,7 @@ public enum VisualDetector {
         return result
     }
 
-    private static func iou(_ a: CGRect, _ b: CGRect) -> CGFloat {
+    static func iou(_ a: CGRect, _ b: CGRect) -> CGFloat {
         let inter = a.intersection(b)
         guard !inter.isNull && inter.width > 0 && inter.height > 0 else { return 0 }
         let interArea = inter.width * inter.height

@@ -161,7 +161,7 @@ MSnip also has the top Shelf, collage and merged PDF, table-to-Markdown, and LLM
 
 ### Capture and selection
 
-- **Smart snapping**: detects the Dock, menu bar, windows, buttons and other controls, plus visually closed card regions, and ignores the invisible wrapper layers in web and Electron apps. Moving fast keeps the selection at window level; slowing down lands it on the exact element. Scroll or press `[` `]` to move between control, region, window and full screen; press `F` to align to the window underneath.
+- **Smart snapping**: detects the Dock, menu bar, windows, buttons and other controls, plus visually closed card regions, and ignores the invisible wrapper layers in web and Electron apps. The highlight stays on a button as you move across it. When you cross a gap between controls, it switches directly to the next confirmed target. A click selects at the pointer. Scroll or press `[` `]` to move between control, region, window and full screen; press `F` to align to the window underneath.
 - **Delayed capture** (`⌥W`, 1–60 s): a countdown ring for capturing context menus and hover states. Click the ring to capture now, `Esc` to cancel.
 - **Capture current screen** (`⌥S`): captures the display under the cursor; the default action can copy, save or both.
 - **Single window** (`⇧↩`): drops the background and exports the window with its native transparent macOS shadow.

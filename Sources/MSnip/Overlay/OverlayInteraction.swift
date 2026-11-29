@@ -300,10 +300,11 @@ extension OverlayView {
                 selectSnap(snap)
             } else {
                 let token = autoSnap.cancelToken, click = autoSnap.clickSequence
+                let prior = autoSnap.confirmedPoint == nil ? nil : hoveredAutoRect
                 regionDetector.requestLatestHierarchy(at: anchor, in: snapshot, forClick: true) { [weak self] hierarchy, _ in
                     guard let self, self.autoSnap.cancelToken == token, self.autoSnap.clickSequence == click,
                           self.selection == nil, self.dragOp == nil,
-                          let snap = hierarchy.preferredRect else { return }
+                          let snap = hierarchy.stabilizingBoundary(keeping: prior, at: anchor).preferredRect else { return }
                     self.onSelectionActivated?(self)
                     self.selectSnap(snap)
                 }
@@ -327,7 +328,8 @@ extension OverlayView {
     }
 
     private func confirmedClickTarget(at point: CGPoint) -> CGRect? {
-        AutoSnapPolicy.clickTarget(preview: hoveredAutoRect, at: point, confirmedAt: autoSnap.confirmedPoint,
+        AutoSnapPolicy.clickTarget(preview: hoveredAutoRect, at: point,
+                                   confirmedAt: autoSnap.hoverDwell.isPending ? nil : autoSnap.confirmedPoint,
                                    manualAnchor: autoSnap.tierAnchorPoint)
     }
 

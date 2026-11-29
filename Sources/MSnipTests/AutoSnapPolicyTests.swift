@@ -32,7 +32,11 @@ func testAutoSnapPolicy() {
           "旧查询点的结果比当前更具体的目标更大时，不倒退，等新位置的结果")
     check(AutoSnapPolicy.refinedResultMayApply(target: b, queryPoint: CGPoint(x: 240, y: 150), livePoint: inB, current: panel),
           "移动后结果仍覆盖光标且更具体时应落位")
-    check(AutoSnapPolicy.refinedResultMayApply(target: a, queryPoint: inA, livePoint: nil, current: nil), "拿不到光标位置时按原逻辑落位")
+    check(!AutoSnapPolicy.refinedResultMayApply(target: a, queryPoint: inA, livePoint: nil, current: nil), "光标离开这块屏幕后丢弃后台结果")
+    check(!AutoSnapPolicy.refinedResultMayApply(target: overlapping, queryPoint: inA, livePoint: inB, current: b),
+          "旧位置上仅有部分重叠的框不能覆盖当前按钮")
+    check(!AutoSnapPolicy.refinedResultMayApply(target: a, queryPoint: inA, livePoint: CGPoint(x: 220.5, y: 150), current: b),
+          "刚离开按钮半个逻辑点也应丢弃它的旧结果")
 
     // 3) 缓存：在 B 处确认后，包含该点却没被确认的旧框被清掉；不含该点的保留；已有的移到末尾；满了淘汰最早的
     let stale = SnapCacheEntry(rect: overlapping, isLeaf: false)
@@ -47,4 +51,54 @@ func testAutoSnapPolicy() {
     var full: [SnapCacheEntry] = (0..<120).map { SnapCacheEntry(rect: CGRect(x: CGFloat($0) * 5, y: 500, width: 4, height: 4), isLeaf: true) }
     full = AutoSnapPolicy.mergeVerifiedCache(full, confirmed: [SnapCacheEntry(rect: b, isLeaf: true)], at: nil)
     check(full.count == 120 && full.last?.rect == b && full.first?.rect.minX == 5, "缓存满了应淘汰最早的一条并收下新框，而不是再也不收")
+
+    // 用单调时间回放悬停轨迹，直接记录用户会看到的框。点下确认走独立路径，不受悬停确认期影响。
+    var dwell = AutoSnapHoverDwell()
+    var visible: [CGRect] = []
+    func probe(_ target: CGRect, at point: CGPoint, ms: Int) {
+        dwell.moved(to: point, current: visible.last)
+        if dwell.remainingDelay(for: target, current: visible.last, point: point, now: Double(ms) / 1_000) == 0,
+           visible.last != target { visible.append(target) }
+    }
+    let blank = CGPoint(x: 180, y: 190), gap = CGPoint(x: 223, y: 150)
+    probe(panel, at: blank, ms: 0)
+    let middleA = CGPoint(x: a.midX, y: a.midY)
+    probe(a, at: middleA, ms: 5)
+    probe(panel, at: blank, ms: 17)
+    check(visible == [panel] && !dwell.isPending, "从面板短暂划过按钮再划走时不闪出按钮框")
+    dwell.noteCacheHit(a, current: panel, point: middleA, now: 0.030)
+    probe(a, at: middleA, ms: 55)
+    check(visible == [panel, a], "缓存可以预先计时，精查命中同一按钮后直接切换")
+    dwell.noteCacheHit(panel, current: a, point: middleA, now: 0.060)
+    check(!dwell.isPending, "仍在按钮内部，快表面板框不参与切换")
+    probe(panel, at: gap, ms: 70)
+    dwell.moved(to: inA, current: a)
+    check(!dwell.isPending, "从缝隙移回按钮立即撤掉待确认的外框")
+    probe(panel, at: gap, ms: 90)
+    probe(b, at: inB, ms: 100)
+    probe(b, at: CGPoint(x: 245, y: 150), ms: 126)
+    check(visible == [panel, a, b], "穿过缝隙到相邻按钮时只切一次，移动中也能切换")
+    probe(panel, at: blank, ms: 150)
+    probe(panel, at: blank, ms: 190)
+    check(visible.last == b && dwell.isPending, "短暂的外层结果不能抢走已确认按钮")
+    probe(panel, at: blank, ms: 201)
+    check(visible == [panel, a, b, panel], "真正停在空白处后能回到整个面板")
+    let rimB = CGPoint(x: b.minX + 1, y: b.midY)
+    probe(b, at: rimB, ms: 300)
+    probe(b, at: rimB, ms: 330)
+    check(visible.last == panel, "擦过目标边缘比直入中心多给一点确认时间")
+    probe(b, at: rimB, ms: 351)
+    check(visible.last == b, "瞄准边缘并停住同样能选中")
+
+    let button = CGRect(x: 12, y: 53, width: 75, height: 33)
+    let buttonAtRim = CGRect(x: 12, y: 54, width: 82, height: 31)
+    let rimHit = AutoSnapHierarchy([buttonAtRim, window])
+    let stillInside = CGPoint(x: 85, y: 69)
+    check(rimHit.stabilizingBoundary(keeping: button, at: stillInside).rects == [button, window],
+          "同一个按钮的圆角附近即使射线差几列像素，已确认边框也应稳定，宿主仍可滚轮切换")
+    check(rimHit.stabilizingBoundary(keeping: button, at: CGPoint(x: 90, y: 69)).preferredRect == buttonAtRim,
+          "离开旧框后允许精查纠正边界")
+    let distinctTiers = AutoSnapHierarchy([button, window], panel: buttonAtRim)
+    check(distinctTiers.stabilizingBoundary(keeping: buttonAtRim, at: stillInside).preferredRect == button,
+          "精查明确区分的两个相近层级不能合并")
 }
