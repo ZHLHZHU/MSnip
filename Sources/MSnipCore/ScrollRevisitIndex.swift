@@ -1,0 +1,90 @@
+/// 已拼入正文的逐行特征。每行 32 字节，与切片同增同减，不持有截图或撤回快照。
+struct ScrollRevisitIndex {
+    private struct Row {
+        let luma: SIMD16<UInt8>
+        let chroma: SIMD16<Int8>
+
+        init(_ row: ScrollRowSig) {
+            luma = SIMD16<UInt8>(clamping: row.bands &>> 2)
+            chroma = SIMD16<Int8>(clamping: row.chroma &>> 2)
+        }
+
+        func difference(from other: Row, band: Int) -> Int {
+            abs(Int(luma[band]) - Int(other.luma[band])) + abs(Int(chroma[band]) - Int(other.chroma[band]))
+        }
+    }
+
+    private var committed: [Row] = []
+
+    mutating func append(_ rows: ArraySlice<ScrollRowSig>) {
+        for row in rows { committed.append(Row(row)) }
+    }
+
+    mutating func truncate(to height: Int) {
+        if committed.count > height { committed.removeLast(committed.count - height) }
+    }
+
+    /// 正文末段仍在变化，直接取自最新视口。
+    func previousOffset(of frame: ScrollFrameDigest, frontier: ScrollFrameDigest, frontierOffset: Int,
+                        fixedTop: Int, fixedBottom: Int) -> Int? {
+        let tailY = committed.count - frontierOffset
+        // 行特征经过上下平滑，避开紧贴固定栏的像素。
+        let top = fixedTop + 2, bottom = frame.rows.count - fixedBottom - 2
+        guard frontierOffset > 0, tailY >= 0, tailY <= frame.rows.count, bottom - top >= 16 else { return nil }
+        let body = top..<bottom
+        let activeMask = ScrollFrameDigest.detectActiveBands(a: frontier.rows, b: frame.rows,
+                                                             workTop: body.lowerBound, workBottom: body.upperBound).mask
+        let bands = (0..<16).filter { activeMask & (1 << $0) != 0 }
+        let query = frame.rows.map(Row.init)
+        let probes = Self.edgeProbes(in: query, body: body, bands: bands)
+        guard !probes.isEmpty else { return nil }
+        let tail = frontier.rows[tailY...].map(Row.init)
+        func stored(_ y: Int) -> Row { y < committed.count ? committed[y] : tail[y - committed.count] }
+
+        // 先找分散在正文中的纵向边缘，再核对整个视口。白底、重复分隔线或固定侧栏本身不足以证明回滚。
+        let allowedMisses = probes.count / 4
+        // 只有一两行文字时，边缘只用来找候选；逐行核对能区分留白相同、内容不同的页面。
+        let sparse = probes.count < 3
+        let rowStep = sparse ? 1 : max(1, body.count / 96)
+        let allowedChanged = sparse ? 0 : (body.count + rowStep - 1) / rowStep / 8
+        for offset in 0..<frontierOffset {
+            var misses = 0
+            for (y, band) in probes {
+                if stored(offset + y).difference(from: query[y], band: band) > 6 ||
+                    stored(offset + y + 3).difference(from: query[y + 3], band: band) > 6 {
+                    misses += 1
+                    if misses > allowedMisses { break }
+                }
+            }
+            guard misses <= allowedMisses else { continue }
+            let checkRows = stride(from: body.lowerBound, to: body.upperBound, by: rowStep)
+            var changed = 0
+            for y in checkRows {
+                let past = stored(offset + y)
+                if bands.contains(where: { past.difference(from: query[y], band: $0) > 8 }) {
+                    changed += 1
+                    if changed > allowedChanged { break }
+                }
+            }
+            if changed <= allowedChanged { return offset }
+        }
+        return nil
+    }
+
+    private static func edgeProbes(in rows: [Row], body: Range<Int>, bands: [Int]) -> [(Int, Int)] {
+        var probes: [(Int, Int)] = []
+        let end = body.upperBound - 3, span = end - body.lowerBound
+        for part in 0..<12 {
+            let lo = body.lowerBound + span * part / 12, hi = body.lowerBound + span * (part + 1) / 12
+            var best: (row: Int, band: Int)?, contrast = 7
+            for y in lo..<hi {
+                for band in bands {
+                    let difference = rows[y].difference(from: rows[y + 3], band: band)
+                    if difference > contrast { contrast = difference; best = (y, band) }
+                }
+            }
+            if let best { probes.append(best) }
+        }
+        return probes
+    }
+}

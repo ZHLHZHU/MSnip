@@ -63,6 +63,18 @@ func testScrollStitcherSidebarFastJumpAndSelfResync() {
     } else {
         check(false, "跨屏后继续下滚应自动自愈为 .appended，实际: \(healed)")
     }
+
+    let newLength = stitcher.totalHeightPx
+    for offset in [0, 48] { _ = stitcher.ingest(frame: renderSidebarScrollFrame(w: w, h: h, scrollY: offset)) }
+    check(stitcher.totalHeightPx == newLength, "自动续接后回看之前的段落，应维持续接后的长度")
+    check(stitcher.undoLastAppend() && stitcher.totalHeightPx == h + 160, "回看不应占用撤回步骤，应撤掉刚刚续接的整段")
+    let freshJump = stitcher.ingest(frame: renderSidebarScrollFrame(w: w, h: h, scrollY: 900))
+    let freshAppend = stitcher.ingest(frame: renderSidebarScrollFrame(w: w, h: h, scrollY: 948))
+    check(freshJump == .mismatchLostOverlap && freshAppend == healed, "撤回的跨屏段落应能再次按新内容采集")
+
+    checkDeepBackscrollThroughRepeatingRows("固定侧栏及段落留白", height: h) { offset in
+        renderSidebarScrollFrame(w: w, h: h, scrollY: offset)
+    }
 }
 
 func testTranslationConfigAndModels() {

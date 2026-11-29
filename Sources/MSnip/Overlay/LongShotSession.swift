@@ -41,7 +41,8 @@ final class LongShotSession {
     var captureLocalRect: CGRect = .zero
     var scaleFactor: CGFloat = 2.0
     private var fallbackInitialFrame: CGImage?
-    private var finished = false
+    private enum Phase { case capturing, exporting, finished }
+    private var phase: Phase = .capturing
 
     func start(
         screen: NSScreen,
@@ -103,8 +104,9 @@ final class LongShotSession {
                 }
             },
             onError: { [weak self] msg in
+                guard let self, self.phase == .capturing else { return }
                 ToastHUD.show(message: msg)
-                self?.finish(.cancelled)
+                self.finish(.cancelled)
             }
         )
     }
@@ -121,6 +123,7 @@ final class LongShotSession {
     private enum ExportMode { case copy, quickSave, save, pin, pinAndAnnotate, extractText, translateText }
 
     func handleControlAction(_ action: LongShotControlBarView.Action) {
+        guard phase == .capturing else { return }
         switch action {
         case .toggleAutoScroll:
             if stitcher.axis == .horizontal {
@@ -170,6 +173,7 @@ final class LongShotSession {
     }
 
     private func performUndoLastAppend() {
+        guard phase == .capturing else { return }
         autoScroller.stop()
         guard stitcher.undoLastAppend() else {
             ToastHUD.show(message: L("暂无可撤回的上一段拼接"))
@@ -186,7 +190,7 @@ final class LongShotSession {
     }
 
     private func applyStitchResult(_ step: ScrollStitcher.StepResult, preview: CGImage?) {
-        guard !finished else { return }
+        guard phase == .capturing else { return }
         if let preview { previewView?.previewImage = preview }
         let sz = stitcher.outputSizePx
         previewView?.pixelWidth = sz.width
@@ -228,7 +232,8 @@ final class LongShotSession {
                     self.autoScroller.stop()
                     if moved {
                         self.borderView?.statusStyle = .finishedBottom
-                        self.borderView?.statusText = L("✓ 已滚动到底部 · %@ × %@ px", self.stitcher.widthPx, self.stitcher.totalHeightPx)
+                        let size = self.stitcher.outputSizePx
+                        self.borderView?.statusText = L("✓ 已滚动到底部 · %@ × %@ px", size.width, size.height)
                     } else {
                         self.borderView?.statusStyle = .warning
                         self.borderView?.statusText = L("⚠ 未检测到页面滚动：请确认窗口焦点或手动在框内滚轮")
@@ -264,9 +269,21 @@ final class LongShotSession {
     }
 
     private func finishWithExport(mode: ExportMode) {
+        guard phase == .capturing else { return }
+        phase = .exporting
         autoScroller.stop()
-        sampler.stop()
-        guard let finalImg = stitcher.renderFinalImage() ?? fallbackInitialFrame else {
+        FloatingTooltipHUD.hideAll()
+        borderPanel?.orderOut(nil); previewPanel?.orderOut(nil); controlPanel?.orderOut(nil)
+        previewView?.previewImage = nil
+        sampler.stop { [weak self, stitcher] in
+            let image = stitcher.finishAndRender()
+            Task { @MainActor [weak self] in self?.deliverExport(image, mode: mode) }
+        }
+    }
+
+    private func deliverExport(_ image: CGImage?, mode: ExportMode) {
+        guard phase == .exporting else { return }
+        guard let finalImg = image ?? fallbackInitialFrame else {
             finish(.cancelled)
             return
         }
@@ -282,8 +299,8 @@ final class LongShotSession {
     }
 
     private func finish(_ outcome: Outcome) {
-        guard !finished else { return }
-        finished = true
+        guard phase != .finished else { return }
+        phase = .finished
         FloatingTooltipHUD.hideAll()
         autoScroller.stop()
         sampler.stop()

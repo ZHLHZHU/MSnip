@@ -288,13 +288,14 @@ struct ScrollUndoSnapshot {
     let seamY: Int
     let lockedTopFixed: Int
     let lockedBottomFixed: Int
-    let anchorDigest: ScrollFrameDigest?
-    let liveTailStrip: CGImage?
-    let previewTailStrip: CGImage?
+    // 撤回时才重建像素采样器和尾部切片，滚动过程中只持有一张锚点图。
+    let anchorImage: CGImage
+    let rows: [ScrollRowSig]
 }
 
 /// 滚动长截图无损切片画布存储（维护已提交洁净条带 + 动态可替换尾段，全程保留源帧 Display P3 / ICC 色域）
 struct ScrollStripCanvas {
+    private(set) var revisitIndex = ScrollRevisitIndex()
     var strips: [CGImage] = []
     var previewStrips: [CGImage] = []
     var bodyHeightPx: Int = 0
@@ -305,6 +306,7 @@ struct ScrollStripCanvas {
     var totalHeightPx: Int { bodyHeightPx + (liveTailStrip?.height ?? 0) }
 
     mutating func removeAll() {
+        revisitIndex = ScrollRevisitIndex()
         strips.removeAll()
         previewStrips.removeAll()
         bodyHeightPx = 0
@@ -312,8 +314,9 @@ struct ScrollStripCanvas {
         previewTailStrip = nil
     }
 
-    mutating func appendBodyStrip(from src: CGImage, y: Int, height: Int, width: Int) {
-        guard height > 0, let s = Self.detachCopy(src, rect: CGRect(x: 0, y: y, width: width, height: height)) else { return }
+    mutating func appendBodyStrip(from frame: ScrollFrameDigest, y: Int, height: Int, width: Int) {
+        guard height > 0, let s = Self.detachCopy(frame.image, rect: CGRect(x: 0, y: y, width: width, height: height)) else { return }
+        revisitIndex.append(frame.rows[y..<(y + s.height)])
         strips.append(s)
         previewStrips.append(Self.makePreviewSlice(s))
         bodyHeightPx += s.height
@@ -327,14 +330,20 @@ struct ScrollStripCanvas {
         previewTailStrip = tail.map { Self.makePreviewSlice($0) }
     }
 
-    mutating func restore(stripCount: Int, bodyHeight: Int, liveTail: CGImage?, previewTail: CGImage?) {
+    mutating func restore(_ snapshot: ScrollUndoSnapshot) {
+        let stripCount = snapshot.stripCount
         if strips.count > stripCount {
             strips.removeLast(strips.count - stripCount)
             previewStrips.removeLast(previewStrips.count - stripCount)
         }
-        bodyHeightPx = bodyHeight
-        liveTailStrip = liveTail
-        previewTailStrip = previewTail
+        bodyHeightPx = snapshot.bodyHeightPx
+        revisitIndex.truncate(to: bodyHeightPx)
+        liveTailStrip = nil
+        previewTailStrip = nil
+        if stripCount > 0 {
+            let image = snapshot.anchorImage
+            updateLiveTail(from: image, topY: snapshot.seamY, width: image.width, frameHeight: image.height)
+        }
     }
 
     /// 裁剪正文尾部指定像素（保留底栏不动，优先从动态尾段裁剪，再从已提交条带裁剪）
@@ -382,6 +391,7 @@ struct ScrollStripCanvas {
                 break
             }
         }
+        revisitIndex.truncate(to: bodyHeightPx)
         return true
     }
 
@@ -437,6 +447,26 @@ struct ScrollStripCanvas {
     }
 
     // MARK: - Lossless Pixel Helpers
+
+    /// 条带按从上到下排列。自底向上取出并绘制，输出缓冲逐行写入的同时释放已用条带。
+    static func consumeStrips(_ strips: inout [CGImage], width: Int, height: Int, axis: ScrollStitchAxis) -> CGImage? {
+        guard !strips.isEmpty, width > 0, height > 0 else { return nil }
+        let horizontal = axis == .horizontal
+        guard let ctx = CGContext(data: nil, width: horizontal ? height : width, height: horizontal ? width : height,
+                                  bitsPerComponent: 8, bytesPerRow: 0, space: resolvedColorSpace(for: strips.first),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .none
+        if horizontal {
+            // 直接画到最终横向画布，避免先合成整张纵图、再分配一整张旋转副本。
+            ctx.concatenate(CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: CGFloat(height), ty: 0))
+        }
+        var bottom = 0
+        while let strip = strips.popLast() {
+            ctx.draw(strip, in: CGRect(x: 0, y: bottom, width: width, height: strip.height))
+            bottom += strip.height
+        }
+        return ctx.makeImage()
+    }
 
     private static func resolvedColorSpace(for image: CGImage?) -> CGColorSpace {
         if let cs = image?.colorSpace, cs.model == .rgb { return cs }

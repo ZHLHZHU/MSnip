@@ -43,6 +43,7 @@ enum DebugSettingsSnapshot {
             let guide = PermissionGuideController(); guideProbe = guide
             guide.debugRender(to: outDir, suffix: suffix)
         }
+        formFailures += auditLongShotDelivery()
         renderCustomBars(to: outDir, suffix: suffix)
         autoreleasepool { collageProbe = renderCollageStudio(to: outDir, suffix: suffix) }
         renderPopovers(to: outDir, suffix: suffix)
@@ -62,6 +63,35 @@ enum DebugSettingsSnapshot {
             exit(5)
         }
         return true
+    }
+
+    /// 用队列里尚待处理的帧模拟用户点击完成，同时覆盖双击和导出期间取消。
+    @MainActor
+    private static func auditLongShotDelivery() -> [String] {
+        guard let frame = sampleImage(width: 160, height: 120) else { return ["Missing long screenshot fixture"] }
+        let copy = LongShotSession(), cancel = LongShotSession()
+        var copies = 0, cancellations = 0, drained = 0, failures: [String] = []
+        copy.onComplete = { result in
+            if case .copied(let image, _) = result, image.width == frame.width, image.height == frame.height { copies += 1 }
+            else { failures.append("Long screenshot lost its queued frame") }
+        }
+        cancel.onComplete = { result in
+            if case .cancelled = result { cancellations += 1 }
+            else { failures.append("Cancelled long screenshot was delivered") }
+        }
+        for session in [copy, cancel] {
+            let stitcher = session.stitcher
+            session.sampler.stop { _ = stitcher.ingest(frame: frame) }
+            session.handleControlAction(.finishCopy)
+            session.handleControlAction(.finishCopy)
+            session.sampler.stop { Task { @MainActor in drained += 1 } }
+        }
+        if copies != 0 { failures.append("Long screenshot rendered synchronously on the UI thread") }
+        cancel.cancel()
+        let deadline = Date().addingTimeInterval(2)
+        while (drained < 2 || copies < 1) && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        if drained != 2 || copies != 1 || cancellations != 1 { failures.append("Each long screenshot must complete exactly once") }
+        return failures
     }
 
     /// 自绘的截图工具栏、录屏控制栏、长截图控制栏、速览卡与暂存架侧栏（固定槽位最容易被长译文撑破）

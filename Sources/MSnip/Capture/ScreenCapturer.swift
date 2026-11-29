@@ -454,12 +454,14 @@ final class RegionStreamSampler {
         }
     }
 
-    func stop() {
+    /// 回调排在已投递的视频帧之后，运行在串行采集队列，不阻塞主线程。
+    func stop(afterPendingVideoFrames work: (@Sendable () -> Void)? = nil) {
         stopped = true
         let stream = activeStream
         activeStream = nil
         outputProxy = nil
         if let stream { Task { try? await stream.stopCapture() } }
+        if let work { captureQueue.async(execute: work) }
     }
 }
 

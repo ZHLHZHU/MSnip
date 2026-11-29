@@ -34,13 +34,19 @@ public final class ScrollStitcher: @unchecked Sendable {
     private var anchorDigest: ScrollFrameDigest?
     private var pendingDigest: ScrollFrameDigest?
     private var pendingDy: Int = 0
+    private var canReboundPendingTail = false
     private var resyncDigest: ScrollFrameDigest?
     private var seamY: Int = 0
     private var canvas = ScrollStripCanvas()
     private var undoStack: [ScrollUndoSnapshot] = []
+    private let maxOutputPixels: Int
+    private let undoByteBudget: Int
+    private var exportFinished = false
 
     public var totalHeightPx: Int { lock.lock(); defer { lock.unlock() }; return totalHeightPxUnlocked }
     private var totalHeightPxUnlocked: Int { canvas.isEmpty ? frameHeightPx : canvas.totalHeightPx }
+    // 对已提交条带和最终 4 字节/像素位图按同一像素预算限长，首帧始终完整保留。
+    private var lengthLimit: Int { max(frameHeightPx, min(maxHeightPx, maxOutputPixels / max(1, widthPx))) }
     public var outputSizePx: (width: Int, height: Int) {
         lock.lock(); defer { lock.unlock() }
         return axis == .horizontal ? (totalHeightPxUnlocked, widthPx) : (widthPx, totalHeightPxUnlocked)
@@ -48,16 +54,21 @@ public final class ScrollStitcher: @unchecked Sendable {
     public var hasScrolled: Bool { lock.lock(); defer { lock.unlock() }; return !canvas.isEmpty }
     public var canUndoAppend: Bool { lock.lock(); defer { lock.unlock() }; return !undoStack.isEmpty || pendingDy > 0 }
 
-    public init(maxHeightPx: Int = ScrollStitcher.defaultMaxHeightPx, axis: ScrollStitchAxis = .vertical) {
+    public init(maxHeightPx: Int = ScrollStitcher.defaultMaxHeightPx, axis: ScrollStitchAxis = .vertical,
+                undoByteBudget: Int = 64 * 1024 * 1024, maxOutputPixels: Int = 64 * 1024 * 1024) {
+        self.maxOutputPixels = max(1, maxOutputPixels)
         self.maxHeightPx = max(1200, maxHeightPx)
         self.axis = axis
+        self.undoByteBudget = max(0, undoByteBudget)
     }
 
     public func reset(axis newAxis: ScrollStitchAxis) {
         lock.lock(); defer { lock.unlock() }
+        exportFinished = false
         axis = newAxis
         widthPx = 0; frameHeightPx = 0; lockedTopFixed = 0; lockedBottomFixed = 0; seamY = 0
         firstFrame = nil; anchorDigest = nil; pendingDigest = nil; pendingDy = 0; resyncDigest = nil
+        canReboundPendingTail = false
         canvas.removeAll(); undoStack.removeAll()
     }
 
@@ -71,9 +82,10 @@ public final class ScrollStitcher: @unchecked Sendable {
             return true
         }
         guard let snap = undoStack.popLast() else { return false }
-        canvas.restore(stripCount: snap.stripCount, bodyHeight: snap.bodyHeightPx, liveTail: snap.liveTailStrip, previewTail: snap.previewTailStrip)
+        canvas.restore(snap)
         seamY = snap.seamY; lockedTopFixed = snap.lockedTopFixed; lockedBottomFixed = snap.lockedBottomFixed
-        anchorDigest = snap.anchorDigest; pendingDy = 0; pendingDigest = nil; resyncDigest = nil
+        anchorDigest = ScrollFrameDigest(image: snap.anchorImage, sampler: PixelSampler(cgImage: snap.anchorImage), rows: snap.rows)
+        pendingDy = 0; pendingDigest = nil; resyncDigest = nil
         return true
     }
 
@@ -87,6 +99,7 @@ public final class ScrollStitcher: @unchecked Sendable {
 
     public func ingest(frame rawFrame: CGImage) -> StepResult {
         lock.lock(); defer { lock.unlock() }
+        guard !exportFinished else { return .unchanged }
         let frame: CGImage
         if axis == .horizontal {
             guard let rotated = ImageTransform.rotateClockwise90(rawFrame) else { return .unchanged }
@@ -104,14 +117,23 @@ public final class ScrollStitcher: @unchecked Sendable {
             return .initialized(widthPx: sz.0, heightPx: sz.1)
         }
         guard let anchor = anchorDigest, w == widthPx, h == frameHeightPx else { return .unchanged }
-        if totalHeightPxUnlocked >= maxHeightPx { return .reachedHeightLimit }
+        if totalHeightPxUnlocked >= lengthLimit { return .reachedHeightLimit }
 
         let digest = ScrollFrameDigest.build(for: frame, detach: false)
         let latest = pendingDigest ?? anchor
         var exactSame = true
         for y in 0..<h where latest.rows[y].fullDiff(to: digest.rows[y]) > 2 { exactSame = false; break }
-        if exactSame { return .unchanged }
+        if exactSame { resyncDigest = nil; return .unchanged }
+        // 重复表格和聊天气泡有时也能与末端局部对齐。整屏匹配已截正文时，以已知位置为准。
+        let frontierOffset = totalHeightPxUnlocked - h
+        if let past = canvas.revisitIndex.previousOffset(of: digest, frontier: latest, frontierOffset: frontierOffset,
+                                                         fixedTop: lockedTopFixed, fixedBottom: lockedBottomFixed) {
+            resyncDigest = nil
+            rollbackRubberBandIfBlank(matchDy: pendingDy + past - frontierOffset, frame: frame, digest: digest)
+            return .scrolledBackward
+        }
         if !canvas.isEmpty, ScrollOverlapVerifier.isSettledTailRefresh(a: latest, b: digest, workTop: lockedTopFixed, seamY: seamY, height: h) {
+            resyncDigest = nil
             refreshSettledTail(from: frame, digest: digest)
             return .unchanged
         }
@@ -129,6 +151,7 @@ public final class ScrollStitcher: @unchecked Sendable {
                anchor: pending, curr: digest, width: w, height: h, lockedTop: lockedTopFixed, lockedBottom: lockedBottomFixed
            ) {
             resyncDigest = nil
+            if pendingDy + bridge.dy < 0 { canReboundPendingTail = false }
             if bridge.dy <= 0 { return bridge.dy == 0 ? .unchanged : .scrolledBackward }
             commitPendingAsKeyframe()
             return processForwardMatch(frame: frame, digest: digest, dy: bridge.dy, margins: bridge.margins)
@@ -157,7 +180,9 @@ public final class ScrollStitcher: @unchecked Sendable {
 
     /// 检测并撤消 macOS 触控板触底橡皮筋回弹：仅当多拉出的底段确为纯空白且随即自动弹回时回退 `pendingDy`
     private func rollbackRubberBandIfBlank(matchDy: Int, frame: CGImage, digest: ScrollFrameDigest) {
-        guard matchDy >= 0, let pending = pendingDigest else { return }
+        // 已经回到旧关键帧之前，随后再接近末端属于回看，不能把正文里的留白当成触底回弹。
+        if matchDy < 0 { canReboundPendingTail = false; return }
+        guard canReboundPendingTail, let pending = pendingDigest else { return }
         let rebound = pendingDy - matchDy
         guard ScrollFrameDigest.isBlankRubberBand(rows: pending.rows, workBottom: frameHeightPx - lockedBottomFixed, depth: rebound) else { return }
         pendingDy = matchDy
@@ -171,18 +196,19 @@ public final class ScrollStitcher: @unchecked Sendable {
     ) -> StepResult {
         guard let anchor = anchorDigest else { return .unchanged }
         let w = widthPx, h = frameHeightPx
-        let clampedDelta = min(dy - pendingDy, maxHeightPx - totalHeightPxUnlocked)
-        guard clampedDelta > 0 else { return .reachedHeightLimit }
-        var effectiveDy = pendingDy + clampedDelta
+        let previousHeight = totalHeightPxUnlocked
+        let delta = dy - pendingDy
+        guard delta > 0 else { return .unchanged }
+        canReboundPendingTail = true
 
         let isFirstScroll = canvas.isEmpty
-        if isFirstScroll, let initial = firstFrame {
+        if isFirstScroll {
             lockedTopFixed = margins.stickyTop; lockedBottomFixed = margins.stickyBottom
             seamY = ScrollFrameDigest.pickCleanSeamY(
-                anchor: anchor.rows, curr: digest.rows, dy: effectiveDy,
+                anchor: anchor.rows, curr: digest.rows, dy: dy,
                 workTop: lockedTopFixed, workBottom: h - lockedBottomFixed
             )
-            canvas.appendBodyStrip(from: initial, y: 0, height: seamY, width: w)
+            canvas.appendBodyStrip(from: anchor, y: 0, height: seamY, width: w)
         } else if margins.matchTop < lockedTopFixed {
             lockedTopFixed = min(lockedTopFixed, margins.stickyTop)
         }
@@ -192,39 +218,38 @@ public final class ScrollStitcher: @unchecked Sendable {
         let minCommitDy = max(24, min(workH * 22 / 100, 160))
 
         // 若此前已挂起真实正文、而本次新增恰好是纯空白橡皮筋拉出且跨过步长，先固化真实正文，将空白留在 pending 等待回弹
-        if effectiveDy >= minCommitDy, pendingDy > 0,
-           ScrollFrameDigest.isBlankRubberBand(rows: digest.rows, workBottom: workBottom, depth: clampedDelta),
-           clampedDelta <= max(1, seamY - lockedTopFixed) {
+        if dy >= minCommitDy, pendingDy > 0,
+           ScrollFrameDigest.isBlankRubberBand(rows: digest.rows, workBottom: workBottom, depth: delta),
+           delta <= max(1, seamY - lockedTopFixed) {
             commitPendingAsKeyframe()
-            effectiveDy = clampedDelta
-            pendingDy = effectiveDy; pendingDigest = digest.detachedCopy()
-            canvas.updateLiveTail(from: frame, topY: seamY - effectiveDy, width: w, frameHeight: h)
-            return totalHeightPxUnlocked >= maxHeightPx ? .reachedHeightLimit : .appended(addedPx: clampedDelta, totalHeightPx: totalHeightPxUnlocked)
+            pendingDy = delta; pendingDigest = digest.detachedCopy()
+            canvas.updateLiveTail(from: frame, topY: seamY - pendingDy, width: w, frameHeight: h)
+            return finishAppend(previousHeight: previousHeight)
         }
 
-        if effectiveDy < minCommitDy && effectiveDy <= max(1, seamY - lockedTopFixed) {
-            pendingDy = effectiveDy; pendingDigest = digest.detachedCopy()
-            canvas.updateLiveTail(from: frame, topY: seamY - effectiveDy, width: w, frameHeight: h)
-            return totalHeightPxUnlocked >= maxHeightPx ? .reachedHeightLimit : .appended(addedPx: clampedDelta, totalHeightPx: totalHeightPxUnlocked)
+        if dy < minCommitDy && dy <= max(1, seamY - lockedTopFixed) {
+            pendingDy = dy; pendingDigest = digest.detachedCopy()
+            canvas.updateLiveTail(from: frame, topY: seamY - pendingDy, width: w, frameHeight: h)
+            return finishAppend(previousHeight: previousHeight)
         }
 
         pushUndoSnapshot(baseIsInitial: isFirstScroll)
-        commitInteriorDelta(anchorImage: anchor.image, currFrame: frame, dy: effectiveDy, currentMatchTop: margins.matchTop)
+        commitInteriorDelta(anchor: anchor, current: digest, dy: dy, currentMatchTop: margins.matchTop)
         if let det = digest.detachedCopy() { anchorDigest = det }
         pendingDy = 0; pendingDigest = nil
         canvas.updateLiveTail(from: frame, topY: seamY, width: w, frameHeight: h)
-        return totalHeightPxUnlocked >= maxHeightPx ? .reachedHeightLimit : .appended(addedPx: clampedDelta, totalHeightPx: totalHeightPxUnlocked)
+        return finishAppend(previousHeight: previousHeight)
     }
 
     private func commitPendingAsKeyframe() {
         guard pendingDy > 0, let anchor = anchorDigest, let pending = pendingDigest else { return }
         pushUndoSnapshot(baseIsInitial: false)
-        commitInteriorDelta(anchorImage: anchor.image, currFrame: pending.image, dy: pendingDy, currentMatchTop: lockedTopFixed)
+        commitInteriorDelta(anchor: anchor, current: pending, dy: pendingDy, currentMatchTop: lockedTopFixed)
         anchorDigest = pending; pendingDy = 0; pendingDigest = nil
         canvas.updateLiveTail(from: pending.image, topY: seamY, width: widthPx, frameHeight: frameHeightPx)
     }
 
-    private func commitInteriorDelta(anchorImage: CGImage, currFrame: CGImage, dy: Int, currentMatchTop: Int) {
+    private func commitInteriorDelta(anchor: ScrollFrameDigest, current: ScrollFrameDigest, dy: Int, currentMatchTop: Int) {
         let w = widthPx, workBottom = frameHeightPx - lockedBottomFixed
         let workH = max(32, workBottom - lockedTopFixed)
         let topFloor = max(lockedTopFixed, min(seamY - 24, currentMatchTop))
@@ -232,11 +257,11 @@ public final class ScrollStitcher: @unchecked Sendable {
         let safeTop = max(topFloor, min(seamY - 8, min(topFloor + topPad, workBottom - dy)))
 
         if seamY - dy >= safeTop {
-            canvas.appendBodyStrip(from: currFrame, y: seamY - dy, height: dy, width: w)
+            canvas.appendBodyStrip(from: current, y: seamY - dy, height: dy, width: w)
         } else {
             let currSpan = max(0, seamY - safeTop), anchorSpan = dy - currSpan
-            if anchorSpan > 0 { canvas.appendBodyStrip(from: anchorImage, y: seamY, height: min(anchorSpan, max(0, workBottom - seamY)), width: w) }
-            if currSpan > 0 { canvas.appendBodyStrip(from: currFrame, y: safeTop, height: currSpan, width: w) }
+            if anchorSpan > 0 { canvas.appendBodyStrip(from: anchor, y: seamY, height: min(anchorSpan, max(0, workBottom - seamY)), width: w) }
+            if currSpan > 0 { canvas.appendBodyStrip(from: current, y: safeTop, height: currSpan, width: w) }
         }
     }
 
@@ -244,35 +269,59 @@ public final class ScrollStitcher: @unchecked Sendable {
         if pendingDy > 0 { commitPendingAsKeyframe() }
         guard let oldAnchor = anchorDigest else { return .unchanged }
         let w = widthPx, h = frameHeightPx, workBottom = h - lockedBottomFixed
-        if canvas.isEmpty, let initial = firstFrame {
+        let previousHeight = totalHeightPxUnlocked, isFirst = canvas.isEmpty
+        if isFirst {
             seamY = max(lockedTopFixed + 16, lockedTopFixed + (workBottom - lockedTopFixed) * 43 / 100)
-            canvas.appendBodyStrip(from: initial, y: 0, height: seamY, width: w)
+            canvas.appendBodyStrip(from: oldAnchor, y: 0, height: seamY, width: w)
         }
-        pushUndoSnapshot(baseIsInitial: false)
-        let beforeTotal = totalHeightPxUnlocked
-        let takeOld = min(max(0, workBottom - seamY), max(0, maxHeightPx - canvas.bodyHeightPx - (h - seamY)))
-        if takeOld > 0 { canvas.appendBodyStrip(from: oldAnchor.image, y: seamY, height: takeOld, width: w) }
-        let takeNew = min(max(0, seamY - lockedTopFixed), max(0, maxHeightPx - canvas.bodyHeightPx - (h - seamY)))
-        if takeNew > 0 { canvas.appendBodyStrip(from: resyncBase.image, y: lockedTopFixed, height: takeNew, width: w) }
-        let takeDy = min(dy, max(0, maxHeightPx - canvas.bodyHeightPx - (h - seamY)))
-        if takeDy > 0 { commitInteriorDelta(anchorImage: resyncBase.image, currFrame: currFrame, dy: takeDy, currentMatchTop: lockedTopFixed) }
+        pushUndoSnapshot(baseIsInitial: isFirst)
+        canvas.appendBodyStrip(from: oldAnchor, y: seamY, height: workBottom - seamY, width: w)
+        canvas.appendBodyStrip(from: resyncBase, y: lockedTopFixed, height: seamY - lockedTopFixed, width: w)
+        commitInteriorDelta(anchor: resyncBase, current: currDigest, dy: dy, currentMatchTop: lockedTopFixed)
         if let det = currDigest.detachedCopy() { anchorDigest = det }
         canvas.updateLiveTail(from: currFrame, topY: seamY, width: w, frameHeight: h)
-        let added = max(0, totalHeightPxUnlocked - beforeTotal)
-        return totalHeightPxUnlocked >= maxHeightPx ? .reachedHeightLimit : .appended(addedPx: added, totalHeightPx: totalHeightPxUnlocked)
+        return finishAppend(previousHeight: previousHeight)
+    }
+
+    private func finishAppend(previousHeight: Int) -> StepResult {
+        let height = totalHeightPxUnlocked, limit = lengthLimit
+        // 必须先按匹配到的真实位移拼接，再从正文末端裁掉超出的行，否则中缝会跳过内容。
+        if height > limit {
+            _ = canvas.trimTail(pixels: height - limit, width: widthPx, frameHeight: frameHeightPx, lockedBottomFixed: lockedBottomFixed)
+        }
+        return height >= limit ? .reachedHeightLimit : .appended(addedPx: max(0, height - previousHeight), totalHeightPx: height)
     }
 
     private func pushUndoSnapshot(baseIsInitial: Bool) {
-        if undoStack.count >= 12 { undoStack.removeFirst() }
-        let tail = baseIsInitial ? nil : anchorDigest.flatMap {
-            ScrollStripCanvas.detachCopy($0.image, rect: CGRect(x: 0, y: seamY, width: widthPx, height: frameHeightPx - seamY))
-        }
+        guard let anchor = anchorDigest else { return }
+        let snapshotBytes = anchor.image.bytesPerRow * anchor.image.height + anchor.rows.count * MemoryLayout<ScrollRowSig>.stride
+        // 同一会话的锚点尺寸固定。大选区仍保留最近一次撤回，小选区最多保留 12 次。
+        let capacity = max(1, min(12, undoByteBudget / max(1, snapshotBytes)))
+        if undoStack.count >= capacity { undoStack.removeFirst(undoStack.count - capacity + 1) }
         undoStack.append(ScrollUndoSnapshot(
             stripCount: baseIsInitial ? 0 : canvas.strips.count, bodyHeightPx: baseIsInitial ? 0 : canvas.bodyHeightPx,
             seamY: baseIsInitial ? 0 : seamY, lockedTopFixed: baseIsInitial ? 0 : lockedTopFixed,
-            lockedBottomFixed: baseIsInitial ? 0 : lockedBottomFixed, anchorDigest: anchorDigest,
-            liveTailStrip: tail, previewTailStrip: tail.map { ScrollStripCanvas.makePreviewSlice($0) }
+            lockedBottomFixed: baseIsInitial ? 0 : lockedBottomFixed, anchorImage: anchor.image, rows: anchor.rows
         ))
+    }
+
+    /// 结束采样后消费最终图像。先释放撤回、预览和匹配状态，再在锁外合成；迟到帧直接忽略。
+    public func finishAndRender() -> CGImage? {
+        lock.lock()
+        guard !exportFinished else { lock.unlock(); return nil }
+        exportFinished = true
+        let direction = axis, width = widthPx, height = totalHeightPxUnlocked
+        let initial = canvas.isEmpty ? firstFrame : nil
+        var strips: [CGImage] = []
+        swap(&strips, &canvas.strips)
+        if let tail = canvas.liveTailStrip { strips.append(tail) }
+        canvas.removeAll(); undoStack.removeAll()
+        firstFrame = nil; anchorDigest = nil; pendingDigest = nil; resyncDigest = nil; pendingDy = 0
+        widthPx = 0; frameHeightPx = 0
+        lock.unlock()
+
+        if let initial { return direction == .horizontal ? ImageTransform.rotateCounterClockwise90(initial) : initial }
+        return ScrollStripCanvas.consumeStrips(&strips, width: width, height: height, axis: direction)
     }
 
     public func renderFinalImage() -> CGImage? { renderImage(previewMaxSide: nil) }
@@ -409,14 +458,17 @@ enum ScrollOverlapVerifier {
         height: Int
     ) -> Bool {
         guard seamY - workTop >= 16, height > seamY else { return false }
-        var upperChanged = 0
+        var upperChanged = 0, hasStationaryDetail = false
         for y in workTop..<seamY {
             let d = a.rows[y].fullDiff(to: b.rows[y])
             if d > 3 {
                 upperChanged += 1
                 if a.rows[y].grad >= 3 || b.rows[y].grad >= 3 || upperChanged > 1 { return false }
+            } else if a.rows[y].grad >= 3 {
+                hasStationaryDetail = true
             }
         }
+        guard hasStationaryDetail else { return false }
         let tailSpan = height - seamY
         var lowerChanged = 0
         for y in seamY..<height where a.rows[y].fullDiff(to: b.rows[y]) > 3 {
