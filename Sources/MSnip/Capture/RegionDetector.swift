@@ -25,17 +25,13 @@ final class RegionDetector: @unchecked Sendable {
     private let axTrusted: Bool
     let hasOpenPopupMenu: Bool
 
-    private struct CachedRegion: Sendable {
-        let globalRect: CGRect
-        let isLeaf: Bool
-    }
 
     private let detectQueue = DispatchQueue(label: "top.xy.msnip.region.detect", qos: .userInteractive)
     private let stateLock = NSLock()
     private var appElementCache: [pid_t: AXUIElement] = [:]
     private var timeoutStrikes: [pid_t: Int] = [:]
     /// 按独立窗口 ID 隔离的已校验区域缓存（只存已通过角色/视觉闭合校验的真实矩形，杜绝跨窗口污染与隐形 div 回跳）
-    private var spatialRectsByWindow: [CGWindowID: [CachedRegion]] = [:]
+    private var spatialRectsByWindow: [CGWindowID: [SnapCacheEntry]] = [:]
     private var selfSubviewCandidatesByWindow: [CGWindowID: [AXCandidate]] = [:]
 
     private struct PendingQuery {
@@ -157,8 +153,8 @@ final class RegionDetector: @unchecked Sendable {
         let nearRim = Self.isNearWindowRim(localPoint, in: winLocal)
         var hasFineHit = false
         stateLock.lock(); let pool = spatialRectsByWindow[topWin.windowID] ?? []; stateLock.unlock()
-        for item in pool where item.globalRect.contains(map.global) {
-            let lr = toLocalRect(item.globalRect, screenQuartzOrigin: map.origin).intersection(winLocal)
+        for item in pool where item.rect.contains(map.global) {
+            let lr = toLocalRect(item.rect, screenQuartzOrigin: map.origin).intersection(winLocal)
             guard !lr.isNull, lr.contains(localPoint), lr.width >= 16, lr.height >= 16,
                   item.isLeaf || !Self.isWindowChromeStrip(lr, in: winLocal),
                   !nearRim || (item.isLeaf && lr.width <= 120 && lr.height <= 48) else { continue }
@@ -220,7 +216,7 @@ final class RegionDetector: @unchecked Sendable {
                 let nearRim = Self.isNearWindowRim(localPoint, in: winLocal)
                 var smallestInner: CGRect?
                 var hasCompactLeafHit = false
-                var verifiedCacheEntries: [CachedRegion] = []
+                var verifiedCacheEntries: [SnapCacheEntry] = []
 
                 let sourceCandidates: [AXCandidate]
                 if topWin.ownerPID == selfPID {
@@ -256,7 +252,7 @@ final class RegionDetector: @unchecked Sendable {
 
                     cands.append(lr)
                     let verifiedGlobal = CGRect(x: lr.minX + map.origin.x, y: lr.minY + map.origin.y, width: lr.width, height: lr.height)
-                    verifiedCacheEntries.append(CachedRegion(globalRect: verifiedGlobal, isLeaf: isCompactControl || isCompactMedia))
+                    verifiedCacheEntries.append(SnapCacheEntry(rect: verifiedGlobal, isLeaf: isCompactControl || isCompactMedia))
                     if smallestInner == nil || area < (smallestInner!.width * smallestInner!.height) { smallestInner = lr }
                 }
 
@@ -269,13 +265,12 @@ final class RegionDetector: @unchecked Sendable {
                     cands.append(contentsOf: vRects)
                     for vr in vRects {
                         let vg = CGRect(x: vr.minX + map.origin.x, y: vr.minY + map.origin.y, width: vr.width, height: vr.height)
-                        verifiedCacheEntries.append(CachedRegion(globalRect: vg, isLeaf: false))
+                        verifiedCacheEntries.append(SnapCacheEntry(rect: vg, isLeaf: false))
                     }
                 }
 
-                if !verifiedCacheEntries.isEmpty {
-                    storeVerifiedCache(verifiedCacheEntries, for: topWin.windowID)
-                }
+                // 这次探测是光标所在点的权威结果：包含该点却没被确认的旧缓存框一并清掉（贴窗口边缘时过滤更严，不据此删除）
+                storeVerifiedCache(verifiedCacheEntries, for: topWin.windowID, at: nearRim ? nil : map.global)
             }
         } else {
             cands.append(contentsOf: VisualDetector.detectVisualRects(at: localPoint, within: map.bounds, sampler: sampler, scale: snapshot.scaleFactor))
@@ -317,22 +312,11 @@ final class RegionDetector: @unchecked Sendable {
         return cands
     }
 
-    private func storeVerifiedCache(_ entries: [CachedRegion], for windowID: CGWindowID) {
+    private func storeVerifiedCache(_ entries: [SnapCacheEntry], for windowID: CGWindowID, at globalPoint: CGPoint?) {
         stateLock.lock()
-        var pool = spatialRectsByWindow[windowID] ?? []
-        if pool.count < 120 {
-            for item in entries {
-                let r = item.globalRect
-                if !pool.contains(where: {
-                    abs($0.globalRect.minX - r.minX) <= 2 && abs($0.globalRect.minY - r.minY) <= 2
-                        && abs($0.globalRect.width - r.width) <= 2 && abs($0.globalRect.height - r.height) <= 2
-                }) {
-                    pool.append(item)
-                    if pool.count >= 120 { break }
-                }
-            }
-            spatialRectsByWindow[windowID] = pool
-        }
+        let pool = spatialRectsByWindow[windowID] ?? []
+        guard !(entries.isEmpty && pool.isEmpty) else { stateLock.unlock(); return }
+        spatialRectsByWindow[windowID] = AutoSnapPolicy.mergeVerifiedCache(pool, confirmed: entries, at: globalPoint)
         stateLock.unlock()
     }
 

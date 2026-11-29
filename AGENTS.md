@@ -16,6 +16,7 @@
   - `TranslationModels.swift` / `TranslationConfigStore.swift` / `LLMProtocolHelpers.swift`：多协议翻译配置、`0600` 本地隔离与可选系统钥匙串（`Security`）加密凭据仓。
   - `ClipboardImagePromise.swift` / `CaptureHistoryRing.swift` / `ColorSampling.swift` / `ShortcutModels.swift`：延迟剪贴板提供器、异步微缩略图环形历史与取色/快捷键模型。
   - `DiagnosticLog.swift`：`MSnipLog` 本地诊断日志（系统统一日志 + `~/Library/Logs/MSnip` 双文件滚动、写盘前统一脱敏）。
+  - `AutoSnapPolicy.swift`：截图自动吸附的取舍规则（光标仍在当前目标里时缓存只能换成更具体的子框、后台结果不再覆盖光标即作废、已校验缓存按探测点纠错并淘汰最早的），保证高亮框不会「变了又跳回」。
   - `UpdateCheck.swift`：检查更新的版本号比较、GitHub `releases/latest` 解析（只认本仓库发布页链接，过滤草稿与预发布）与每天一次的检查间隔。
   - `Localization.swift`：`L()` 界面文案本地化（中文原文作键、只认 `%@` 占位符的防崩溃格式化）与界面语言偏好 `MSnipInterfaceLanguage`。
 - `Sources/MSnip/`：macOS AppKit 平台接入层：

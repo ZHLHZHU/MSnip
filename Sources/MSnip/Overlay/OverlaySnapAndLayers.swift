@@ -55,7 +55,9 @@ extension OverlayView {
         }()
 
         // 命中预索引系统栏、命中已校验空间缓存（含全屏/最大化窗口内单卡片命中）、首次上屏、跨入新窗口、高速扫屏或光标离开当前旧框 -> 0ms 立即更新，杜绝旧框粘滞不跟手！
+        // 光标仍在当前目标里时，缓存只能换成更具体的子框：祖先框或部分重叠的旧框会和后台结果来回抢，造成「变了又跳回」
         let hasFineCacheHit = !effectiveWindowOnly && fast.hasFineHit
+            && AutoSnapPolicy.fastCacheMayReplace(current: hoveredAutoRect, fastInnermost: fast.stack.first, point: localPoint)
         if fast.isComplete || hasFineCacheHit || effectiveWindowOnly || autoSnap.displayedRect == nil || crossedWindow || leftCurrentTarget {
             autoSnap.activeWindowRect = fast.winRect
             if isFastSweep || crossedWindow {
@@ -92,10 +94,12 @@ extension OverlayView {
             guard let self, self.selection == nil,
                   self.autoSnap.cancelToken == token,
                   seq > self.autoSnap.appliedSeq else { return }
-            // 若异步查询期间光标已大幅移走且返回的首选目标不再包含当前光标，直接丢弃过期结果，绝不把高亮框拉回旧位置
-            if let livePt = self.lastMousePoint {
-                let movedFar = hypot(livePt.x - localPoint.x, livePt.y - localPoint.y) > 18.0
-                if movedFar && !(refined.first?.contains(livePt) ?? false) { return }
+            // 查询期间光标移开后，旧位置的结果不再覆盖光标就直接作废（不论移动多远），也不倒退回比当前目标更大的框，
+            // 新位置的查询已在排队或由尾随计时器补发，绝不把高亮框拉回旧位置
+            if !refined.isEmpty {
+                let target = refined[min(max(0, self.autoSnap.manualTierOffset), refined.count - 1)]
+                guard AutoSnapPolicy.refinedResultMayApply(target: target, queryPoint: localPoint,
+                                                           livePoint: self.lastMousePoint, current: self.hoveredAutoRect) else { return }
             }
             self.autoSnap.appliedSeq = seq
             self.autoSnap.activeWindowRect = winRect
