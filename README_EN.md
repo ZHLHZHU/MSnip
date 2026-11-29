@@ -129,19 +129,33 @@ MSnip lives in the menu bar and stays out of the Dock.
 
 ## How it compares
 
-> Compiled from each product's website and public reviews (November 2026), listing only what we could confirm. If something is wrong, please [open an issue](https://github.com/xy-tuoren/MSnip/issues).
+> Compiled from each product's website (late November 2026), at list prices. "—" means the website doesn't mention it or says it isn't supported. If something is wrong, please [open an issue](https://github.com/xy-tuoren/MSnip/issues).
 
 | | macOS built-in | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Price** | Free | Free to use, paid license | Free basic, paid Pro | One-time purchase with 1 year of updates | Free basic, paid membership | **Free for personal and noncommercial use** |
+| **Price** | Free | Free to use, $12 license | Free for personal use, Pro from $8.99 | $35 one-time (1 year of updates) | Free basic, membership ¥80/year | **Free for personal and noncommercial use** |
+| **Platforms** | macOS | macOS | Windows / macOS / Linux | macOS | Windows / macOS | macOS |
 | **Source available** | — | — | — | — | — | **✓** |
 | **Pin to desktop** | — | ✓ | ✓ | ✓ | ✓ | **✓** |
-| **Scrolling capture** | — | ✓ | — | ✓ | ✓ | **✓ vertical + horizontal** |
+| **Scrolling capture** | — | ✓ | — | ✓ vertical + horizontal | ✓ | **✓ vertical + horizontal** |
 | **Screen recording** | ✓ video | — | — | ✓ video + GIF | ✓ video + GIF | **✓ MP4 + GIF, with trimming** |
+| **Text recognition (OCR)** | after opening in Preview | ✓ | ✓ Pro | ✓ | ✓ | **✓ offline, or a cloud service** |
+| **Translate a capture** | after opening in Preview | — | — | — | ✓ membership | **✓ offline, or an LLM** |
+| **Math to LaTeX** | — | — | — | — | ✓ membership | **✓ with a recognition service you set up** |
+| **Detect and redact sensitive info automatically** | — | — | — | — | ✓ | **✓** |
+| **Paste as an image path in terminals** | — | — | — | — | — | **✓** |
 
-**Size and resources**: MSnip uses only frameworks that ship with macOS, so the Apple silicon app is under 3 MB and idles at 0% CPU. Typical Electron or Qt tools bundle their own runtime, a browser engine or `ffmpeg` and often weigh tens to hundreds of MB, and Electron apps keep several background processes running.
+**Which one fits**
 
-MSnip also offers offline privacy redaction, automatic path paste in terminals and AI editors, the top Shelf with collage / merged PDF, multi-protocol LLM translation, table-to-Markdown and math-to-LaTeX recognition.
+- **Screenshots, markup and the occasional pin**: the macOS built-in tool or Snipaste is enough.
+- **Native and tiny, plus scrolling capture and OCR**: Shottr is also small (about 2.5 MB on its website), but its website lists no recording or translation.
+- **Cloud sharing and team features**: CleanShot X comes with cloud storage and share links, which MSnip doesn't have.
+- **Windows as well as Mac**: Snipaste and PixPin run on both; MSnip is macOS only.
+- **MSnip fits** if you want recording, offline OCR and translation, math recognition and automatic redaction in one native app under 3 MB, or if you often paste screenshots into AI assistants in the terminal such as Claude Code or Codex. It's source-available, with no account and no telemetry.
+
+**Size and resources**: MSnip uses only frameworks that ship with macOS, so the Apple silicon app is under 3 MB and idles at 0% CPU. Tools packaged with cross-platform frameworks such as Electron or Qt bundle their own runtime or a browser engine and are usually much larger, and Electron apps keep several background processes running.
+
+MSnip also has the top Shelf, collage and merged PDF, table-to-Markdown, and LLM translation over several protocols with primary/backup failover.
 
 ## Features
 
