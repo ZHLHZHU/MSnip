@@ -426,7 +426,7 @@ final class LongShotControlBarView: NSView {
             ("text.viewfinder", L("长图识字 (OCR)"), MSnipUITheme.inkPrimary, false, .extractText),
             ("character.bubble", L("长图翻译"), MSnipUITheme.inkPrimary, false, .translateText),
             ("pin", L("长图贴到屏幕 (%@)", pinHint), MSnipUITheme.inkPrimary, false, .pin),
-            ("square.and.arrow.down", L("保存长图到默认目录（按住 ⌥ 另存为）"), MSnipUITheme.inkPrimary, false, .save),
+            ("square.and.arrow.down", L("保存长图到默认目录（按住 ⌥ 点击另存为）"), MSnipUITheme.inkPrimary, false, .save),
             ("xmark", L("取消长截图 (Esc)"), MSnipUITheme.danger, false, .cancel)
         ]
         for (sym, tip, tint, active, act) in iconDefs {

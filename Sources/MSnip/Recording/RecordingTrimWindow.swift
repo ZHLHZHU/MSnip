@@ -112,7 +112,7 @@ final class RecordingTrimWindowController: NSObject, NSWindowDelegate {
 
         let saveBtn = NSButton(title: L("保存"), target: self, action: #selector(exportSave))
         saveBtn.bezelStyle = .rounded
-        saveBtn.toolTip = L("保存裁剪版到默认目录（按住 ⌥ 另存为）")
+        saveBtn.toolTip = L("保存裁剪版到默认目录（按住 ⌥ 点击另存为）")
         root.addSubview(saveBtn)
 
         let copyBtn = NSButton(title: L("复制裁剪版"), target: self, action: #selector(exportCopy))

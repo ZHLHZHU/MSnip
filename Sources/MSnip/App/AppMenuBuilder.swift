@@ -170,7 +170,7 @@ extension AppController {
             return
         }
 
-        let tip = NSMenuItem(title: L("点击复制 · ⌘贴图 · ⇧识字 · ⌥打开"), action: nil, keyEquivalent: "")
+        let tip = NSMenuItem(title: L("点击复制（按住 ⌘贴图 / ⇧识字 / ⌥打开）"), action: nil, keyEquivalent: "")
         tip.isEnabled = false
         sub.addItem(tip)
         sub.addItem(.separator())

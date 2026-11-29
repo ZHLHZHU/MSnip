@@ -53,7 +53,7 @@
 "退出 MSnip" = "Quit MSnip";
 "暂无截图记录" = "No screenshots yet";
 "打开最近截图目录…" = "Open Recent Screenshots Folder…";
-"点击复制 · ⌘贴图 · ⇧识字 · ⌥打开" = "Click: Copy · ⌘ Pin · ⇧ Extract Text · ⌥ Open";
+"点击复制（按住 ⌘贴图 / ⇧识字 / ⌥打开）" = "Click to copy (hold ⌘ Pin · ⇧ OCR · ⌥ Open)";
 "拼图 · " = "Collage · ";
 "多图拼接 / 合并 PDF…" = "Collage / Merge PDF…";
 "清空记录" = "Clear History";
@@ -277,7 +277,7 @@
 
 /* Translation/SettingsOCRAndLatexTab.swift */
 "文字识别 (OCR)" = "Text Recognition (OCR)";
-"原位划词：留在截图页直接拖选文字；双栏面板：打开双栏对照窗；静默直拷：不打开双栏，提取完直接关闭截图页并复制（按住 ⌥ 可临时切换）" = "In place: select text right on the screenshot. Side by side: open the comparison window. Silent copy: copy the text and close the capture (hold ⌥ to switch for one capture)";
+"原位划词：留在截图页直接拖选文字；双栏面板：打开双栏对照窗；静默直拷：不打开双栏，提取完直接关闭截图页并复制（按住 ⌥ 点击可临时切换）" = "In place: select text right on the screenshot. Side by side: open the comparison window. Silent copy: copy the text and close the capture (⌥-click to switch for one capture)";
 "默认展示方式" = "Show results";
 "支持 Apple 离线 Vision、视觉大模型、百度/腾讯/有道云 OCR 及自定义 HTTP 通用接口；切换后自动展开对应配置" = "Apple Vision (offline), vision LLMs, Baidu / Tencent / Youdao cloud OCR or a custom HTTP API. Settings for the chosen engine appear below";
 "默认识字引擎" = "OCR engine";
@@ -328,7 +328,7 @@
 "默认复制格式" = "Copy as";
 "识别完成后自动复制" = "Copy result automatically";
 "测试公式" = "Test Formula";
-"原位译文：在截图选区内直接悬浮替换译文；双栏面板：打开双栏流式翻译对照窗（按住 ⌥ 可临时切换）" = "In place: overlay the translation on the selection. Side by side: open the streaming translation window (hold ⌥ to switch for one capture)";
+"原位译文：在截图选区内直接悬浮替换译文；双栏面板：打开双栏流式翻译对照窗（按住 ⌥ 点击可临时切换）" = "In place: overlay the translation on the selection. Side by side: open the streaming translation window (⌥-click to switch for one capture)";
 "原位译文" = "In Place";
 "双栏面板" = "Side by Side";
 "默认翻译引擎" = "Translation engine";
@@ -908,7 +908,7 @@
 "继续录制 (Space)" = "Resume (Space)";
 "暂停录制 (Space)" = "Pause (Space)";
 "结束录制并打开首尾裁剪预览 (MP4)" = "Stop and trim the start and end (MP4)";
-"结束并保存 %@ 到默认目录（按住 ⌥ 另存为）" = "Stop and save the %@ to the default folder (⌥ to Save As)";
+"结束并保存 %@ 到默认目录（按住 ⌥ 点击另存为）" = "Stop and save the %@ to the default folder (⌥-click to Save As)";
 "放弃录制 (Esc)" = "Discard recording (Esc)";
 "完成并复制 %@ 到剪贴板 (↩)" = "Stop and copy the %@ to the clipboard (↩)";
 "正在封装 %@…" = "Finishing %@…";
@@ -917,7 +917,7 @@
 "裁剪录屏 MP4" = "Trim MP4 Recording";
 "播放 / 暂停" = "Play / Pause";
 "保存" = "Save";
-"保存裁剪版到默认目录（按住 ⌥ 另存为）" = "Save the trimmed video to the default folder (⌥ to Save As)";
+"保存裁剪版到默认目录（按住 ⌥ 点击另存为）" = "Save the trimmed video to the default folder (⌥-click to Save As)";
 "复制裁剪版" = "Copy Trimmed";
 "%@ → %@（共 %@）" = "%@ → %@ (%@ total)";
 "正在无损裁切…" = "Trimming…";
@@ -1145,7 +1145,7 @@
 "长图识字 (OCR)" = "Extract text (OCR)";
 "长图翻译" = "Translate";
 "长图贴到屏幕 (%@)" = "Pin to screen (%@)";
-"保存长图到默认目录（按住 ⌥ 另存为）" = "Save to the default folder (⌥ to Save As)";
+"保存长图到默认目录（按住 ⌥ 点击另存为）" = "Save to the default folder (⌥-click to Save As)";
 "取消长截图 (Esc)" = "Cancel (Esc)";
 "完成并复制长图到剪贴板 (⌘↩ / ↩)" = "Finish and copy to the clipboard (⌘↩ / ↩)";
 

@@ -173,7 +173,7 @@ final class RecordingControlBarView: NSView {
             if format == .mp4 {
                 list.append(iconSlot(x: &x, y: y, symbol: "scissors", tip: L("结束录制并打开首尾裁剪预览 (MP4)"), tint: MSnipUITheme.inkPrimary, action: .finishTrim))
             }
-            list.append(iconSlot(x: &x, y: y, symbol: "square.and.arrow.down", tip: L("结束并保存 %@ 到默认目录（按住 ⌥ 另存为）", format.badgeTitle), tint: MSnipUITheme.inkPrimary, action: .finishSave))
+            list.append(iconSlot(x: &x, y: y, symbol: "square.and.arrow.down", tip: L("结束并保存 %@ 到默认目录（按住 ⌥ 点击另存为）", format.badgeTitle), tint: MSnipUITheme.inkPrimary, action: .finishSave))
             list.append(iconSlot(x: &x, y: y, symbol: "xmark", tip: L("放弃录制 (Esc)"), tint: MSnipUITheme.danger, action: .cancel))
             x += 2
             let okRect = CGRect(x: x, y: y, width: 68, height: h)
