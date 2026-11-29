@@ -25,6 +25,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var onBeginHotKeyRecording: (() -> Void)?
     var onEndHotKeyRecording: (() -> Void)?
     var onOpenPermissionGuide: ((PermissionPane?) -> Void)?
+    var onCheckForUpdatesNow: (() -> Void)?
 
     var window: GeekSettingsWindowPanel?
     var onWindowClosed: (() -> Void)?
@@ -199,7 +200,9 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
 
         bar.addSubview(GeekWindowCloseButton(frame: NSRect(x: 20, y: 15, width: 28, height: 28)))
         let appVer = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0"
-        bar.addSubview(GeekBrandTitleView(frame: NSRect(x: 52, y: 0, width: 148, height: 58), version: "v\(appVer)"))
+        let brand = GeekBrandTitleView(frame: NSRect(x: 52, y: 0, width: 148, height: 58), version: "v\(appVer)")
+        brand.onVersionClick = { [weak self] in self?.onCheckForUpdatesNow?() }
+        bar.addSubview(brand)
 
         tabSegment = GeekSegmentControl(
             items: SettingsTab.allCases.map(\.title),

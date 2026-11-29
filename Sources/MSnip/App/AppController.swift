@@ -18,6 +18,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let hotKeyManager = HotKeyManager()
     let historyRing = CaptureHistoryRing(maxCount: 15)
     let pinManager = PinManager()
+    let updateChecker = UpdateChecker()
     var hasDelayedCapture = false
     var hasShelfInitialized = false
     var hasQuickAccessInitialized = false
@@ -70,6 +71,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupStatusBar()
         setupCallbacks()
         setupShelfAndRemoteIPC()
+        setupUpdateChecker()
         hotKeyManager.apply(config: config)
         if config.hotKeysEnabled && !hotKeyManager.failedActions.isEmpty {
             let names = hotKeyManager.failedActions.map(\.rawValue).sorted().joined(separator: ", ")
@@ -92,6 +94,34 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // MARK: - Setup
+
+    private func setupUpdateChecker() {
+        updateChecker.isAutoCheckEnabled = { [weak self] in self?.config.autoCheckUpdates ?? false }
+        updateChecker.canNotifyNow = { [weak self] in
+            guard let self else { return false }
+            return !self.isCapturing && self.activeSession == nil && self.activeLongShot == nil && self.activeRecording == nil
+        }
+        updateChecker.onAvailabilityChanged = { [weak self] in self?.rebuildMenu() }
+        updateChecker.start()
+    }
+
+    /// 设置页「立即检查」：无论自动检查开关如何都查一次，并用通知给出结果
+    func checkForUpdatesNow() {
+        ToastHUD.show(message: L("正在检查更新…"))
+        updateChecker.check(userInitiated: true) { [weak self] outcome in
+            guard let self else { return }
+            let installed = self.updateChecker.currentVersion ?? "-"
+            switch outcome {
+            case .available(let release):
+                ToastHUD.show(message: L("MSnip %@ 已发布", release.version.description), subtitle: L("当前版本 %@", installed),
+                              actionTitle: L("查看更新 ›")) { [weak self] in self?.updateChecker.openReleasePage() }
+            case .upToDate:
+                ToastHUD.show(message: L("✓ 已是最新版本（%@）", installed))
+            case .failed:
+                ToastHUD.show(message: L("检查更新失败，请检查网络后重试"))
+            }
+        }
+    }
 
     private func setupStatusBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

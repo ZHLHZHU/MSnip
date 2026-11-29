@@ -54,11 +54,13 @@ extension AppController {
             }
             self.collageSlot.loaded?.options = self.config.collageOptions
             self.hotKeyManager.apply(config: self.config)
+            self.updateChecker.checkIfDue() // 刚打开自动检查时补查一次（仍受每天一次限制）
             self.rebuildMenu()
         }
         w.onBeginHotKeyRecording = { [weak self] in self?.hotKeyManager.unregisterAll() }
         w.onEndHotKeyRecording = { [weak self] in guard let self else { return }; self.hotKeyManager.apply(config: self.config) }
         w.onOpenPermissionGuide = { [weak self] pane in self?.showPermissionGuide(pane: pane) }
+        w.onCheckForUpdatesNow = { [weak self] in self?.checkForUpdatesNow() }
         return w
     }
 

@@ -263,10 +263,11 @@ Everyday use and restarts keep your permissions. If you rebuild from source ofte
 <details>
 <summary><strong>Does it go online, upload screenshots or collect data?</strong></summary>
 
-No. MSnip has no account, no analytics and no background network activity. Capturing, annotating, redacting, Apple offline OCR, QR scanning, scrolling capture, recording and Apple offline translation all run on your Mac. It only makes network requests in two cases:
+It never uploads screenshots or collects data. MSnip has no account and no analytics. Capturing, annotating, redacting, Apple offline OCR, QR scanning, scrolling capture, recording and Apple offline translation all run on your Mac. It only makes network requests in three cases:
 
 - when you configure a cloud translation, OCR or math service in Settings › Services and use it, requests go straight to the endpoint you entered;
-- when you open the math result window, it downloads a pinned, integrity-checked KaTeX script from jsDelivr to typeset formulas, without uploading anything; offline, it falls back to built-in MathML.
+- when you open the math result window, it downloads a pinned, integrity-checked KaTeX script from jsDelivr to typeset formulas, without uploading anything; offline, it falls back to built-in MathML;
+- to check for updates: at most once a day it reads the latest public version number from GitHub, sending nothing but the MSnip version. When a new version is out, "Update to …" appears at the top of the menu. Click the version number at the top left of Settings to check any time, or turn off "Check for updates automatically" in Settings › General.
 
 To help with troubleshooting, MSnip keeps a local event and error-code log in `~/Library/Logs/MSnip` (no screenshots, recognized or translated text, keys or endpoints; about 1 MB at most). It only leaves your Mac if you click Copy Diagnostics in Settings › General.
 

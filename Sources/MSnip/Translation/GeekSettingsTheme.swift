@@ -521,9 +521,17 @@ final class GeekWindowCloseButton: NSView {
     }
 }
 
-/// 顶栏左侧品牌与版本微胶囊标识（与关闭圆点及中间分段切换共享绝对中轴）
+/// 顶栏左侧品牌与版本微胶囊标识（与关闭圆点及中间分段切换共享绝对中轴）；点版本胶囊立即检查更新
 final class GeekBrandTitleView: NSView {
     private let versionText: String
+    /// 点击版本胶囊时回调（检查更新）；为 nil 时胶囊只作展示
+    var onVersionClick: (() -> Void)? {
+        didSet { window?.invalidateCursorRects(for: self); updateTrackingAreas(); refreshToolTip() }
+    }
+    private var versionHovered = false { didSet { if versionHovered != oldValue { needsDisplay = true } } }
+    private var versionPressed = false { didSet { if versionPressed != oldValue { needsDisplay = true } } }
+    private let brandFont = NSFont.systemFont(ofSize: 15.0, weight: .bold)
+    private let verFont = NSFont.monospacedSystemFont(ofSize: 11.0, weight: .medium)
     override var isFlipped: Bool { true }
     init(frame: NSRect, version: String) {
         self.versionText = version
@@ -531,23 +539,52 @@ final class GeekBrandTitleView: NSView {
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    private var brandWidth: CGFloat { GeekTheme.measureTextWidth("MSnip", font: brandFont) }
+    private var versionPillRect: CGRect {
+        let pillW = GeekTheme.measureTextWidth(versionText, font: verFont) + 12, pillH: CGFloat = 20
+        return CGRect(x: GeekTheme.snap(brandWidth + 8), y: GeekTheme.snap((bounds.height - pillH) * 0.5), width: pillW, height: pillH)
+    }
+
+    private func refreshToolTip() {
+        removeAllToolTips()
+        if onVersionClick != nil { addToolTip(versionPillRect, owner: L("点击检查更新") as NSString, userData: nil) }
+    }
+
+    override func resetCursorRects() {
+        if onVersionClick != nil { addCursorRect(versionPillRect, cursor: .pointingHand) }
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        guard onVersionClick != nil else { versionHovered = false; return }
+        addTrackingArea(NSTrackingArea(rect: versionPillRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil))
+    }
+    override func mouseEntered(with event: NSEvent) { versionHovered = true }
+    override func mouseExited(with event: NSEvent) { versionHovered = false; versionPressed = false }
+    override func mouseDown(with event: NSEvent) {
+        guard onVersionClick != nil, versionPillRect.contains(convert(event.locationInWindow, from: nil)) else { super.mouseDown(with: event); return }
+        versionPressed = true
+    }
+    override func mouseUp(with event: NSEvent) {
+        guard versionPressed else { super.mouseUp(with: event); return }
+        versionPressed = false
+        if versionPillRect.contains(convert(event.locationInWindow, from: nil)) { onVersionClick?() }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let brandFont = NSFont.systemFont(ofSize: 15.0, weight: .bold)
-        let verFont = NSFont.monospacedSystemFont(ofSize: 11.0, weight: .medium)
-        let bw = GeekTheme.measureTextWidth("MSnip", font: brandFont)
+        let bw = brandWidth
         GeekTheme.drawText("MSnip", in: CGRect(x: 0, y: 0, width: bw + 2, height: bounds.height), font: brandFont, color: GeekTheme.inkPrimary)
 
-        let vw = GeekTheme.measureTextWidth(versionText, font: verFont)
-        let pillW = vw + 12, pillH: CGFloat = 20
-        let pillR = CGRect(x: GeekTheme.snap(bw + 8), y: GeekTheme.snap((bounds.height - pillH) * 0.5), width: pillW, height: pillH)
+        let pillR = versionPillRect
+        let active = versionHovered || versionPressed
         let path = CGPath(roundedRect: pillR, cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
         ctx.saveGState()
-        ctx.setFillColor(GeekTheme.pillSubtle.cgColor)
+        ctx.setFillColor((active ? GeekTheme.accentSoft : GeekTheme.pillSubtle).cgColor)
         ctx.addPath(path); ctx.fillPath()
-        ctx.setStrokeColor(GeekTheme.border.cgColor)
+        ctx.setStrokeColor((active ? GeekTheme.accent : GeekTheme.border).cgColor)
         ctx.setLineWidth(0.75); ctx.addPath(path); ctx.strokePath()
         ctx.restoreGState()
-        GeekTheme.drawText(versionText, in: pillR, font: verFont, color: GeekTheme.inkMuted, align: .center)
+        GeekTheme.drawText(versionText, in: pillR, font: verFont, color: active ? GeekTheme.accent : GeekTheme.inkMuted, align: .center)
     }
 }

@@ -1491,3 +1491,22 @@
 "代码便签" = "Code note";
 "文本便签" = "Text note";
 "%@  ·  %@ 行 · %@ 字" = "%@  ·  %@ lines · %@ chars";
+
+/* MSnip/System/UpdateChecker.swift, App/AppController.swift, App/AppMenuBuilder.swift */
+"MSnip %@ 已发布" = "MSnip %@ is available";
+"当前版本 %@" = "You have version %@";
+"查看更新 ›" = "View Update ›";
+"已复制更新命令，粘贴到终端运行" = "Copied the update command. Paste it into Terminal to run it";
+"正在检查更新…" = "Checking for updates…";
+"✓ 已是最新版本（%@）" = "✓ You're up to date (%@)";
+"检查更新失败，请检查网络后重试" = "Couldn't check for updates. Check your connection and try again";
+"更新到 %@…" = "Update to %@…";
+"打开发布页并复制升级命令 %@" = "Open the release page and copy the upgrade command %@";
+"打开发布页下载新版本" = "Open the release page to download the new version";
+
+/* MSnip/Translation/SettingsGeneralTab.swift: updates */
+"每天最多向 GitHub 查询一次最新版本号（只读取公开的发布信息，请求中仅含 MSnip 版本号），有新版本时在菜单栏菜单顶部提示" = "Checks GitHub for the latest version at most once a day. It reads only public release information, and the request contains nothing but the MSnip version. When a new version is out, it appears at the top of the menu bar menu";
+"自动检查更新" = "Check for updates automatically";
+"立即检查" = "Check Now";
+"马上向 GitHub 查询一次最新版本" = "Check GitHub for the latest version now";
+"点击检查更新" = "Click to check for updates";

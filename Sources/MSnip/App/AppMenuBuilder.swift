@@ -43,6 +43,16 @@ extension AppController {
             menu.addItem(.separator())
         }
 
+        // 有新版本时在顶部显示更新入口（每天最多检查一次，可在设置里关闭自动检查）
+        if let update = updateChecker.available {
+            let updateItem = NSMenuItem(title: L("更新到 %@…", update.version.description), action: #selector(openUpdatePage), keyEquivalent: "")
+            updateItem.setVisibleImage(MSnipUITheme.menuSymbol("arrow.down.circle")); updateItem.target = self
+            updateItem.toolTip = UpdateChecker.installedViaHomebrew
+                ? L("打开发布页并复制升级命令 %@", UpdateChecker.homebrewUpgradeCommand) : L("打开发布页下载新版本")
+            menu.addItem(updateItem)
+            menu.addItem(.separator())
+        }
+
         // 仅在缺失屏幕录制权限时于最顶部显示单行提醒，授权后自动隐藏
         let screenOK = ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()
         let warnItem = NSMenuItem(title: L("开启屏幕录制权限…"), action: #selector(openPermissionGuide), keyEquivalent: "")
@@ -329,4 +339,5 @@ extension AppController {
     }
 
     @objc func quitApp() { NSApp.terminate(nil) }
+    @objc func openUpdatePage() { updateChecker.openReleasePage() }
 }

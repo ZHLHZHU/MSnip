@@ -40,6 +40,7 @@ struct AppConfig: Codable {
     var topShelfTriggerMode: TopShelfTriggerMode = .topEdgeHover
     var showQuickAccessOverlay: Bool = true
     var collageOptions: CollageOptions = CollageOptions()
+    var autoCheckUpdates: Bool = true
 
     private enum CodingKeys: String, CodingKey {
         case hotKeyPreset, hotKeysEnabled, forcePriorityHotKeys, globalHotKeyOverrides, customCanvasKeys
@@ -50,7 +51,7 @@ struct AppConfig: Codable {
         case exportImageFormat, exportAt1xScale, appearanceMode, terminalPasteAdaptEnabled
         case filenameTemplate, soundFeedbackEnabled, backdropAspectRatio, backdropWatermark
         case delayedCaptureSeconds, fullScreenCaptureAction, pinGlowStrength, topShelfHoverEnabled, topShelfTriggerMode
-        case showQuickAccessOverlay, collageOptions
+        case showQuickAccessOverlay, collageOptions, autoCheckUpdates
     }
 
     init() {}
@@ -110,6 +111,7 @@ struct AppConfig: Codable {
         topShelfHoverEnabled = (topShelfTriggerMode != .manualOnly)
         showQuickAccessOverlay = value(Bool.self, .showQuickAccessOverlay) ?? true
         collageOptions = value(CollageOptions.self, .collageOptions) ?? CollageOptions()
+        autoCheckUpdates = value(Bool.self, .autoCheckUpdates) ?? true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -148,6 +150,7 @@ struct AppConfig: Codable {
         try c.encode(topShelfTriggerMode, forKey: .topShelfTriggerMode)
         try c.encode(showQuickAccessOverlay, forKey: .showQuickAccessOverlay)
         try c.encode(collageOptions, forKey: .collageOptions)
+        try c.encode(autoCheckUpdates, forKey: .autoCheckUpdates)
     }
 
     func activeCombo(for action: GlobalHotKeyAction) -> KeyCombo? {
