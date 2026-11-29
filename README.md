@@ -8,7 +8,7 @@
 
 **不到 3 MB 的原生 macOS 截图工具**
 
-安装包不到 3 MB · 待机 0% CPU · 零第三方依赖
+待机 0% CPU · 零第三方依赖 · 截图默认不出本机
 
 截图标注 · 桌面贴图 · 滚动长截图 · GIF / MP4 录屏 · OCR · 翻译 · 公式识别<br/>
 一个菜单栏小工具全部搞定。源码公开，个人免费。
@@ -26,7 +26,7 @@
   <a href="https://linux.do/"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX_DO-Community-1677FF?style=flat-square"></a>
 </p>
 
-[**⬇️ 下载最新版**](https://github.com/xy-tuoren/MSnip/releases/latest) · [操作实录](#预览) · [安装](#安装) · [功能](#功能) · [对比](#和常见截图工具比较) · [快捷键](#快捷键) · [常见问题](#常见问题) · [English](README_EN.md)
+[**⬇️ 下载最新版**](https://github.com/xy-tuoren/MSnip/releases/latest) · [操作实录](#操作实录) · [安装](#安装) · [功能](#功能) · [对比](#和常见截图工具比较) · [快捷键](#快捷键) · [常见问题](#常见问题) · [English](README_EN.md)
 
 </div>
 
@@ -38,29 +38,37 @@
 
 ## 为什么用 MSnip
 
-- **小、省、全**：Apple 芯片版安装包不到 3 MB，而 Electron / Qt 打包的工具动辄几十上百 MB；待机时 CPU 占用为 0，没有任何后台轮询，截图用完立即释放内存；零第三方依赖。截图、贴图、长截图、录屏、OCR、翻译集中在一个菜单栏应用里，一个顶四个。
-- **截图直接喂给 AI 编程助手**：复制截图后，在 Terminal、Ghostty、iTerm2，或 VS Code、Cursor、JetBrains 的内置终端里按 `⌘V`，贴出来的是图片文件路径，Claude Code、Codex 这类命令行助手可以直接读取；切回微信、Slack、浏览器再按 `⌘V`，贴的仍是图片。
-- **发图前一键打码**：用 macOS 自带的 Vision 在本机识别选区里的 API Key / JWT、邮箱、手机号、身份证号、IP 地址和银行卡号，一键打上马赛克，`⌘Z` 可以撤回。
+- **截图直接喂给 AI 编程助手**：复制截图后，在 Terminal、Ghostty、iTerm2，或 VS Code、Cursor、JetBrains 的内置终端里按 `⌘V`，贴出来的是图片文件路径，Claude Code、Codex 这类命令行助手可以直接读取，不用先存文件再拖进去；切回微信、Slack、浏览器再按 `⌘V`，贴的仍是图片。
+- **小、省、全**：Apple 芯片版安装包不到 3 MB，待机时 CPU 占用为 0，没有任何后台轮询，截图用完立即释放内存；只用 macOS 自带的框架，零第三方依赖。截图、贴图、长截图、录屏、OCR、翻译、公式都在一个菜单栏应用里，一个顶好几个。
+- **发图前一键打码**：用 macOS 自带的 Vision 在本机识别选区里的 API Key / JWT、邮箱、手机号、身份证号、IP 地址和银行卡号，一键打上马赛克，`⌘Z` 可以撤回。写文档、提 bug 时，箭头、序号、聚光灯和打码一次标完，复制即走。
+- **读外文、抄公式**：截一下就能识字或原位翻译，表格转成 Markdown，公式转成 LaTeX。默认使用 Apple 离线 OCR 和离线翻译；也能接入 OpenAI、Claude、Gemini、DeepSeek 等大模型，以及百度、腾讯、有道、DeepL 等服务。
 - **贴图、暂存架、拼图**：截图可以钉在桌面上对照，支持划词和鼠标穿透；鼠标推到屏幕顶边会滑出暂存架，多选几张就能拼成一张图或合并成 PDF。
 - **长截图与录屏**：支持纵向和横向滚动长截图；MP4 / GIF 录屏支持系统声音、点击与按键提示、边录边画，录完直接裁剪首尾。
-- **OCR、翻译、公式**：默认使用 Apple 离线 OCR 和离线翻译；也能接入 OpenAI、Claude、Gemini、DeepSeek 等大模型，以及百度、腾讯、有道、DeepL 等服务。表格可以转成 Markdown，公式可以转成 LaTeX。
 - **源码公开，无遥测**：没有账号和埋点，截图与识别默认都在本机完成；你填写的 API Key 可以存进系统钥匙串。
 
-| | **MSnip** | 常见 Electron / 跨平台截图工具 |
-| :--- | :--- | :--- |
-| 安装包体积 | **不到 3 MB**（Apple 芯片版） | 数十至上百 MB |
-| 待机 CPU | **0%**（事件驱动，没有定时轮询） | Electron 应用常驻多个后台进程 |
-| 运行时依赖 | **无**，只用 macOS 自带框架 | 自带 Electron / Qt 运行时、浏览器内核或 `ffmpeg` |
-| 功能范围 | **截图、贴图、长截图、录屏、OCR、翻译、公式，一个应用** | 往往要装好几个工具搭配 |
-| 隐私 | **默认全部本地处理**，无账号、无遥测 | 视产品而定 |
+## 操作实录
 
-## 适合谁
+下面的动图都是 MSnip 的真实操作录屏，演示用的文档、代码和配置均为虚构。
 
-- **用 Claude Code、Codex、Cursor 写代码的人**：截图后 `⌘V` 直接变成文件路径，不用先存文件再拖进去。
-- **经常截图写文档、提 bug 的人**：箭头、序号、聚光灯、打码一次标完，复制即走。
-- **要读外文资料、抄公式的人**：截一下就能识字、翻译，公式直接转 LaTeX。
-- **在意隐私的人**：截图和识别默认不出本机，API Key 可以放进钥匙串。
-- **菜单栏已经塞满的人**：一个不到 3 MB 的应用，替掉截图、贴图、录屏、OCR 好几个工具。
+**原位翻译**：框选英文文档按 `Y`，Apple 离线翻译把译文直接放在原文的位置；按住鼠标对照原文，松开回到译文。
+
+![框选英文 API 文档按 Y，中文译文按原来的段落位置显示，按住鼠标时显示原文](docs/showcase/translate.gif)
+
+**公式识别**：框选公式按 `⇧T`，交给视觉大模型识别成 LaTeX，结果窗里对照原图和实时预览，一键复制。
+
+![框选 softmax 公式按 ⇧T，结果窗左侧是原图，右侧是公式预览和 LaTeX 源码](docs/showcase/latex.gif)
+
+**一键打码**：框选终端里 `cat .env` 的输出，点一下打码，密钥、邮箱和手机号都被遮住，变量名照样能读。
+
+![终端 .env 输出中的 API Key、邮箱和手机号已被马赛克遮住](docs/showcase/stills/redaction.png)
+
+**长截图、拼图与录屏**：[北岭步道实录（35 秒）](docs/showcase/tour.mp4)演示滚动长截图、表格识字、暂存架拼图和录屏裁剪，[阿波罗 11 号实录（18 秒）](docs/showcase/apollo-11/tour.mp4)演示边录边圈画和日期识字。全部素材见[素材页](docs/showcase/README.md)。
+
+<p align="center">
+  <img src="docs/msnip-settings.png" alt="MSnip 设置窗口的通用页：外观模式、界面语言、开机启动、截图保存位置与自动检查更新" width="760"/>
+</p>
+
+<p align="center"><sub>设置窗口：通用 / 快捷键 / 识字与翻译 / 模型与服务，支持浅色与深色模式，改动自动保存</sub></p>
 
 ## 安装
 
@@ -121,34 +129,6 @@ MSnip 只待在菜单栏里，不占程序坞。
 3. **钉在桌面对照**：截图后按 `P` 钉到桌面。鼠标推到屏幕顶边打开暂存架，`⌘ + 单击` 多选几张，就能拼图或合并 PDF。
 4. **录屏并裁剪**：按 `⌥R` 框选区域开始录制，可以边录边画。MP4 录完点剪刀按钮，拖动首尾即可裁剪。
 
-## 预览
-
-下面的动图都是 MSnip 的真实操作录屏，演示用的文档、代码和配置均为虚构。
-
-**原位翻译**：框选英文文档按 `Y`，Apple 离线翻译把译文直接放在原文的位置；按住鼠标对照原文，松开回到译文。
-
-![框选英文 API 文档按 Y，中文译文按原来的段落位置显示，按住鼠标时显示原文](docs/showcase/translate.gif)
-
-**公式识别**：框选公式按 `⇧T`，交给视觉大模型识别成 LaTeX，结果窗里对照原图和实时预览，一键复制。
-
-![框选 softmax 公式按 ⇧T，结果窗左侧是原图，右侧是公式预览和 LaTeX 源码](docs/showcase/latex.gif)
-
-**一键打码**：框选终端里 `cat .env` 的输出，点一下打码，密钥、邮箱和手机号都被遮住，变量名照样能读。
-
-![终端 .env 输出中的 API Key、邮箱和手机号已被马赛克遮住](docs/showcase/stills/redaction.png)
-
-**长截图、拼图与录屏**：[北岭步道实录（35 秒）](docs/showcase/tour.mp4)演示滚动长截图、表格识字、暂存架拼图和录屏裁剪，[阿波罗 11 号实录（18 秒）](docs/showcase/apollo-11/tour.mp4)演示边录边圈画和日期识字。全部素材见[操作实录](docs/showcase/README.md)。
-
-![MSnip 功能示意：桌面贴图、顶部暂存架与拼图、OCR / 翻译 / 公式、终端贴路径与录屏](docs/msnip-workflow.jpg)
-
-<p align="center"><sub>功能示意图</sub></p>
-
-<p align="center">
-  <img src="docs/msnip-settings.png" alt="MSnip 设置窗口" width="760"/>
-</p>
-
-<p align="center"><sub>设置窗口：通用 / 快捷键 / 识字与翻译 / 模型与服务，支持浅色与深色模式，改动自动保存</sub></p>
-
 ## 和常见截图工具比较
 
 > 根据各产品官网与公开评测整理（2026 年 11 月），只列能够确认的项目。如有出入，欢迎[提 Issue](https://github.com/xy-tuoren/MSnip/issues) 指正。
@@ -161,7 +141,9 @@ MSnip 只待在菜单栏里，不占程序坞。
 | **滚动长截图** | — | ✓ | — | ✓ | ✓ | **✓ 纵向 + 横向** |
 | **录屏** | ✓ 视频 | — | — | ✓ 视频 + GIF | ✓ 视频 + GIF | **✓ MP4 + GIF，可裁剪** |
 
-除此之外，MSnip 还提供：离线隐私打码、终端 / AI 编辑器自动贴路径、顶部暂存架与拼图 / 合并 PDF、多协议大模型翻译、表格转 Markdown 与 LaTeX 公式识别。
+**体积与资源**：MSnip 只用 macOS 自带的框架，Apple 芯片版安装包不到 3 MB，待机 CPU 为 0；常见的 Electron / Qt 跨平台工具要自带运行时、浏览器内核或 `ffmpeg`，安装包动辄数十到上百 MB，Electron 应用还会常驻多个后台进程。
+
+此外，MSnip 还提供：离线隐私打码、终端 / AI 编辑器自动贴路径、顶部暂存架与拼图 / 合并 PDF、多协议大模型翻译、表格转 Markdown 与 LaTeX 公式识别。
 
 ## 功能
 
@@ -199,7 +181,7 @@ MSnip 只待在菜单栏里，不占程序坞。
 
 - **翻译**：支持段落级原位翻译和双栏流式翻译。macOS 15+ 可以使用 Apple 离线翻译；大模型支持 OpenAI Chat / Responses、Anthropic Messages、Gemini 四种协议，以及 DeepSeek、智谱、通义、豆包、Kimi、Ollama 和自定义中转，可设置主备切换；传统服务支持腾讯、百度、有道、DeepL。
 - **OCR**：原位划词、双栏对照、静默复制三种模式。除 Apple 离线识别外，还支持视觉大模型、百度、腾讯、有道和自定义 HTTP 接口（兼容 Umi-OCR、PaddleOCR、RapidOCR）。表格可以转成 Markdown / TSV，也能识别二维码和条形码。
-- **公式**：支持视觉大模型、SimpleTex、Mathpix 和离线基础识别，结果用 MathML 即时预览，联网时用 KaTeX 精排。
+- **公式**：支持视觉大模型、SimpleTex、Mathpix 和离线基础识别（离线只认得简单的行内符号，分式、上下标、希腊字母请用前三种），结果用 MathML 即时预览，联网时用 KaTeX 精排。
 
 ### 自动化
 
@@ -319,7 +301,7 @@ MSnip 采用 PolyForm Noncommercial 1.0.0 协议：源码公开，个人学习�
 
 ## 开发
 
-MSnip 不依赖任何第三方库：算法和数据模型放在 `MSnipCore`（不依赖界面，可单独测试），AppKit 界面放在 `MSnip`。CI 会检查每个源文件不超过 800 行，并运行 500 多项单元测试断言。
+MSnip 不依赖任何第三方库：算法和数据模型放在 `MSnipCore`（不依赖界面，可单独测试），AppKit 界面放在 `MSnip`。CI 会检查每个源文件不超过 800 行，并运行 600 多项单元测试断言。
 
 ```bash
 swift build                         # 编译检查
