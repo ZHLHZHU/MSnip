@@ -531,17 +531,21 @@ final class LatexPreviewWebView: NSView, WKNavigationDelegate {
       .empty{font-size:12px;color:#798395;}
       html[data-theme="dark"] #wrap{color:#eef2f7;}
       html[data-theme="dark"] .empty{color:#8b95a5;}
-    </style></head><body><div id="wrap"><span class="empty">公式渲染预览</span></div>
+      #stage{position:absolute;left:-9999px;top:0;visibility:hidden;}
+    </style></head><body><div id="wrap"><span class="empty">公式渲染预览</span></div><div id="stage" aria-hidden="true"></div>
     <script>
       (function(){
-        // 离线本地壳 0ms 直出原生 MathML，再后台异步按需注入 KaTeX，杜绝 CDN 超时阻塞 didFinish
+        // 离线本地壳 0ms 直出原生 MathML，再后台异步按需注入 KaTeX，杜绝 CDN 超时阻塞 didFinish；
+        // 样式表与脚本都到齐才改用 KaTeX（只有脚本时 KaTeX 输出没有样式，会把公式显示两遍）
+        function rerender(){if(window.katex&&window._katexCSS&&window._last!==undefined)window.renderMSnipLatex(window._last);}
         setTimeout(function(){
           // SRI 哈希取自 npm 官方 katex-0.16.11.tgz（已与 registry sha512 及 CDN 实际内容交叉核对），升级版本时必须同步重算
           var css=document.createElement('link');css.rel='stylesheet';css.href='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';
-          css.integrity='sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+';css.crossOrigin='anonymous';document.head.appendChild(css);
+          css.integrity='sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+';css.crossOrigin='anonymous';
+          css.onload=function(){window._katexCSS=true;rerender();};document.head.appendChild(css);
           var js=document.createElement('script');js.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';js.async=true;
           js.integrity='sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg';js.crossOrigin='anonymous';
-          js.onload=function(){if(window._last!==undefined)window.renderMSnipLatex(window._last);};document.head.appendChild(js);
+          js.onload=rerender;document.head.appendChild(js);
         }, 0);
         const SYM={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ϵ',varepsilon:'ε',zeta:'ζ',eta:'η',theta:'θ',vartheta:'ϑ',iota:'ι',kappa:'κ',lambda:'λ',mu:'μ',nu:'ν',xi:'ξ',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',upsilon:'υ',phi:'ϕ',varphi:'φ',chi:'χ',psi:'ψ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Lambda:'Λ',Xi:'Ξ',Pi:'Π',Sigma:'Σ',Upsilon:'Υ',Phi:'Φ',Psi:'Ψ',Omega:'Ω',infty:'∞',partial:'∂',nabla:'∇',pm:'±',mp:'∓',times:'×',div:'÷',cdot:'⋅',cdots:'⋯',ldots:'…',dots:'…',vdots:'⋮',ddots:'⋱',leq:'≤',le:'≤',geq:'≥',ge:'≥',neq:'≠',ne:'≠',approx:'≈',equiv:'≡',sim:'∼',simeq:'≃',propto:'∝',in:'∈',notin:'∉',subset:'⊂',subseteq:'⊆',supset:'⊃',supseteq:'⊇',cup:'∪',cap:'∩',emptyset:'∅',forall:'∀',exists:'∃',neg:'¬',land:'∧',lor:'∨',to:'→',rightarrow:'→',leftarrow:'←',leftrightarrow:'↔',Rightarrow:'⇒',Leftarrow:'⇐',Leftrightarrow:'⇔',mapsto:'↦',sum:'∑',prod:'∏',coprod:'∐',int:'∫',iint:'∬',iiint:'∭',oint:'∮',prime:'′',angle:'∠',perp:'⊥',parallel:'∥',triangle:'△',star:'⋆',circ:'∘',bullet:'∙',oplus:'⊕',otimes:'⊗'};
         const BIG=new Set(['sum','prod','coprod','lim','sup','inf','max','min']);
@@ -624,18 +628,53 @@ final class LatexPreviewWebView: NSView, WKNavigationDelegate {
           return seq(null);
         }
         function texInner(s){return texToMathML(s);}
-        window.renderMSnipLatex=function(tex){
-          window._last=tex;
-          const el=document.getElementById('wrap');
-          if(!tex||!tex.trim()){el.innerHTML='<span class="empty">公式渲染预览</span>';return;}
-          if(window.katex){
-            try{el.innerHTML=window.katex.renderToString(tex,{displayMode:true,throwOnError:false,strict:false});return;}catch(e){}
-          }
+        function showMathML(el,tex){
           try{
             el.innerHTML='<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow>'+texToMathML(tex)+'</mrow></math>';
           }catch(e){
             el.textContent=tex;
           }
+        }
+        // KaTeX 排版用到的每种字体（字形、粗细、字号、字族）及其文字，用于确认这些字体已下载
+        function fontsUsedIn(root){
+          const used={};
+          root.querySelectorAll('span').forEach(function(s){
+            let t='';
+            s.childNodes.forEach(function(n){if(n.nodeType===3)t+=n.nodeValue;});
+            if(!t.trim())return;
+            const cs=getComputedStyle(s);
+            const f=cs.fontStyle+' '+cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily;
+            used[f]=(used[f]||'')+t;
+          });
+          return used;
+        }
+        let renderSeq=0;
+        window.renderMSnipLatex=function(tex){
+          window._last=tex;
+          const seq=++renderSeq;
+          const el=document.getElementById('wrap'), stage=document.getElementById('stage');
+          stage.innerHTML='';
+          if(!tex||!tex.trim()){el.innerHTML='<span class="empty">公式渲染预览</span>';return;}
+          let html=null;
+          if(window.katex&&window._katexCSS){
+            try{html=window.katex.renderToString(tex,{displayMode:true,throwOnError:false,strict:false});}catch(e){}
+          }
+          if(html===null){showMathML(el,tex);return;}
+          // KaTeX 字体按需从 CDN 下载，下载完之前用到它的字是隐形的（预览会先空白、再一个字一个字冒出来）：
+          // 先在隐藏暂存区排版，确认用到的字体都已就绪才换上；还在下载就先显示 MathML，下载完再换；下载失败则一直用 MathML
+          stage.innerHTML=html;
+          const used=fontsUsedIn(stage);
+          const fonts=Object.keys(used);
+          if(fonts.every(function(f){try{return document.fonts.check(f,used[f]);}catch(e){return true;}})){
+            stage.innerHTML='';el.innerHTML=html;return;
+          }
+          showMathML(el,tex);
+          Promise.all(fonts.map(function(f){return document.fonts.load(f,used[f]);})).then(function(faces){
+            if(seq!==renderSeq)return;
+            stage.innerHTML='';
+            const failed=faces.some(function(list){return list.some(function(face){return face.status==='error';});});
+            if(!failed)el.innerHTML=html;
+          },function(){if(seq===renderSeq)stage.innerHTML='';});
         };
       })();
     </script></body></html>
