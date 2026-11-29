@@ -24,15 +24,15 @@ All in one small menu bar app. Source-available and free for personal use.
   <a href="https://linux.do/"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX_DO-Community-1677FF?style=flat-square"></a>
 </p>
 
-[**⬇️ Download**](https://github.com/xy-tuoren/MSnip/releases/latest) · [Install](#install) · [Features](#features) · [Comparison](#how-it-compares) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq) · [简体中文](README.md)
+[**⬇️ Download**](https://github.com/xy-tuoren/MSnip/releases/latest) · [Screen recordings](#screenshots) · [Install](#install) · [Features](#features) · [Comparison](#how-it-compares) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq) · [简体中文](README.md)
 
 </div>
 
 <br/>
 
-![MSnip capture overlay: smart region snapping, annotation toolbar, one-click privacy redaction and pixel magnifier](docs/msnip-hero.jpg)
+[![Press ⌥A to capture a TypeScript error, mark the failing expression with a box, an arrow and a note, copy it, then press ⌘V in Terminal to paste the screenshot's file path](docs/showcase/hero-en.gif)](docs/showcase/README.md)
 
-<p align="center"><sub>Capture overlay (illustration): smart snapping, annotation toolbar, one-click privacy redaction, pixel magnifier and color picker</sub></p>
+<p align="center"><sub>Capture and mark up an error, copy it, and <code>⌘V</code> in a terminal pastes the image path, ready for Claude Code or Codex to read. <a href="docs/showcase/README.md">More workflows</a></sub></p>
 
 ## Why MSnip
 
@@ -120,6 +120,22 @@ MSnip lives in the menu bar and stays out of the Dock.
 4. **Record and trim**: press `⌥R`, select an area and start recording; you can draw while you record. When an MP4 is done, click the scissors and drag the ends to trim.
 
 ## Screenshots
+
+The animations below are recorded from MSnip itself. The documents, code and configuration shown are made up for the demos.
+
+**Translate in place**: select a passage and press `Y`. Apple's offline translator puts the translation where the original text was, and the English expands into the free space beside it. Hold the mouse button to compare with the original.
+
+![Select a Chinese API guide and press Y: the English translation appears in place of each paragraph, and holding the mouse shows the original](docs/showcase/translate-en.gif)
+
+**Copy an equation as LaTeX**: select an equation and press `⇧T`. A vision model turns it into LaTeX; check it against the original and the live preview, then copy it.
+
+![Select the softmax equation and press ⇧T: the result window shows the original, a rendered preview and the LaTeX source](docs/showcase/latex-en.gif)
+
+**One-click redaction**: select the output of `cat .env` in a terminal and click Redact. The API key, email address and phone number are masked; the variable names stay readable.
+
+![The API key, email address and phone number in a terminal's .env output are pixelated](docs/showcase/stills/redaction-en.png)
+
+**Long screenshots, collage and recording**: the [North Ridge tour (35 s)](docs/showcase/tour.mp4) shows a scrolling capture, table OCR, a Shelf collage and trimming a recording; the [Apollo 11 tour (18 s)](docs/showcase/apollo-11/tour.mp4) shows drawing while recording and OCR on the mission dates. See [all workflows](docs/showcase/README.md).
 
 ![MSnip features (illustration): pins, Shelf and collage, OCR / translation / LaTeX, terminal path paste and recording](docs/msnip-workflow.jpg)
 

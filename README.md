@@ -26,15 +26,15 @@
   <a href="https://linux.do/"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX_DO-Community-1677FF?style=flat-square"></a>
 </p>
 
-[**⬇️ 下载最新版**](https://github.com/xy-tuoren/MSnip/releases/latest) · [安装](#安装) · [功能](#功能) · [对比](#和常见截图工具比较) · [快捷键](#快捷键) · [常见问题](#常见问题) · [English](README_EN.md)
+[**⬇️ 下载最新版**](https://github.com/xy-tuoren/MSnip/releases/latest) · [操作实录](#预览) · [安装](#安装) · [功能](#功能) · [对比](#和常见截图工具比较) · [快捷键](#快捷键) · [常见问题](#常见问题) · [English](README_EN.md)
 
 </div>
 
 <br/>
 
-![MSnip 截图覆盖层：自动吸附选区、标注工具栏、一键隐私打码与像素放大镜](docs/msnip-hero.jpg)
+[![按 ⌥A 截下 TypeScript 报错面板，框出出错的表达式并加上箭头和说明，复制后在终端按 ⌘V，贴出的是这张截图的文件路径](docs/showcase/hero.gif)](docs/showcase/README.md)
 
-<p align="center"><sub>截图覆盖层示意：自动吸附选区、标注工具栏、一键隐私打码、像素放大镜与取色</sub></p>
+<p align="center"><sub>截下报错并标注，复制后在终端按 <code>⌘V</code>，贴出的是图片路径，Claude Code、Codex 可以直接读取。<a href="docs/showcase/README.md">更多操作实录</a></sub></p>
 
 ## 为什么用 MSnip
 
@@ -122,6 +122,22 @@ MSnip 只待在菜单栏里，不占程序坞。
 4. **录屏并裁剪**：按 `⌥R` 框选区域开始录制，可以边录边画。MP4 录完点剪刀按钮，拖动首尾即可裁剪。
 
 ## 预览
+
+下面的动图都是 MSnip 的真实操作录屏，演示用的文档、代码和配置均为虚构。
+
+**原位翻译**：框选英文文档按 `Y`，Apple 离线翻译把译文直接放在原文的位置；按住鼠标对照原文，松开回到译文。
+
+![框选英文 API 文档按 Y，中文译文按原来的段落位置显示，按住鼠标时显示原文](docs/showcase/translate.gif)
+
+**公式识别**：框选公式按 `⇧T`，交给视觉大模型识别成 LaTeX，结果窗里对照原图和实时预览，一键复制。
+
+![框选 softmax 公式按 ⇧T，结果窗左侧是原图，右侧是公式预览和 LaTeX 源码](docs/showcase/latex.gif)
+
+**一键打码**：框选终端里 `cat .env` 的输出，点一下打码，密钥、邮箱和手机号都被遮住，变量名照样能读。
+
+![终端 .env 输出中的 API Key、邮箱和手机号已被马赛克遮住](docs/showcase/stills/redaction.png)
+
+**长截图、拼图与录屏**：[北岭步道实录（35 秒）](docs/showcase/tour.mp4)演示滚动长截图、表格识字、暂存架拼图和录屏裁剪，[阿波罗 11 号实录（18 秒）](docs/showcase/apollo-11/tour.mp4)演示边录边圈画和日期识字。全部素材见[操作实录](docs/showcase/README.md)。
 
 ![MSnip 功能示意：桌面贴图、顶部暂存架与拼图、OCR / 翻译 / 公式、终端贴路径与录屏](docs/msnip-workflow.jpg)
 
