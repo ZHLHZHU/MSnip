@@ -5,6 +5,7 @@ import CoreVideo
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
+import VideoToolbox
 
 /// 动图与录屏输出封装格式（100% Apple 原生 ImageIO / AVAssetWriter，零 ffmpeg 依赖）
 public enum RecordingFormat: String, CaseIterable, Codable, Sendable {
@@ -57,8 +58,10 @@ public final class MediaClipEncoder: @unchecked Sendable {
     private var lastPTSTicks: Int64 = -1
     private var lastAudioPTS: CMTime = .invalid
     private var lastCGFrame: CGImage?
-    private var _capturedFrameCount: Int = 0
-    public var capturedFrameCount: Int { lock.lock(); defer { lock.unlock() }; return _capturedFrameCount }
+    private var gifFrameCount = 0
+    private var mp4Stats = MP4FrameStatistics()
+    public var capturedFrameCount: Int { lock.withLock { format == .gif ? gifFrameCount : mp4Stats.written } }
+    public var mp4FrameStatistics: MP4FrameStatistics { lock.withLock { mp4Stats } }
 
     public init(
         format: RecordingFormat,
@@ -81,31 +84,45 @@ public final class MediaClipEncoder: @unchecked Sendable {
         try? FileManager.default.removeItem(at: outputURL)
     }
 
-    /// 零拷贝直接向 MP4 硬件编码器追加 `CVPixelBuffer`（无特效帧免除 CGImage 转码；返回 false 时由调用方回退至 CGImage 缩放路径）
+    /// MP4 采集入口。仅当尺寸、格式或目标缓冲不兼容时回退到原来的色彩转换和缩放路径。
+    public func appendCapturedPixelBuffer(_ buffer: CVPixelBuffer, at timestamp: TimeInterval, compositor: RecordingOverlayCompositor) {
+        if appendPixelBuffer(buffer, at: timestamp, compositor: compositor) { return }
+        var image: CGImage?
+        guard VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image) == noErr, let image else {
+            lock.withLock { if !isCancelled && !isFinished { mp4Stats.record(.failed) } }
+            return
+        }
+        appendFrame(compositor.compositeIfNeeded(onto: image, at: timestamp), at: timestamp)
+    }
+
+    /// 返回 false 表示调用方仍需处理本帧，因此此时不计入统计。
     @discardableResult
-    public func appendPixelBuffer(_ pixelBuffer: CVPixelBuffer, at timestamp: TimeInterval) -> Bool {
+    public func appendPixelBuffer(_ pixelBuffer: CVPixelBuffer, at timestamp: TimeInterval, compositor: RecordingOverlayCompositor? = nil) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard format == .mp4, !isCancelled, !isFinished else { return true }
-        guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA else { return false }
-
-        let w = CVPixelBufferGetWidth(pixelBuffer)
-        let h = CVPixelBufferGetHeight(pixelBuffer)
-        guard w >= 64, h >= 64, (w & 1) == 0, (h & 1) == 0 else { return false }
-        if startTime == nil { startTime = timestamp }
-        let elapsed = max(0.0, timestamp - (startTime ?? timestamp))
-
+        let bgra = CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA
+        let w = CVPixelBufferGetWidth(pixelBuffer), h = CVPixelBufferGetHeight(pixelBuffer)
         if assetWriter == nil {
+            guard bgra, w >= 64, h >= 64, w.isMultiple(of: 2), h.isMultiple(of: 2) else { return false }
+            if startTime == nil { startTime = timestamp }
             guard setupMP4Writer(width: w, height: h) else { return false }
         }
-        guard w == mp4Size.w, h == mp4Size.h else { return false }
-        guard let input = videoInput, let adaptor, input.isReadyForMoreMediaData else { return true }
+        guard assetWriter?.status == .writing, let input = videoInput, let adaptor else { mp4Stats.record(.failed); return true }
+        guard input.isReadyForMoreMediaData else { mp4Stats.record(.backpressure); return true }
+        guard bgra, w == mp4Size.w, h == mp4Size.h else { return false }
+        let elapsed = max(0.0, timestamp - (startTime ?? timestamp))
+        let output: CVPixelBuffer
+        if let overlay = compositor?.activeOverlay(at: timestamp) {
+            guard let pool = adaptor.pixelBufferPool, let painted = MP4FramePipeline.draw(overlay, ontoCopyOf: pixelBuffer, from: pool) else { return false }
+            output = painted
+        } else { output = pixelBuffer }
         let ptsTicks = nextMonotonicTicks(for: elapsed)
-        if adaptor.append(pixelBuffer, withPresentationTime: CMTime(value: ptsTicks, timescale: Self.videoTimescale)) {
+        if adaptor.append(output, withPresentationTime: CMTime(value: ptsTicks, timescale: Self.videoTimescale)) {
             lastPTSTicks = ptsTicks
             lastCGFrame = nil
-            _capturedFrameCount += 1
-        }
+            mp4Stats.record(.written)
+        } else { mp4Stats.record(.failed) }
         return true
     }
 
@@ -141,17 +158,18 @@ public final class MediaClipEncoder: @unchecked Sendable {
         case .gif:
             guard gifSpooler.frameCount < maxGIFFrames else { return }
             if let prev = gifSpooler.lastFrameTime, (elapsed - prev) < gifMinInterval { return }
-            if gifSpooler.append(cgImage, elapsed: elapsed) { _capturedFrameCount = gifSpooler.frameCount }
+            if gifSpooler.append(cgImage, elapsed: elapsed) { gifFrameCount = gifSpooler.frameCount }
 
         case .mp4:
             if assetWriter == nil {
-                guard setupMP4Writer(width: cgImage.width, height: cgImage.height) else { return }
+                guard setupMP4Writer(width: cgImage.width, height: cgImage.height) else { mp4Stats.record(.failed); return }
             }
             let ptsTicks = nextMonotonicTicks(for: elapsed)
-            if writeMP4Frame(cgImage, ptsTicks: ptsTicks) {
+            let outcome = writeMP4Frame(cgImage, ptsTicks: ptsTicks)
+            mp4Stats.record(outcome)
+            if outcome == .written {
                 lastPTSTicks = ptsTicks
                 lastCGFrame = cgImage
-                _capturedFrameCount += 1
             }
         }
     }
@@ -262,21 +280,22 @@ public final class MediaClipEncoder: @unchecked Sendable {
         return true
     }
 
-    private func writeMP4Frame(_ cgImage: CGImage, ptsTicks: Int64) -> Bool {
-        guard let input = videoInput, let adaptor, input.isReadyForMoreMediaData,
-              let pool = adaptor.pixelBufferPool else { return false }
+    private func writeMP4Frame(_ cgImage: CGImage, ptsTicks: Int64) -> MP4FrameStatistics.Outcome {
+        guard assetWriter?.status == .writing, let input = videoInput, let adaptor else { return .failed }
+        guard input.isReadyForMoreMediaData else { return .backpressure }
+        guard let pool = adaptor.pixelBufferPool else { return .failed }
         var pbOut: CVPixelBuffer?
-        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pbOut) == kCVReturnSuccess, let pb = pbOut else { return false }
-        CVPixelBufferLockBaseAddress(pb, [])
+        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pbOut) == kCVReturnSuccess, let pb = pbOut,
+              CVPixelBufferLockBaseAddress(pb, []) == kCVReturnSuccess else { return .failed }
         defer { CVPixelBufferUnlockBaseAddress(pb, []) }
         let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let ctx = CGContext(
             data: CVPixelBufferGetBaseAddress(pb), width: mp4Size.w, height: mp4Size.h,
             bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pb), space: Self.srgbSpace, bitmapInfo: bitmapInfo
-        ) else { return false }
+        ) else { return .failed }
         ctx.interpolationQuality = .high
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: mp4Size.w, height: mp4Size.h))
-        return adaptor.append(pb, withPresentationTime: CMTime(value: ptsTicks, timescale: Self.videoTimescale))
+        return adaptor.append(pb, withPresentationTime: CMTime(value: ptsTicks, timescale: Self.videoTimescale)) ? .written : .failed
     }
 
     private func finalizeMP4(finalTimestamp: TimeInterval) async -> URL? {

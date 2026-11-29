@@ -1,12 +1,12 @@
 import AppKit
 import Carbon
 import CoreGraphics
+import CoreMedia
 import CoreVideo
 import Foundation
 import MSnipCore
 import QuartzCore
 import UniformTypeIdentifiers
-import VideoToolbox
 
 /// 选区动图 / 视频录制会话控制器（复用镂空鼠标穿透取景框与 `SCStream` 局部采样流）
 @MainActor
@@ -161,19 +161,12 @@ final class RegionRecordingSession {
         self.segStartBox = segStartBox
 
         let compositor = self.overlayCompositor
-        var mp4ZeroCopyCallback: (@Sendable (CVPixelBuffer) -> Void)?
+        var mp4FrameCallback: (@Sendable (CVPixelBuffer) -> Void)?
         if fmt == .mp4 {
-            mp4ZeroCopyCallback = { pb in
+            mp4FrameCallback = { pb in
                 guard !pausedBox.value else { return }
                 let virtualTime = timeOffsetBox.value + max(0, CACurrentMediaTime() - segStartBox.value)
-                if !compositor.hasActiveVisuals(at: virtualTime),
-                   enc.appendPixelBuffer(pb, at: virtualTime) {
-                    return
-                }
-                var cg: CGImage?
-                if VTCreateCGImageFromCVPixelBuffer(pb, options: nil, imageOut: &cg) == noErr, let img = cg {
-                    enc.appendFrame(compositor.compositeIfNeeded(onto: img, at: virtualTime), at: virtualTime)
-                }
+                enc.appendCapturedPixelBuffer(pb, at: virtualTime, compositor: compositor)
             }
         }
         let wantAudio = (fmt == .mp4 && recordingOptions.captureSystemAudio)
@@ -197,7 +190,7 @@ final class RegionRecordingSession {
                 let virtualTime = timeOffsetBox.value + max(0, CACurrentMediaTime() - segStartBox.value)
                 enc.appendFrame(compositor.compositeIfNeeded(onto: frame, at: virtualTime), at: virtualTime)
             },
-            onPixelBufferBackground: mp4ZeroCopyCallback,
+            onPixelBufferBackground: mp4FrameCallback,
             onAudioSampleBackground: audioCB,
             onError: { [weak self] msg in
                 MSnipLog.error(.recording, "Recording aborted by capture error")
@@ -264,13 +257,14 @@ final class RegionRecordingSession {
             enc.appendFrame(fallback, at: 0.0)
         }
         let fmt = controlBar.format
-        let frames = enc.capturedFrameCount
-        MSnipLog.info(.recording, "Recording finish \(fmt.rawValue) duration=\(String(format: "%.1f", finalDur))s frames=\(frames) mode=\(saveMode)")
         Task { @MainActor [weak self] in
             let url = await enc.finish(finalTimestamp: finalDur)
+            let stats = enc.mp4FrameStatistics
+            let counts = fmt == .mp4 ? "received=\(stats.received) written=\(stats.written) backpressure=\(stats.backpressureDrops) failed=\(stats.failures)" : "frames=\(enc.capturedFrameCount)"
+            MSnipLog.info(.recording, "Recording finish \(fmt.rawValue) duration=\(String(format: "%.1f", finalDur))s \(counts) mode=\(saveMode)")
             guard let self, !self.closed else { return }
             guard let url else {
-                MSnipLog.error(.recording, "Recording produced no output file (\(fmt.rawValue), frames=\(frames))")
+                MSnipLog.error(.recording, "Recording produced no output file (\(fmt.rawValue), frames=\(enc.capturedFrameCount))")
                 ToastHUD.show(message: L("录制时间过短或未采集到有效画面"))
                 self.finishSession(.cancelled)
                 return

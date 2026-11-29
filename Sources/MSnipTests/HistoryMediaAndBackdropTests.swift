@@ -2,6 +2,8 @@ import AppKit
 import AVFoundation
 import Carbon
 import CoreGraphics
+import CoreMedia
+import CoreVideo
 import Foundation
 import ImageIO
 import MSnipCore
@@ -131,6 +133,8 @@ func testMilestone3To5Features() {
         return sizes
     }
     check(videoTrackSizes == [CGSize(width: 160, height: 120)], "H.264 MP4 视频轨分辨率应精准为 160×120")
+
+    testCapturedMP4Overlay(in: clipDir)
 
     // 4) BackdropBeautifier 一键美观背景衬底（渐变留白 + 圆角 + 悬浮阴影）测试
     check(BackdropStyle.none.next == .oceanAurora && BackdropStyle.noirCarbon.next == .none, "衬底主题循环顺序应闭环")
@@ -289,6 +293,69 @@ private func makeSolidFrame(width: Int, height: Int, r: Double, g: Double, b: Do
 
 private final class AsyncResultBox<T>: @unchecked Sendable {
     var value: T?
+}
+
+/// 核对编码后的 HUD 坐标、原帧只读、行填充与奇数尺寸的回退路径。
+private func testCapturedMP4Overlay(in directory: URL) {
+    for (width, height) in [(320, 192), (321, 193)] {
+        let url = directory.appendingPathComponent("hud-\(width).mp4")
+        let attributes: [String: Any] = [kCVPixelBufferBytesPerRowAlignmentKey as String: 512,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]]
+        var raw: CVPixelBuffer?
+        guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &raw) == kCVReturnSuccess,
+              let buffer = raw else { check(false, "应能创建带行填充的采集帧"); return }
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        CVPixelBufferLockBaseAddress(buffer, [])
+        let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)
+        for row in 0..<height {
+            for x in 0..<width {
+                let p = base + row * stride + x * 4
+                p[0] = 32; p[1] = 32; p[2] = row < height / 2 ? 32 : 125; p[3] = 255
+            }
+        }
+        let original = Data(bytes: base, count: stride * height)
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+
+        let compositor = RecordingOverlayCompositor()
+        compositor.recordClick(normalizedX: 0.25, normalizedY: 0.25, isRightClick: false, at: 0)
+        let encoder = MediaClipEncoder(format: .mp4, outputURL: url, options: RecordingOptions(mp4Resolution: .native))
+        encoder.appendCapturedPixelBuffer(buffer, at: 0, compositor: compositor)
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        let sourceUnchanged = original == Data(bytes: CVPixelBufferGetBaseAddress(buffer)!, count: stride * height)
+        CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
+        check(sourceUnchanged, "特效不得写入采集原帧")
+        let finished = runAsyncSync { await encoder.finish(finalTimestamp: 0.2) }
+        let stats = encoder.mp4FrameStatistics
+        check(finished == url && stats.received == 1 && stats.written == 1 && stats.failures == 0 && stats.backpressureDrops == 0,
+              "直绘和回退路径均应恰好写入一个输入样本，补尾帧不计入统计")
+        let correctPixels: Bool = runAsyncSync {
+            let asset = AVURLAsset(url: url)
+            guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+                  let reader = try? AVAssetReader(asset: asset) else { return false }
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+            reader.add(output)
+            guard reader.startReading(), let sample = output.copyNextSampleBuffer(),
+                  let frame = CMSampleBufferGetImageBuffer(sample) else { return false }
+            defer { reader.cancelReading() }
+            CVPixelBufferLockBaseAddress(frame, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+            let w = CVPixelBufferGetWidth(frame), h = CVPixelBufferGetHeight(frame), rowBytes = CVPixelBufferGetBytesPerRow(frame)
+            let px = CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt8.self)
+            func hasCyanRing(at yCenter: Int) -> Bool {
+                for y in (yCenter - 12)...(yCenter + 12) {
+                    for x in (w/4 - 12)...(w/4 + 12) {
+                        let p = px + y * rowBytes + x * 4
+                        if Int(p[0]) - Int(p[2]) > 80 && p[1] > 95 { return true }
+                    }
+                }
+                return false
+            }
+            let upper = px + h/4 * rowBytes + w/2 * 4, lower = px + (3*h/4) * rowBytes + w/2 * 4
+            return w % 2 == 0 && h % 2 == 0 && abs(w - width) <= 1 && abs(h - height) <= 1
+                && hasCyanRing(at: h/4) && !hasCyanRing(at: 3*h/4) && Int(lower[2]) - Int(upper[2]) > 55
+        }
+        check(correctPixels, "解码后的点击环和背景上下分区应保持位置、颜色与尺寸（输入 \(width)×\(height)）")
+    }
 }
 
 private func runAsyncSync<T: Sendable>(_ operation: @escaping @Sendable () async -> T) -> T {

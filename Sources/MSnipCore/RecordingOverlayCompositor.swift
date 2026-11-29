@@ -119,28 +119,26 @@ public final class RecordingOverlayCompositor: @unchecked Sendable {
         return false
     }
 
-    /// 将当前活跃的点击波纹、实时画笔与快捷键胶囊合成至帧图像（若无活跃事件则直接返回原图零开销）
+    struct Overlay {
+        let ripples: [ClickRipple]
+        let badge: KeyBadge?
+        let strokes: [RecordingLiveStroke]
+        let timestamp: TimeInterval
+    }
+
+    /// 一次取出同一时间点的可见元素，绘制期间不占用交互事件锁。
+    func activeOverlay(at timestamp: TimeInterval) -> Overlay? {
+        lock.lock(); defer { lock.unlock() }
+        liveStrokes.removeAll { $0.isLaser && timestamp - $0.updatedAt > Self.laserStrokeDuration }
+        ripples.removeAll { timestamp - $0.timestamp > Self.rippleDuration }
+        let visibleRipples = _isEnabled ? ripples.filter { timestamp >= $0.timestamp } : []
+        let badge = latestKeyBadge.flatMap { _isEnabled && (0...Self.keyBadgeDuration).contains(timestamp - $0.timestamp) ? $0 : nil }
+        guard !visibleRipples.isEmpty || badge != nil || !liveStrokes.isEmpty else { return nil }
+        return Overlay(ripples: visibleRipples, badge: badge, strokes: liveStrokes, timestamp: timestamp)
+    }
+
     public func compositeIfNeeded(onto frame: CGImage, at timestamp: TimeInterval) -> CGImage {
-        let snapshot: (ripples: [ClickRipple], badge: KeyBadge?, strokes: [RecordingLiveStroke]) = {
-            lock.lock()
-            defer { lock.unlock() }
-            liveStrokes.removeAll { $0.isLaser && (timestamp - $0.updatedAt > Self.laserStrokeDuration) }
-            let curStrokes = liveStrokes
-            guard _isEnabled else { return ([], nil, curStrokes) }
-            ripples.removeAll { timestamp - $0.timestamp > Self.rippleDuration || timestamp < $0.timestamp }
-            let validBadge: KeyBadge?
-            if let b = latestKeyBadge, timestamp >= b.timestamp, (timestamp - b.timestamp) <= Self.keyBadgeDuration {
-                validBadge = b
-            } else {
-                validBadge = nil
-            }
-            return (ripples, validBadge, curStrokes)
-        }()
-
-        if snapshot.ripples.isEmpty && snapshot.badge == nil && snapshot.strokes.isEmpty {
-            return frame
-        }
-
+        guard let overlay = activeOverlay(at: timestamp) else { return frame }
         let w = frame.width
         let h = frame.height
         guard w >= 16, h >= 16,
@@ -152,6 +150,14 @@ public final class RecordingOverlayCompositor: @unchecked Sendable {
         ctx.interpolationQuality = .none
         ctx.draw(frame, in: CGRect(x: 0, y: 0, width: w, height: h))
 
+        Self.draw(overlay, in: ctx, width: w, height: h)
+        return ctx.makeImage() ?? frame
+    }
+
+    static func draw(_ snapshot: Overlay, in ctx: CGContext, width w: Int, height h: Int) {
+        let timestamp = snapshot.timestamp
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
         // 切换至左上角原点像素坐标系绘制叠加层
         ctx.translateBy(x: 0, y: CGFloat(h))
         ctx.scaleBy(x: 1, y: -1)
@@ -216,11 +222,9 @@ public final class RecordingOverlayCompositor: @unchecked Sendable {
                 : 1.0
             drawKeyBadge(badge.label, alpha: alpha, width: CGFloat(w), height: CGFloat(h), scale: uiScale, in: ctx)
         }
-
-        return ctx.makeImage() ?? frame
     }
 
-    private func drawKeyBadge(_ text: String, alpha: CGFloat, width: CGFloat, height: CGFloat, scale: CGFloat, in ctx: CGContext) {
+    private static func drawKeyBadge(_ text: String, alpha: CGFloat, width: CGFloat, height: CGFloat, scale: CGFloat, in ctx: CGContext) {
         let fontPt = round(15.0 * scale)
         let ctFont = CTFontCreateWithName("Menlo-Bold" as CFString, fontPt, nil)
         let fgColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: alpha)
