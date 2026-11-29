@@ -108,7 +108,7 @@ final class OverlaySession {
             view.defaultPinGlowStrength = pinGlowStrength
             view.onGlowStrengthChanged = { [weak self] g in self?.onGlowStrengthUpdated?(g) }
             if launchMode == .quickRecord { view.setRecordingMode(true, notifySiblings: false) }
-            view.onSelectionActivated = { [weak self] sender in self?.activateView(sender) }
+            view.onSelectionActivated = { [weak self] sender in self?.activateView(sender, forClick: true) }
             view.onHoverFocusRequest = { [weak self] sender in
                 guard let self else { return false }
                 if self.views.contains(where: { $0 !== sender && $0.selection != nil }) { return false }
@@ -260,7 +260,11 @@ final class OverlaySession {
         finish(.cancelled)
     }
 
-    private func activateView(_ selected: OverlayView) {
+    private func activateView(_ selected: OverlayView, forClick: Bool = false) {
+        if forClick {
+            // 点击可能仍在另一块屏幕的后台队列里，新点击优先；单纯划过屏幕不取消已点下的选区。
+            for sibling in views where sibling !== selected { sibling.autoSnap.clickSequence &+= 1 }
+        }
         guard activeView !== selected else { return }
         activeView = selected
         for v in views where v !== selected {
@@ -341,7 +345,9 @@ struct OverlayAutoSnapState {
     var index: Int = 0
     var scrollAccumulator: CGFloat = 0
     var tierAnchorPoint: CGPoint?
-    var manualTierOffset: Int = 0
+    var manualTierIndex: Int?
+    var confirmedPoint: CGPoint?
+    var clickSequence: UInt64 = 0
     var displayedRect: CGRect?
     var activeWindowRect: CGRect?
     var querySeq: UInt64 = 0
@@ -365,7 +371,8 @@ struct OverlayAutoSnapState {
         index = 0
         scrollAccumulator = 0
         tierAnchorPoint = nil
-        manualTierOffset = 0
+        manualTierIndex = nil
+        confirmedPoint = nil
         displayedRect = nil
         activeWindowRect = nil
         lastMoveUptime = 0

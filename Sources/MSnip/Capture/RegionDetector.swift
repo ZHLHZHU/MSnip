@@ -37,10 +37,11 @@ final class RegionDetector: @unchecked Sendable {
     private struct PendingQuery {
         let localPoint: CGPoint
         let snapshot: ScreenSnapshot
-        let completion: @MainActor ([CGRect], CGRect?) -> Void
+        let completion: @MainActor (AutoSnapHierarchy, CGRect?) -> Void
     }
     private var isWorkerBusy = false
     private var pendingQuery: PendingQuery?
+    private var pendingClick: PendingQuery?
 
     init(
         windows: [WindowSnapshotItem],
@@ -134,39 +135,43 @@ final class RegionDetector: @unchecked Sendable {
         return (hit.windowID, hit.ownerName, lr)
     }
 
-    func fastMemoryHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot, windowOnly: Bool = false) -> (stack: [CGRect], isComplete: Bool, hasFineHit: Bool, winRect: CGRect?) {
+    func fastMemoryHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot, windowOnly: Bool = false, panelsOnly: Bool = false)
+        -> (hierarchy: AutoSnapHierarchy, isComplete: Bool, hasFineHit: Bool, winRect: CGRect?) {
         let sbFallback = CGRect(origin: .zero, size: snapshot.screen.frame.size)
-        guard let map = resolveScreenMapping(at: localPoint, in: snapshot) else { return ([sbFallback], true, false, nil) }
+        guard let map = resolveScreenMapping(at: localPoint, in: snapshot) else { return (AutoSnapHierarchy([sbFallback]), true, false, nil) }
         if let chromeStack = chrome.matchLocalStack(at: map.global, screenQuartzOrigin: map.origin, screenBoundsLocal: map.bounds) {
-            return (chromeStack, true, true, chromeStack.count >= 2 ? chromeStack[chromeStack.count - 2] : nil)
+            return (AutoSnapHierarchy(chromeStack), true, true, chromeStack.count >= 2 ? chromeStack[chromeStack.count - 2] : nil)
         }
         guard let topWin = windows.first(where: { $0.globalBounds.contains(map.global) }) else {
-            return ([map.bounds], false, false, nil)
+            return (AutoSnapHierarchy([map.bounds]), false, false, nil)
         }
         let winLocal = toLocalRect(topWin.globalBounds, screenQuartzOrigin: map.origin).intersection(map.bounds)
-        guard !winLocal.isNull, winLocal.width >= 24, winLocal.height >= 24 else { return ([map.bounds], false, false, nil) }
+        guard !winLocal.isNull, winLocal.width >= 24, winLocal.height >= 24 else { return (AutoSnapHierarchy([map.bounds]), false, false, nil) }
 
         var cands: [CGRect] = [winLocal, map.bounds]
         if windowOnly {
-            return (VisualDetector.normalizeHierarchy(cands), false, false, winLocal)
+            return (AutoSnapHierarchy(cands), false, false, winLocal)
         }
         let nearRim = Self.isNearWindowRim(localPoint, in: winLocal)
-        var hasFineHit = false
+        var leaves: [CGRect] = []
+        var panel: CGRect? = VisualDetector.isPanelShape(winLocal) ? winLocal : nil
         stateLock.lock(); let pool = spatialRectsByWindow[topWin.windowID] ?? []; stateLock.unlock()
-        for item in pool where item.rect.contains(map.global) {
+        for item in pool where item.rect.contains(map.global) && (!panelsOnly || item.isPanel) {
             let lr = toLocalRect(item.rect, screenQuartzOrigin: map.origin).intersection(winLocal)
             guard !lr.isNull, lr.contains(localPoint), lr.width >= 16, lr.height >= 16,
                   item.isLeaf || !Self.isWindowChromeStrip(lr, in: winLocal),
                   !nearRim || (item.isLeaf && lr.width <= 120 && lr.height <= 48) else { continue }
             cands.append(lr)
-            hasFineHit = true
+            if item.isLeaf { leaves.append(lr) }
+            if item.isPanel, panel.map({ $0.contains(lr) }) ?? true { panel = lr }
         }
-        return (VisualDetector.normalizeHierarchy(cands), false, hasFineHit, winLocal)
+        return (AutoSnapHierarchy(cands, panel: panel, leaves: leaves), false, cands.count > 2, winLocal)
     }
 
-    func requestLatestHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot, completion: @escaping @MainActor ([CGRect], CGRect?) -> Void) {
+    func requestLatestHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot, forClick: Bool = false, completion: @escaping @MainActor (AutoSnapHierarchy, CGRect?) -> Void) {
         stateLock.lock()
-        pendingQuery = PendingQuery(localPoint: localPoint, snapshot: snapshot, completion: completion)
+        let query = PendingQuery(localPoint: localPoint, snapshot: snapshot, completion: completion)
+        if forClick { pendingClick = query } else { pendingQuery = query }
         if isWorkerBusy { stateLock.unlock(); return }
         isWorkerBusy = true
         stateLock.unlock()
@@ -184,28 +189,32 @@ final class RegionDetector: @unchecked Sendable {
             }
             return [map.bounds]
         }
-        return computeFullHierarchy(at: localPoint, in: snapshot).stack
+        return computeFullHierarchy(at: localPoint, in: snapshot).hierarchy.rects
     }
 
     private func drainPendingQueries() {
         while true {
             stateLock.lock()
-            guard let req = pendingQuery else { isWorkerBusy = false; stateLock.unlock(); return }
-            pendingQuery = nil; stateLock.unlock()
+            // 用户已点下的位置先于悬停查询；随后移动鼠标不能合并掉这次点击。
+            guard let req = pendingClick ?? pendingQuery else { isWorkerBusy = false; stateLock.unlock(); return }
+            if pendingClick != nil { pendingClick = nil } else { pendingQuery = nil }
+            stateLock.unlock()
             let res = computeFullHierarchy(at: req.localPoint, in: req.snapshot)
-            Task { @MainActor in req.completion(res.stack, res.winRect) }
+            Task { @MainActor in req.completion(res.hierarchy, res.winRect) }
         }
     }
 
-    private func computeFullHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot) -> (stack: [CGRect], winRect: CGRect?) {
+    private func computeFullHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot) -> (hierarchy: AutoSnapHierarchy, winRect: CGRect?) {
         let sbFallback = CGRect(origin: .zero, size: snapshot.screen.frame.size)
-        guard let map = resolveScreenMapping(at: localPoint, in: snapshot) else { return ([sbFallback], nil) }
+        guard let map = resolveScreenMapping(at: localPoint, in: snapshot) else { return (AutoSnapHierarchy([sbFallback]), nil) }
         if let chromeStack = chrome.matchLocalStack(at: map.global, screenQuartzOrigin: map.origin, screenBoundsLocal: map.bounds) {
-            return (chromeStack, chromeStack.count >= 2 ? chromeStack[chromeStack.count - 2] : nil)
+            return (AutoSnapHierarchy(chromeStack), chromeStack.count >= 2 ? chromeStack[chromeStack.count - 2] : nil)
         }
 
         var cands: [CGRect] = [map.bounds]
         var winLocalOut: CGRect?
+        var panel: CGRect?
+        var leaves: [CGRect] = []
         let sampler = snapshot.sampler
 
         if let topWin = windows.first(where: { $0.globalBounds.contains(map.global) }) {
@@ -226,6 +235,16 @@ final class RegionDetector: @unchecked Sendable {
                 } else {
                     sourceCandidates = []
                 }
+
+                // 外框独立于光标下的小控件与后续局部扫描，命中按钮时也保留面板这一层。
+                if !nearRim {
+                    let panes = sourceCandidates.filter(\.isPanelContainer).map {
+                        toLocalRect($0.rect, screenQuartzOrigin: map.origin).intersection(winLocal)
+                    }
+                    panel = VisualDetector.enclosingPanel(at: localPoint, within: winLocal, sampler: sampler,
+                                                          scale: snapshot.scaleFactor, semanticFrames: panes)
+                }
+                if panel == nil, VisualDetector.isPanelShape(winLocal) { panel = winLocal }
 
                 for cand in sourceCandidates {
                     let lr = toLocalRect(cand.rect, screenQuartzOrigin: map.origin).intersection(winLocal)
@@ -248,6 +267,7 @@ final class RegionDetector: @unchecked Sendable {
                         }
                     } else {
                         hasCompactLeafHit = true
+                        leaves.append(lr)
                     }
 
                     cands.append(lr)
@@ -256,10 +276,10 @@ final class RegionDetector: @unchecked Sendable {
                     if smallestInner == nil || area < (smallestInner!.width * smallestInner!.height) { smallestInner = lr }
                 }
 
-                let smallestArea = smallestInner.map { $0.width * $0.height } ?? winArea
-                let needVisual = !nearRim && !hasCompactLeafHit && (smallestInner == nil || smallestArea > winArea * 0.15)
-                if needVisual {
-                    let scope = smallestInner ?? winLocal
+                let outer = panel ?? winLocal
+                let needVisual = smallestInner.map { $0.width * $0.height > outer.width * outer.height * 0.15 } ?? true
+                if !nearRim && !hasCompactLeafHit && needVisual {
+                    let scope = smallestInner.flatMap { outer.contains($0) ? $0 : nil } ?? outer
                     let vRects = VisualDetector.detectVisualRects(at: localPoint, within: scope, sampler: sampler, scale: snapshot.scaleFactor)
                         .filter { !Self.isWindowChromeStrip($0, in: winLocal) }
                     cands.append(contentsOf: vRects)
@@ -269,15 +289,19 @@ final class RegionDetector: @unchecked Sendable {
                     }
                 }
 
+                if let panel, panel != winLocal {
+                    let global = panel.offsetBy(dx: map.origin.x, dy: map.origin.y)
+                    verifiedCacheEntries.append(SnapCacheEntry(rect: global, isLeaf: false, isPanel: true))
+                }
                 // 这次探测是光标所在点的权威结果：包含该点却没被确认的旧缓存框一并清掉（贴窗口边缘时过滤更严，不据此删除）
                 storeVerifiedCache(verifiedCacheEntries, for: topWin.windowID, at: nearRim ? nil : map.global)
             }
         } else {
-            cands.append(contentsOf: VisualDetector.detectVisualRects(at: localPoint, within: map.bounds, sampler: sampler, scale: snapshot.scaleFactor))
+            panel = VisualDetector.enclosingPanel(at: localPoint, within: map.bounds, sampler: sampler, scale: snapshot.scaleFactor)
+            cands.append(contentsOf: VisualDetector.detectVisualRects(at: localPoint, within: panel ?? map.bounds, sampler: sampler, scale: snapshot.scaleFactor))
         }
 
-        let normalized = VisualDetector.normalizeHierarchy(cands)
-        return (normalized.isEmpty ? [map.bounds] : normalized, winLocalOut)
+        return (AutoSnapHierarchy(cands, panel: panel, leaves: leaves), winLocalOut)
     }
 
     private static func isNearWindowRim(_ pt: CGPoint, in win: CGRect) -> Bool {
@@ -332,6 +356,7 @@ struct AXCandidate: Sendable {
     let rect: CGRect
     let isLeafControl: Bool
     let isMediaLeaf: Bool
+    let isPanelContainer: Bool
 }
 
 /// MSnip 自身可见窗口与内部卡片/控件的零 IPC 预快照（Quartz 全局坐标）
@@ -393,6 +418,8 @@ enum RegionAXPreindexer {
         "AXTabButton", "AXDisclosureTriangle", "AXColorWell", "AXSlider",
         "AXMenuButton", "AXSegmentedControl", "AXIncrementor", "AXComboBox"
     ]
+
+    private static let panelRoles: Set<String> = ["AXWebArea", "AXDrawer", "AXSheet", "AXPopover"]
 
     private static let mediaLeafRoles: Set<String> = ["AXImage"]
 
@@ -466,7 +493,7 @@ enum RegionAXPreindexer {
                 let maxAspectV: CGFloat = (isLeaf || isMedia) ? 14 : 12
                 let aspectOK = clamped.width <= clamped.height * maxAspectH && clamped.height <= clamped.width * maxAspectV
                 if !clamped.isNull, clamped.contains(globalPoint), clamped.width >= minW, clamped.height >= minH, aspectOK {
-                    candidates.append(AXCandidate(rect: clamped, isLeafControl: isLeaf, isMediaLeaf: isMedia))
+                    candidates.append(AXCandidate(rect: clamped, isLeafControl: isLeaf, isMediaLeaf: isMedia, isPanelContainer: panelRoles.contains(role)))
                 }
             }
 
@@ -626,7 +653,7 @@ enum RegionAXPreindexer {
                 let areaRatio = (q.width * q.height) / max(1, windowQuartz.width * windowQuartz.height)
                 if !q.isNull && areaRatio < 0.94 {
                     let isLeaf = (view is NSControl)
-                    out.append(AXCandidate(rect: q, isLeafControl: isLeaf, isMediaLeaf: view is NSImageView))
+                    out.append(AXCandidate(rect: q, isLeafControl: isLeaf, isMediaLeaf: view is NSImageView, isPanelContainer: false))
                 }
             }
         }

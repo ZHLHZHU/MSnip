@@ -87,6 +87,7 @@ extension OverlayView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        autoSnap.clickSequence &+= 1
         if let win = window, !win.isKeyWindow { NSApp.activate(ignoringOtherApps: true); win.makeKeyAndOrderFront(nil) }
         window?.makeFirstResponder(self)
         if selection == nil { onSelectionActivated?(self) }
@@ -132,18 +133,18 @@ extension OverlayView {
             }
         }
 
-        onSelectionActivated?(self)
+        if selection != nil { onSelectionActivated?(self) }
 
         guard let sel = selection else {
             selectedObjectIndex = nil
-            var snapTarget = hoveredAutoRect
+            var snapTarget = confirmedClickTarget(at: p)
             if caliperActive, let m = caliperView.measurement {
                 let s = max(1.0, snapshot.scaleFactor)
                 let r = CGRect(x: CGFloat(m.leftPx) / s, y: CGFloat(m.topPx) / s, width: CGFloat(m.widthPx) / s, height: CGFloat(m.heightPx) / s)
                 if r.width >= 8, r.height >= 8 { snapTarget = r }
             }
             if snapTarget == nil && autoSnap.stack.isEmpty { updateAutoSnap(at: p) }
-            dragOp = .pendingSnapOrCreate(anchor: p, snapRect: snapTarget ?? hoveredAutoRect)
+            dragOp = .pendingSnapOrCreate(anchor: p, snapRect: snapTarget)
             return
         }
 
@@ -196,7 +197,7 @@ extension OverlayView {
         } else if activeTool == nil, (doc.isEmpty || isRecordingMode) {
             selection = nil
             updateAutoSnap(at: p)
-            dragOp = .pendingSnapOrCreate(anchor: p, snapRect: hoveredAutoRect)
+            dragOp = .pendingSnapOrCreate(anchor: p, snapRect: confirmedClickTarget(at: p))
         }
     }
 
@@ -293,9 +294,20 @@ extension OverlayView {
         dragOp = nil
 
         switch op {
-        case .pendingSnapOrCreate(_, let snapRect):
+        case .pendingSnapOrCreate(let anchor, let snapRect):
             if caliperActive { caliperActive = false }
-            if let snap = snapRect, snap.width >= 6, snap.height >= 6 { selection = snap; triggerQuickLaunchIfNeeded(); scheduleSilentBarcodeScan(for: snap) }
+            if let snap = snapRect ?? confirmedClickTarget(at: anchor) {
+                selectSnap(snap)
+            } else {
+                let token = autoSnap.cancelToken, click = autoSnap.clickSequence
+                regionDetector.requestLatestHierarchy(at: anchor, in: snapshot, forClick: true) { [weak self] hierarchy, _ in
+                    guard let self, self.autoSnap.cancelToken == token, self.autoSnap.clickSequence == click,
+                          self.selection == nil, self.dragOp == nil,
+                          let snap = hierarchy.preferredRect else { return }
+                    self.onSelectionActivated?(self)
+                    self.selectSnap(snap)
+                }
+            }
         case .creatingSelection:
             if let sel = selection, (sel.width < 6 || sel.height < 6) {
                 selection = nil; updateAutoSnap(at: convert(event.locationInWindow, from: nil), immediate: true)
@@ -312,6 +324,18 @@ extension OverlayView {
         case .movingAnnotation(_, _, let moved), .resizingAnnotation(_, _, _, let moved):
             doc.commitTransaction(changed: moved); updateToolbarLayout()
         }
+    }
+
+    private func confirmedClickTarget(at point: CGPoint) -> CGRect? {
+        AutoSnapPolicy.clickTarget(preview: hoveredAutoRect, at: point, confirmedAt: autoSnap.confirmedPoint,
+                                   manualAnchor: autoSnap.tierAnchorPoint)
+    }
+
+    private func selectSnap(_ rect: CGRect) {
+        guard rect.width >= 6, rect.height >= 6 else { return }
+        selection = rect
+        triggerQuickLaunchIfNeeded()
+        scheduleSilentBarcodeScan(for: rect)
     }
 
     override func scrollWheel(with event: NSEvent) {

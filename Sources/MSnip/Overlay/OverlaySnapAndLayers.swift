@@ -21,10 +21,10 @@ extension OverlayView {
     func updateAutoSnap(at localPoint: CGPoint, previousPoint: CGPoint? = nil, immediate: Bool = false, fastWindowOnly: Bool? = nil) {
         guard selection == nil else { return }
 
-        // 光标离开滚轮切层锚点 > 14pt 时自动重置回最内层目标，做到指哪吸哪、绝不粘滞
+        // 光标离开滚轮切层锚点 > 14pt 时恢复自动选择，做到指哪吸哪、绝不粘滞
         if let anchor = autoSnap.tierAnchorPoint, hypot(localPoint.x - anchor.x, localPoint.y - anchor.y) > 14.0 {
             autoSnap.tierAnchorPoint = nil
-            autoSnap.manualTierOffset = 0
+            autoSnap.manualTierIndex = nil
         }
 
         let now = ProcessInfo.processInfo.systemUptime
@@ -38,10 +38,10 @@ extension OverlayView {
         }
         autoSnap.lastMoveUptime = now
 
-        // 高速扫屏移动时保持整窗级稳定，不频繁乱跳路过的小控件；减速/停稳后 55ms 精准细化到目标卡片或按钮
+        // 高速扫屏移动时优先复用已确认的面板外框，否则保持整窗级稳定，不频繁乱跳路过的小控件；减速/停稳后 55ms 精准细化到目标卡片或按钮
         let isFastSweep = !immediate && (fastWindowOnly != true) && (autoSnap.smoothedSpeed > 950.0)
         let effectiveWindowOnly = (fastWindowOnly == true) || isFastSweep
-        let fast = regionDetector.fastMemoryHierarchy(at: localPoint, in: snapshot, windowOnly: effectiveWindowOnly)
+        let fast = regionDetector.fastMemoryHierarchy(at: localPoint, in: snapshot, windowOnly: fastWindowOnly == true, panelsOnly: isFastSweep)
         let crossedWindow: Bool = {
             switch (autoSnap.activeWindowRect, fast.winRect) {
             case (nil, nil): return false
@@ -57,13 +57,14 @@ extension OverlayView {
         // 命中预索引系统栏、命中已校验空间缓存（含全屏/最大化窗口内单卡片命中）、首次上屏、跨入新窗口、高速扫屏或光标离开当前旧框 -> 0ms 立即更新，杜绝旧框粘滞不跟手！
         // 光标仍在当前目标里时，缓存只能换成更具体的子框：祖先框或部分重叠的旧框会和后台结果来回抢，造成「变了又跳回」
         let hasFineCacheHit = !effectiveWindowOnly && fast.hasFineHit
-            && AutoSnapPolicy.fastCacheMayReplace(current: hoveredAutoRect, fastInnermost: fast.stack.first, point: localPoint)
+            && AutoSnapPolicy.fastCacheMayReplace(current: hoveredAutoRect, fastInnermost: fast.hierarchy.preferredRect, point: localPoint)
         if fast.isComplete || hasFineCacheHit || effectiveWindowOnly || autoSnap.displayedRect == nil || crossedWindow || leftCurrentTarget {
             autoSnap.activeWindowRect = fast.winRect
             if isFastSweep || crossedWindow {
                 autoSnap.appliedSeq = autoSnap.querySeq
             }
-            applyDetectedSnapStack(fast.stack, immediate: immediate || autoSnap.displayedRect == nil)
+            autoSnap.confirmedPoint = fast.isComplete ? localPoint : nil
+            applyDetectedSnapStack(fast.hierarchy, immediate: immediate || autoSnap.displayedRect == nil)
         }
         if fast.isComplete || fastWindowOnly == true {
             autoSnap.settleTimer?.invalidate(); autoSnap.settleTimer = nil
@@ -96,11 +97,12 @@ extension OverlayView {
                   seq > self.autoSnap.appliedSeq else { return }
             // 查询期间光标移开后，旧位置的结果不再覆盖光标就直接作废（不论移动多远），也不倒退回比当前目标更大的框，
             // 新位置的查询已在排队或由尾随计时器补发，绝不把高亮框拉回旧位置
-            if !refined.isEmpty {
-                let target = refined[min(max(0, self.autoSnap.manualTierOffset), refined.count - 1)]
+            if !refined.rects.isEmpty {
+                let target = refined.rects[refined.index(forManualTier: self.autoSnap.manualTierIndex)]
                 guard AutoSnapPolicy.refinedResultMayApply(target: target, queryPoint: localPoint,
                                                            livePoint: self.lastMousePoint, current: self.hoveredAutoRect) else { return }
             }
+            self.autoSnap.confirmedPoint = localPoint
             self.autoSnap.appliedSeq = seq
             self.autoSnap.activeWindowRect = winRect
             self.applyDetectedSnapStack(refined, immediate: immediate && self.autoSnap.displayedRect == nil)
@@ -122,12 +124,11 @@ extension OverlayView {
         autoSnap.settleTimer = t
     }
 
-    private func applyDetectedSnapStack(_ newStack: [CGRect], immediate: Bool) {
-        guard !newStack.isEmpty else { return }
+    private func applyDetectedSnapStack(_ hierarchy: AutoSnapHierarchy, immediate: Bool) {
+        guard !hierarchy.rects.isEmpty else { return }
         let prevTarget = hoveredAutoRect
-        let chosenIndex = min(max(0, autoSnap.manualTierOffset), newStack.count - 1)
-        autoSnap.stack = newStack
-        autoSnap.index = chosenIndex
+        autoSnap.stack = hierarchy.rects
+        autoSnap.index = hierarchy.index(forManualTier: autoSnap.manualTierIndex)
         autoSnap.scrollAccumulator = 0
 
         guard let target = hoveredAutoRect else { return }
@@ -148,7 +149,7 @@ extension OverlayView {
         let nextIdx = min(max(0, autoSnap.index + step), autoSnap.stack.count - 1)
         guard nextIdx != autoSnap.index else { return }
         autoSnap.index = nextIdx
-        autoSnap.manualTierOffset = nextIdx
+        autoSnap.manualTierIndex = nextIdx
         autoSnap.tierAnchorPoint = lastMousePoint
         if let target = hoveredAutoRect {
             startSnapGlideToTarget()
