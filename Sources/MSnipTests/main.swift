@@ -171,9 +171,12 @@ private func testFlippedNSViewDrawsCGImageUpright() {
     let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
     view.cacheDisplay(in: view.bounds, to: rep)
 
-    let topLeft = rep.colorAt(x: 3, y: 3)!
-    let bottomLeft = rep.colorAt(x: 3, y: 17)!
-    let topRight = rep.colorAt(x: 17, y: 3)!
+    // 离屏位图也可能使用 Retina backing scale，按实际像素采样各象限中心。
+    let left = rep.pixelsWide / 4, right = rep.pixelsWide * 3 / 4
+    let top = rep.pixelsHigh / 4, bottom = rep.pixelsHigh * 3 / 4
+    let topLeft = rep.colorAt(x: left, y: top)!
+    let bottomLeft = rep.colorAt(x: left, y: bottom)!
+    let topRight = rep.colorAt(x: right, y: top)!
     check(topLeft.redComponent > 0.8 && topLeft.blueComponent < 0.2, "左上角像素应保持红色（不上下倒置）")
     check(bottomLeft.redComponent < 0.2, "左下角像素应保持黑色")
     check(topRight.redComponent < 0.2, "右上角像素应保持黑色（不左右镜像）")
