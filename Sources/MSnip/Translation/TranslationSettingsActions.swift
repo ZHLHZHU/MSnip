@@ -237,18 +237,22 @@ extension TranslationSettingsWindow {
         guard draft.profiles.indices.contains(selectedIndex), formProfileID == draft.profiles[selectedIndex].id else { return }
         let old = draft.profiles[selectedIndex]
         var p = old
-        let trimmedName = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        func clean(_ text: String, original: String) -> String {
+            text == original ? original : text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let trimmedName = clean(nameField.stringValue, original: old.name)
         if !trimmedName.isEmpty { p.name = trimmedName }
-        p.appIdOrSecretId = appIdField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        p.endpoint = endpointField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        p.appIdOrSecretId = clean(appIdField.stringValue, original: old.appIdOrSecretId)
+        p.endpoint = clean(endpointField.stringValue, original: old.endpoint)
         let activeKey = isAPIKeyRevealed ? apiKeyPlainField.stringValue : apiKeySecureField.stringValue
-        p.apiKey = activeKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        p.model = modelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        p.apiKey = clean(activeKey, original: old.apiKey)
+        p.model = clean(modelField.stringValue, original: old.model)
         if p.kind == .customWebhook {
-            p.customBodyTemplate = extraField1.stringValue; p.customResponsePath = extraField2.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            p.customBodyTemplate = extraField1.stringValue; p.customResponsePath = clean(extraField2.stringValue, original: old.customResponsePath)
         } else if p.kind.isLLMProtocol {
             p.systemPrompt = extraField1.stringValue; p.customHeadersJSON = extraField2.stringValue
         }
+        guard p != old else { return }
         let userEditedFields = (p.endpoint != old.endpoint || p.model != old.model || p.name != old.name
             || p.customBodyTemplate != old.customBodyTemplate || p.customResponsePath != old.customResponsePath)
         if p.kind == .appleNative || !p.apiKey.isEmpty || !p.appIdOrSecretId.isEmpty || (userEditedFields && p.isConfiguredReady) {
@@ -462,7 +466,6 @@ extension TranslationSettingsWindow {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        commitCurrentFormEdits(); commitOCRAndLatexEdits()
-        persistDraft(); saveOCRAndLatexConfigs()
+        flushActiveSettingsPage()
     }
 }

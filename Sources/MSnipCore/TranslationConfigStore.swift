@@ -263,29 +263,28 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
         return decoded
     }
 
-    public func save(to customURL: URL? = nil, secretStore: CredentialStoring? = nil) {
+    @discardableResult
+    public func save(to customURL: URL? = nil, secretStore: CredentialStoring? = nil) -> Bool {
         let url = customURL ?? Self.storageURL
-        if customURL == nil { UserDefaults.standard.set(preferKeychainStorage, forKey: "MSnip.preferKeychainStorage") }
         let vault = secretStore ?? (customURL == nil ? CredentialVault.shared : nil)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         var diskCopy = self
-        if let vault {
-            for i in diskCopy.profiles.indices {
-                let acct = Self.keychainAccount(for: diskCopy.profiles[i].id), secret = diskCopy.profiles[i].apiKey
-                if preferKeychainStorage {
-                    if !secret.isEmpty, vault.writeSecret(secret, account: acct) { diskCopy.profiles[i].apiKey = "" }
-                    else if secret.isEmpty { _ = vault.deleteSecret(account: acct) }
-                } else { _ = vault.deleteSecret(account: acct) }
-            }
+        var credentials = CredentialFileWrite(vault: vault, useKeychain: preferKeychainStorage)
+        for i in diskCopy.profiles.indices {
+            let account = Self.keychainAccount(for: diskCopy.profiles[i].id)
+            credentials.prepare(&diskCopy.profiles[i].apiKey, account: account)
         }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
             try encoder.encode(diskCopy).write(to: url, options: .atomic)
         } catch {
             MSnipLog.error(.config, "Saving translation providers failed", error: error)
-            return
+            return false
         }
         try? FileManager.default.setAttributes([.posixPermissions: NSNumber(value: Int16(0o600))], ofItemAtPath: url.path)
+        credentials.didWriteFile()
+        if customURL == nil { UserDefaults.standard.set(preferKeychainStorage, forKey: "MSnip.preferKeychainStorage") }
+        return true
     }
 
     /// 将无法解析的配置原件另存为同目录 `<名称>.unreadable-<时间戳>.json`（保持 `0600`），供用户手动找回密钥
@@ -355,6 +354,31 @@ public protocol CredentialStoring: Sendable {
     func readSecret(account: String) -> String?
     @discardableResult func writeSecret(_ secret: String, account: String) -> Bool
     @discardableResult func deleteSecret(account: String) -> Bool
+}
+
+/// JSON 原子写入成功后才删除钥匙串旧值，避免迁出失败时丢掉唯一副本。
+struct CredentialFileWrite {
+    let vault: CredentialStoring?
+    let useKeychain: Bool
+    private var pendingDeletes: [String] = []
+
+    init(vault: CredentialStoring?, useKeychain: Bool) {
+        self.vault = vault
+        self.useKeychain = useKeychain
+    }
+
+    mutating func prepare(_ secret: inout String, account: String) {
+        guard let vault else { return }
+        if useKeychain && !secret.isEmpty {
+            if vault.writeSecret(secret, account: account) { secret = "" }
+        } else {
+            pendingDeletes.append(account)
+        }
+    }
+
+    func didWriteFile() {
+        for account in pendingDeletes { vault?.deleteSecret(account: account) }
+    }
 }
 
 /// 基于 macOS 原生 `Security` 框架的钥匙串密钥存储

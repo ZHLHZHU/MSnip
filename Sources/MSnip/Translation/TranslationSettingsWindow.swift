@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import MSnipCore
 
-/// 极客简约 3 标签设置窗口（780×600 Carbon Dark HUD，高可读字阶、宽敞留白、实时自动保存）
+/// 四标签设置窗口，分别提交翻译服务、识字和公式的实际修改。
 @MainActor
 final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, ReleasableWindowOwner {
     enum SettingsTab: Int, CaseIterable {
@@ -66,7 +66,9 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var shortcutAudit = ShortcutConflictUIState()
 
     // 翻译页状态与控件
-    lazy var draft: TranslationSettingsConfig = TranslationSettingsConfig.load()
+    var persistence = SettingsPersistence()
+    lazy var draft = persistence.loadTranslation()
+    private var savedDraft: TranslationSettingsConfig?
     var selectedIndex: Int = 0
     // 行号会在删除服务时复用。只有表单仍属于同一服务，才能提交编辑或保留明文状态。
     var formProfileID: UUID?
@@ -126,10 +128,24 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var activeTestTask: Task<Void, Never>?; var activeFetchModelsTask: Task<Void, Never>?
 
     func show(tab: SettingsTab = .general) {
-        draft = TranslationService.shared.settings
+        if window?.isVisible == true {
+            if activeTab != tab { switchTab(tab) }
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+            return
+        }
+        prepareToShow(tab: tab)
+        NSApp.activate(ignoringOtherApps: true)
+        if let win = window { MSnipUITheme.centerOnActiveScreen(win) }
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func prepareToShow(tab: SettingsTab) {
+        draft = persistence.loadTranslation()
         if draft.profiles.isEmpty {
             draft.profiles = TranslationSettingsConfig.defaultStarterProfiles()
         }
+        savedDraft = draft
         if let activeID = draft.activeProfileID,
            let idx = draft.profiles.firstIndex(where: { $0.id == activeID }) {
             selectedIndex = idx
@@ -143,10 +159,8 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         cancelInlineHotKeyRecording(restoreHotKeys: false)
         refreshTopBarPopups()
         tableView.reloadData(); tableView.selectRowIndexes(IndexSet(integer: selectedIndex), byExtendingSelection: false)
-        loadSelectedProfileIntoForm(); refreshGeneralAndPermissionsUI(); refreshOCRAndLatexUI(); switchTab(tab)
-        NSApp.activate(ignoringOtherApps: true)
-        if let win = window, !win.isVisible { MSnipUITheme.centerOnActiveScreen(win) }
-        window?.makeKeyAndOrderFront(nil)
+        loadSelectedProfileIntoForm()
+        displayTab(tab)
     }
 
     func ensureWindowBuilt() {
@@ -252,7 +266,11 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         HotKeyConflictPopover.shared.closeIfShown(); ProviderAddAndPresetPopover.shared.closeIfShown()
         stopLiveHotKeyProbe(restoreHotKeys: true)
         cancelInlineHotKeyRecording(restoreHotKeys: true)
-        commitCurrentFormEdits(); commitOCRAndLatexEdits(); persistDraft(); saveOCRAndLatexConfigs()
+        flushActiveSettingsPage()
+        displayTab(tab)
+    }
+
+    private func displayTab(_ tab: SettingsTab) {
         activeTab = tab; tabSegment.selectedIndex = tab.rawValue
         generalPage.isHidden = (tab != .general)
         shortcutsPage.isHidden = (tab != .shortcuts)
@@ -297,13 +315,28 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         testBtn?.isEnabled = true; fetchModelsBtn?.isEnabled = true; ocrLatex.ocrTestBtn?.isEnabled = true; ocrLatex.latexTestBtn?.isEnabled = true
         HotKeyConflictPopover.shared.closeIfShown(); ProviderAddAndPresetPopover.shared.closeIfShown()
         stopLiveHotKeyProbe(restoreHotKeys: true)
-        cancelInlineHotKeyRecording(restoreHotKeys: true); commitCurrentFormEdits(); commitOCRAndLatexEdits(); persistDraft(); saveOCRAndLatexConfigs()
+        cancelInlineHotKeyRecording(restoreHotKeys: true)
+        flushActiveSettingsPage()
         onWindowClosed?()
     }
 
-    func persistDraft() {
-        TranslationService.shared.updateSettings { $0 = self.draft }
-        NotificationCenter.default.post(name: .msnipOCRLatexConfigChanged, object: nil)
+    func flushActiveSettingsPage() {
+        if activeTab == .translation { commitCurrentFormEdits() }
+        if activeTab == .ocrAndLatex { commitOCRAndLatexEdits() }
+        // 非活跃页只有上次保存失败的草稿需要重试。两域同时更新时合并布局通知。
+        let translationChanged = draft != savedDraft && persistDraft(notify: false)
+        if ocrLatex.hasLoadedConfigs {
+            saveOCRAndLatexConfigs(notifyForTranslation: translationChanged)
+        } else if translationChanged { persistence.notify() }
+    }
+
+    @discardableResult
+    func persistDraft(notify: Bool = true) -> Bool {
+        guard draft != savedDraft else { return true }
+        guard persistence.saveTranslation(draft) else { return false }
+        savedDraft = draft
+        if notify { persistence.notify() }
+        return true
     }
 }
 

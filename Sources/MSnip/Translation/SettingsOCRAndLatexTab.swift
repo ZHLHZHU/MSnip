@@ -48,8 +48,11 @@ final class OCRLatexSettingsControls {
     var transModeSegment: GeekSegmentControl?
     var transEnginePill: GeekDropdownPill?
 
-    lazy var ocrConfig: OCRRecognitionConfig = OCRRecognitionConfig.load()
-    lazy var latexConfig: LatexRecognitionConfig = LatexRecognitionConfig.load()
+    var ocrConfig = OCRRecognitionConfig()
+    var latexConfig = LatexRecognitionConfig()
+    var hasLoadedConfigs = false
+    var savedOCR: OCRRecognitionConfig?
+    var savedLatex: LatexRecognitionConfig?
     var visionProfiles: [TranslationProviderProfile] = []
     var translationProfiles: [TranslationProviderProfile] = []
 }
@@ -379,7 +382,7 @@ extension TranslationSettingsWindow {
             if let row = self.draft.profiles.firstIndex(where: { $0.id == pickedID }) {
                 self.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             }
-            self.persistDraft(); self.refreshOCRAndLatexUI()
+            self.persistDraft(); self.refreshTranslationEnginePill()
         }
         ocrLatex.transEnginePill = trEngPill; trCard.addSubview(trEngPill)
         let trManage = GeekButton(title: L("管理服务"), style: .subtle)
@@ -439,8 +442,7 @@ extension TranslationSettingsWindow {
     func refreshOCRAndLatexUI() {
         guard ocrLatex.ocrEnginePill != nil else { return }
         let appCfg = appConfigProvider?() ?? AppConfig()
-        ocrLatex.ocrConfig = OCRRecognitionConfig.load()
-        ocrLatex.latexConfig = LatexRecognitionConfig.load()
+        reloadRecognitionConfigs()
         ocrLatex.visionProfiles = draft.profiles.filter { $0.isEnabled && $0.kind.isLLMProtocol }
 
         if let oIdx = OCRDefaultPresentation.allCases.firstIndex(of: appCfg.ocrPresentation) { ocrLatex.ocrModeSegment?.selectedIndex = oIdx }
@@ -533,30 +535,54 @@ extension TranslationSettingsWindow {
 
     func commitOCRAndLatexEdits() {
         guard ocrLatex.ocrEnginePill != nil else { return }
-        func clean(_ f: NSTextField?) -> String { f?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
-        ocrLatex.ocrConfig.visionModelOverride = clean(ocrLatex.ocrVisionModelField)
-        ocrLatex.ocrConfig.baiduAPIKey = clean(ocrLatex.baiduKeyField)
-        ocrLatex.ocrConfig.baiduSecretKey = clean(ocrLatex.baiduSecretField)
-        ocrLatex.ocrConfig.tencentSecretID = clean(ocrLatex.tencentIDField)
-        ocrLatex.ocrConfig.tencentSecretKey = clean(ocrLatex.tencentKeyField)
-        ocrLatex.ocrConfig.tencentRegion = clean(ocrLatex.tencentRegionField)
-        ocrLatex.ocrConfig.youdaoAppKey = clean(ocrLatex.youdaoIDField)
-        ocrLatex.ocrConfig.youdaoAppSecret = clean(ocrLatex.youdaoSecretField)
-        ocrLatex.ocrConfig.customEndpoint = clean(ocrLatex.customURLField)
-        ocrLatex.ocrConfig.customHeadersJSON = clean(ocrLatex.customHeadersField)
-        ocrLatex.ocrConfig.customBodyTemplate = clean(ocrLatex.customBodyField)
-        ocrLatex.ocrConfig.customResponsePath = clean(ocrLatex.customPathField)
-        ocrLatex.latexConfig.visionModelOverride = clean(ocrLatex.latexVisionModelField)
-        ocrLatex.latexConfig.simpleTexToken = clean(ocrLatex.simpleTexTokenField)
-        ocrLatex.latexConfig.mathpixAppID = clean(ocrLatex.mathpixIDField)
-        ocrLatex.latexConfig.mathpixAppKey = clean(ocrLatex.mathpixKeyField)
+        func apply(_ field: NSTextField?, to value: inout String) {
+            guard let text = field?.stringValue, text != value else { return }
+            value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        apply(ocrLatex.ocrVisionModelField, to: &ocrLatex.ocrConfig.visionModelOverride)
+        apply(ocrLatex.baiduKeyField, to: &ocrLatex.ocrConfig.baiduAPIKey)
+        apply(ocrLatex.baiduSecretField, to: &ocrLatex.ocrConfig.baiduSecretKey)
+        apply(ocrLatex.tencentIDField, to: &ocrLatex.ocrConfig.tencentSecretID)
+        apply(ocrLatex.tencentKeyField, to: &ocrLatex.ocrConfig.tencentSecretKey)
+        apply(ocrLatex.tencentRegionField, to: &ocrLatex.ocrConfig.tencentRegion)
+        apply(ocrLatex.youdaoIDField, to: &ocrLatex.ocrConfig.youdaoAppKey)
+        apply(ocrLatex.youdaoSecretField, to: &ocrLatex.ocrConfig.youdaoAppSecret)
+        apply(ocrLatex.customURLField, to: &ocrLatex.ocrConfig.customEndpoint)
+        apply(ocrLatex.customHeadersField, to: &ocrLatex.ocrConfig.customHeadersJSON)
+        apply(ocrLatex.customBodyField, to: &ocrLatex.ocrConfig.customBodyTemplate)
+        apply(ocrLatex.customPathField, to: &ocrLatex.ocrConfig.customResponsePath)
+        apply(ocrLatex.latexVisionModelField, to: &ocrLatex.latexConfig.visionModelOverride)
+        apply(ocrLatex.simpleTexTokenField, to: &ocrLatex.latexConfig.simpleTexToken)
+        apply(ocrLatex.mathpixIDField, to: &ocrLatex.latexConfig.mathpixAppID)
+        apply(ocrLatex.mathpixKeyField, to: &ocrLatex.latexConfig.mathpixAppKey)
     }
 
-    func saveOCRAndLatexConfigs() {
+    func reloadRecognitionConfigs() {
+        // 用户在其他窗口也可以修改偏好。只刷新已保存的域，保留上次写入失败的草稿。
+        if !ocrLatex.hasLoadedConfigs || ocrLatex.ocrConfig == ocrLatex.savedOCR {
+            ocrLatex.ocrConfig = persistence.loadOCR()
+            ocrLatex.savedOCR = ocrLatex.ocrConfig
+        }
+        if !ocrLatex.hasLoadedConfigs || ocrLatex.latexConfig == ocrLatex.savedLatex {
+            ocrLatex.latexConfig = persistence.loadLatex()
+            ocrLatex.savedLatex = ocrLatex.latexConfig
+        }
+        ocrLatex.hasLoadedConfigs = true
+    }
+
+    func saveOCRAndLatexConfigs(notifyForTranslation: Bool = false) {
+        guard ocrLatex.hasLoadedConfigs else { return }
         let useKC = draft.preferKeychainStorage
-        ocrLatex.ocrConfig.save(useKeychain: useKC)
-        ocrLatex.latexConfig.save(useKeychain: useKC)
-        NotificationCenter.default.post(name: .msnipOCRLatexConfigChanged, object: nil)
+        var changed = notifyForTranslation
+        if ocrLatex.ocrConfig != ocrLatex.savedOCR, persistence.saveOCR(ocrLatex.ocrConfig, useKC) {
+            ocrLatex.savedOCR = ocrLatex.ocrConfig
+            changed = true
+        }
+        if ocrLatex.latexConfig != ocrLatex.savedLatex, persistence.saveLatex(ocrLatex.latexConfig, useKC) {
+            ocrLatex.savedLatex = ocrLatex.latexConfig
+            changed = true
+        }
+        if changed { persistence.notify() }
     }
 
     func onTestOCRClicked() {

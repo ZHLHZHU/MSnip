@@ -106,32 +106,29 @@ public struct OCRRecognitionConfig: Codable, Equatable, Sendable {
         return cfg
     }
 
-    public func save(to customURL: URL? = nil, secretStore: CredentialStoring? = nil, useKeychain: Bool? = nil) {
+    @discardableResult
+    public func save(to customURL: URL? = nil, secretStore: CredentialStoring? = nil, useKeychain: Bool? = nil) -> Bool {
         let url = customURL ?? Self.configURL
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let preferKeychain = useKeychain ?? (customURL == nil ? TranslationSettingsConfig.cachedPreferKeychainFlag() : false)
         let vault = secretStore ?? (customURL == nil && (preferKeychain || useKeychain != nil) ? CredentialVault.shared : nil)
 
         var diskCopy = self
-        if let vault {
-            func syncSecret(_ value: inout String, account: String) {
-                if preferKeychain {
-                    if !value.isEmpty, vault.writeSecret(value, account: account) { value = "" }
-                    else if value.isEmpty { _ = vault.deleteSecret(account: account) }
-                } else {
-                    _ = vault.deleteSecret(account: account)
-                }
-            }
-            syncSecret(&diskCopy.baiduSecretKey, account: "ocr.baidu.secret")
-            syncSecret(&diskCopy.tencentSecretKey, account: "ocr.tencent.secret")
-            syncSecret(&diskCopy.youdaoAppSecret, account: "ocr.youdao.secret")
-        }
+        var credentials = CredentialFileWrite(vault: vault, useKeychain: preferKeychain)
+        credentials.prepare(&diskCopy.baiduSecretKey, account: "ocr.baidu.secret")
+        credentials.prepare(&diskCopy.tencentSecretKey, account: "ocr.tencent.secret")
+        credentials.prepare(&diskCopy.youdaoAppSecret, account: "ocr.youdao.secret")
 
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? enc.encode(diskCopy) {
-            try? data.write(to: url, options: .atomic)
+        do {
+            try enc.encode(diskCopy).write(to: url, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: NSNumber(value: Int16(0o600))], ofItemAtPath: url.path)
+            credentials.didWriteFile()
+            return true
+        } catch {
+            MSnipLog.error(.config, "Saving recognition config failed", error: error)
+            return false
         }
     }
 
@@ -278,36 +275,28 @@ public struct LatexRecognitionConfig: Codable, Equatable, Sendable {
         return cfg
     }
 
-    public func save(to customURL: URL? = nil, secretStore: CredentialStoring? = nil, useKeychain: Bool? = nil) {
+    @discardableResult
+    public func save(to customURL: URL? = nil, secretStore: CredentialStoring? = nil, useKeychain: Bool? = nil) -> Bool {
         let url = customURL ?? Self.configURL
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let preferKeychain = useKeychain ?? (customURL == nil ? TranslationSettingsConfig.cachedPreferKeychainFlag() : false)
         let vault = secretStore ?? (customURL == nil && (preferKeychain || useKeychain != nil) ? CredentialVault.shared : nil)
 
         var diskCopy = self
-        if let vault {
-            if preferKeychain {
-                if !diskCopy.simpleTexToken.isEmpty, vault.writeSecret(diskCopy.simpleTexToken, account: "latex.simpletex.token") {
-                    diskCopy.simpleTexToken = ""
-                } else if diskCopy.simpleTexToken.isEmpty {
-                    _ = vault.deleteSecret(account: "latex.simpletex.token")
-                }
-                if !diskCopy.mathpixAppKey.isEmpty, vault.writeSecret(diskCopy.mathpixAppKey, account: "latex.mathpix.key") {
-                    diskCopy.mathpixAppKey = ""
-                } else if diskCopy.mathpixAppKey.isEmpty {
-                    _ = vault.deleteSecret(account: "latex.mathpix.key")
-                }
-            } else {
-                _ = vault.deleteSecret(account: "latex.simpletex.token")
-                _ = vault.deleteSecret(account: "latex.mathpix.key")
-            }
-        }
+        var credentials = CredentialFileWrite(vault: vault, useKeychain: preferKeychain)
+        credentials.prepare(&diskCopy.simpleTexToken, account: "latex.simpletex.token")
+        credentials.prepare(&diskCopy.mathpixAppKey, account: "latex.mathpix.key")
 
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? enc.encode(diskCopy) {
-            try? data.write(to: url, options: .atomic)
+        do {
+            try enc.encode(diskCopy).write(to: url, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: NSNumber(value: Int16(0o600))], ofItemAtPath: url.path)
+            credentials.didWriteFile()
+            return true
+        } catch {
+            MSnipLog.error(.config, "Saving recognition config failed", error: error)
+            return false
         }
     }
 }

@@ -15,10 +15,7 @@ final class TranslationService {
         let elapsedMs: Int
     }
 
-    private var suppressAutoSave = false
-    var settings: TranslationSettingsConfig {
-        didSet { if !suppressAutoSave { settings.save() } }
-    }
+    private(set) var settings: TranslationSettingsConfig
 
     var onSettingsChanged: (() -> Void)?
 
@@ -27,17 +24,19 @@ final class TranslationService {
     }
 
     func reloadFromDisk() {
-        suppressAutoSave = true
         self.settings = TranslationSettingsConfig.load()
-        suppressAutoSave = false
         onSettingsChanged?()
     }
 
-    func updateSettings(_ mutate: (inout TranslationSettingsConfig) -> Void) {
+    @discardableResult
+    func updateSettings(_ mutate: (inout TranslationSettingsConfig) -> Void) -> Bool {
         var next = settings
         mutate(&next)
+        guard next != settings else { return true }
+        guard next.save() else { return false }
         settings = next
         onSettingsChanged?()
+        return true
     }
 
     var selectableProfiles: [TranslationProviderProfile] {

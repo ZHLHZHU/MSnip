@@ -152,6 +152,19 @@ func testTranslationConfigAndModels() {
     let latexLoaded = LatexRecognitionConfig.load(from: latexURL, secretStore: vault)
     check(!latexRaw.contains("uat-token-888") && latexLoaded.simpleTexToken == "uat-token-888", "LaTeX Token 开启钥匙串后应落盘脱敏并加载回填")
 
+    // 用普通文件充当父目录，制造确定性的原子写入失败。迁出时所有域仍能从旧仓中读取。
+    let invalidURL = tmpURL.appendingPathComponent("invalid.json")
+    secureCfg.save(to: tmpURL, secretStore: vault)
+    var ocrConfig = OCRRecognitionConfig()
+    ocrConfig.baiduSecretKey = "fixture-ocr"
+    vault.writeSecret(ocrConfig.baiduSecretKey, account: "ocr.baidu.secret")
+    check(!migratedBack.save(to: invalidURL, secretStore: vault) && vault.readSecret(account: acct) == secureCfg.profiles[1].apiKey,
+          "翻译设置写入失败时必须保留原凭据")
+    check(!ocrConfig.save(to: invalidURL, secretStore: vault, useKeychain: false) && vault.readSecret(account: "ocr.baidu.secret") == ocrConfig.baiduSecretKey,
+          "识字设置写入失败时必须保留原凭据")
+    check(!latexCfg.save(to: invalidURL, secretStore: vault, useKeychain: false) && vault.readSecret(account: "latex.simpletex.token") == latexCfg.simpleTexToken,
+          "公式设置写入失败时必须保留原凭据")
+
     // 7) Google 翻译级百种语种目录、搜索匹配与自由自定义目标语言测试
     check(TranslationLanguageCatalog.allEntries.count >= 110, "内置世界语种目录应不少于 110 种，实际: \(TranslationLanguageCatalog.allEntries.count)")
     let esHits = TranslationLanguageCatalog.allEntries.filter { $0.matches("西班牙") }

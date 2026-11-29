@@ -6,7 +6,7 @@ import MSnipCore
 /// 仅 Debug 构建：`swift run MSnip --debug-render-settings <输出目录> [--lang en]`
 /// 离屏构建设置窗口并把各标签页（含滚动区完整内容）渲染为 PNG，用于检查不同界面语言下的截断与重叠；
 /// 同时检查窗口控制器回收（退出码 3）、实况文本对位（退出码 4）与设置表单联动（退出码 5）。
-/// 全程只读：使用默认配置与内置示例服务，断开窗口代理、不调用 `switchTab` / `close` 等会落盘的方法，也不注册热键或显示窗口。
+/// 使用示例服务离屏渲染。真实切页、失焦与关闭回调的持久化审计使用内存替身，始终不触碰用户配置。
 enum DebugSettingsSnapshot {
     /// 为 true 时三个设置弹窗只构建内容、不真正弹出（供离屏渲染）
     nonisolated(unsafe) static var suppressPopoverPresentation = false
@@ -39,7 +39,7 @@ enum DebugSettingsSnapshot {
         autoreleasepool {
             let settings = TranslationSettingsWindow(); settingsProbe = settings
             settings.debugRender(to: outDir, suffix: suffix)
-            formFailures = settings.debugCheckFormBindings()
+            formFailures = settings.debugCheckFormBindings() + DebugSettingsPersistenceAudit.run()
             let guide = PermissionGuideController(); guideProbe = guide
             guide.debugRender(to: outDir, suffix: suffix)
         }
@@ -62,6 +62,7 @@ enum DebugSettingsSnapshot {
             for failure in formFailures { print("[settings-audit] FAIL: \(failure)") }
             exit(5)
         }
+        print("[settings-audit] Form bindings and persistence checks passed.")
         return true
     }
 
