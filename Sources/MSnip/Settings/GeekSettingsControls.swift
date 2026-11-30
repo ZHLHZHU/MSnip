@@ -60,6 +60,9 @@ final class GeekSegmentControl: NSView {
         }
     }
 
+    /// 各段按文字宽度分配时完整显示所需的最小总宽度（比等宽时窄）
+    var proportionalFittingWidth: CGFloat { ceil(contentWidths().reduce(0, +) + Self.pad * 2) }
+
     /// 各段等宽时完整显示最长一段所需的总宽度
     var fittingWidth: CGFloat {
         ceil((contentWidths().max() ?? 0) * CGFloat(items.count) + Self.pad * 2)
@@ -97,6 +100,12 @@ final class GeekSegmentControl: NSView {
         ctx.setLineWidth(1.0); ctx.addPath(bg); ctx.strokePath()
 
         let rects = segmentRects()
+        #if DEBUG
+        // 各段按文字宽度分配后仍超出控件：文字没被截断，但右侧几段会画到控件外，截断审计要把它报出来
+        if let last = rects.last, last.maxX > bounds.width - Self.pad + 0.5 {
+            TruncationAudit.record(items.joined(separator: " | "), needed: last.maxX + Self.pad, available: bounds.width)
+        }
+        #endif
         for (i, label) in items.enumerated() {
             let sr = rects[i]
             let active = (i == selectedIndex)
