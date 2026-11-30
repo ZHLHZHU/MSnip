@@ -22,7 +22,7 @@ All in one menu bar app. Captures stay on your Mac by default; source-available 
   <a href="https://linux.do/"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX_DO-Community-1677FF?style=flat-square"></a>
 </p>
 
-[**⬇️ Download**](https://github.com/xy-tuoren/MSnip/releases/latest) · [In action](#see-it-in-action) · [Install](#install) · [Features](#features) · [Comparison](#how-it-compares) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq) · [简体中文](README.md)
+[**⬇️ Download**](https://github.com/xy-tuoren/MSnip/releases/latest) · [Comparison](#how-it-compares) · [In action](#see-it-in-action) · [Install](#install) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq) · [简体中文](README.md)
 
 </div>
 
@@ -34,13 +34,43 @@ All in one menu bar app. Captures stay on your Mac by default; source-available 
 
 ## Why MSnip
 
-- **Screenshots straight into your AI coding tools**: copy a screenshot, then press `⌘V` in Terminal, Ghostty, iTerm2, or the terminal inside VS Code, Cursor or JetBrains, and you get a file path that Claude Code, Codex and other CLI agents can read, with no saving and dragging first. Paste into Slack, a chat app or a browser and you still get the image.
+- To **paste a screenshot into Claude Code or Codex**, copy it and press `⌘V` in a supported terminal, including your IDE’s terminal. The assistant gets a file path it can read. In chat apps and browsers, the same shortcut pastes the image.
 - **Small but complete**: the Apple silicon app is under 3 MB, idles at 0% CPU with no background polling, frees memory as soon as a capture ends, and uses only frameworks that ship with macOS. Screenshots, pins, scrolling capture, recording, OCR, translation and math recognition live in one menu bar app.
 - **Redact before you share**: MSnip finds API keys / JWTs, emails, phone numbers, national ID numbers, IP addresses and card numbers in the selection, on your Mac, and pixelates them in one click; `⌘Z` undoes it. Add arrows, numbered steps and a spotlight, and a doc or bug report is marked up in one pass.
 - **Read foreign text, copy formulas**: capture to extract text or translate in place; tables become Markdown and formulas become LaTeX. Apple's offline OCR and translation work out of the box, and you can plug in OpenAI, Claude, Gemini, DeepSeek and other models, or Baidu, Tencent, Youdao and DeepL.
 - **Pins, Shelf and collage**: pin a screenshot on your desktop to compare against, select text in it, or let clicks pass through. Move the pointer to the top edge of the screen to open the Shelf, pick a few items and turn them into a collage or a merged PDF.
 - **Scrolling capture and recording**: capture long pages scrolling vertically or horizontally. Record MP4 or GIF with system audio, click and keystroke overlays and live drawing, and trim the start and end of an MP4 before saving it.
 - **Source-available, no telemetry**: no account and no analytics. Capturing and recognition run locally by default, and API keys you add can live in the macOS Keychain.
+
+## How it compares
+
+> Compiled from each product's website (late November 2026), at list prices. "—" means the website doesn't mention it or says it isn't supported. If something is wrong, please [open an issue](https://github.com/xy-tuoren/MSnip/issues).
+
+| | macOS built-in | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Price** | Free | Free to use, $12 license | Free for personal use, Pro from $8.99 | $35 one-time (1 year of updates) | Free basic, membership ¥80/year | **Free for personal and noncommercial use** |
+| **Platforms** | macOS | macOS | Windows / macOS / Linux | macOS | Windows / macOS | macOS |
+| **Source available** | — | — | — | — | — | **✓** |
+| **Pin to desktop** | — | ✓ | ✓ | ✓ | ✓ | **✓** |
+| **Scrolling capture** | — | ✓ | — | ✓ vertical + horizontal | ✓ | **✓ vertical + horizontal** |
+| **Screen recording** | ✓ video | — | — | ✓ video + GIF | ✓ video + GIF | **✓ MP4 + GIF, MP4 trimming** |
+| **Text recognition (OCR)** | after opening in Preview | ✓ | ✓ Pro | ✓ | ✓ | **✓ offline, or a cloud service** |
+| **Translate a capture** | after opening in Preview | — | — | — | ✓ membership | **✓ offline, or an LLM** |
+| **Math to LaTeX** | — | — | — | — | ✓ membership | **✓ with a recognition service you set up** |
+| **Detect and redact sensitive info automatically** | — | — | — | — | ✓ | **✓** |
+| **Paste as an image path in terminals** | — | — | — | — | — | **✓** |
+
+**Which one fits**
+
+- **Screenshots, markup and the occasional pin**: the macOS built-in tool or Snipaste is enough.
+- **Native and tiny, plus scrolling capture and OCR**: Shottr is also small (about 2.5 MB on its website), but its website lists no recording or translation.
+- **Cloud sharing and team features**: CleanShot X comes with cloud storage and share links, which MSnip doesn't have.
+- **Windows as well as Mac**: Snipaste and PixPin run on both; MSnip is macOS only.
+- **MSnip fits** if you want recording, offline OCR and translation, math recognition and automatic redaction in one native app under 3 MB, or if you often paste screenshots into AI assistants in the terminal such as Claude Code or Codex. It's source-available, with no account and no telemetry.
+
+**Size and resources**: MSnip uses only frameworks that ship with macOS, so the Apple silicon app is under 3 MB and idles at 0% CPU. Tools packaged with cross-platform frameworks such as Electron or Qt bundle their own runtime or a browser engine and are usually much larger, and Electron apps keep several background processes running.
+
+MSnip also has the top Shelf, collage and merged PDF, table-to-Markdown, and LLM translation over several protocols with primary/backup failover.
 
 ## See it in action
 
@@ -96,7 +126,7 @@ Rest the pointer at the top edge of the screen to open the Shelf. Hold `⌘` and
 
 ### Image collage
 
-Click the Shelf’s collage button to see the three maps in a row. Choose **Grid** for a two-column preview, then click **Save** to export the PNG. The same window can also put each image on its own PDF page. [View the finished atlas (PNG)](docs/showcase/outputs/coast-atlas-en.png)
+Click the Shelf’s collage button to see the three maps in a row. Choose **Grid** for a two-column preview, then click **Save** to export the PNG. Choose **PDF Pages** to export a single PDF with one screenshot per page. [View the finished atlas (PNG)](docs/showcase/outputs/coast-atlas-en.png)
 
 ![The three coastal maps switch from a horizontal strip to a two-column grid in the collage window before saving](docs/showcase/collage-en.webp)
 
@@ -114,20 +144,55 @@ Click the pen on the recording toolbar. Hold `⇧` as you draw to keep the strok
 
 ![The recording pen circles the Indigo hex code, then the exported MP4 plays back the same stroke](docs/showcase/recording-ink-en.webp)
 
-<details>
-<summary>Watch the full North Ridge tour here (35 seconds)</summary>
+### Settings in light mode
 
-![Annotate the trail map, copy a table, stitch a log and collage the maps, then record and trim the color test card](docs/showcase/north-ridge-tour.webp)
-
-[Download the North Ridge MP4](docs/showcase/tour.mp4?raw=true)
-
+<details name="msnip-settings" open>
+<summary>Appearance, language and screenshot location</summary>
+<p align="center">
+  <a id="msnip-settings-general" name="user-content-msnip-settings-general"></a>
+  <strong aria-current="true">General</strong> ·
+  <a href="#user-content-msnip-settings-shortcuts">Shortcuts</a> ·
+  <a href="#user-content-msnip-settings-ocr">OCR&nbsp;&amp;&nbsp;Translate</a> ·
+  <a href="#user-content-msnip-settings-services">Services</a>
+</p>
+<p align="center"><img src="docs/msnip-settings-en.png" width="760" alt="General settings in light mode, showing appearance, language and screenshot location"/></p>
 </details>
 
+<details name="msnip-settings">
+<summary>Global and in-capture shortcuts</summary>
 <p align="center">
-  <img src="docs/msnip-settings-en.png" alt="MSnip settings, General tab: appearance, language, launch at login, save location and update checks" width="760"/>
+  <a id="msnip-settings-shortcuts" name="user-content-msnip-settings-shortcuts"></a>
+  <a href="#user-content-msnip-settings-general">General</a> ·
+  <strong aria-current="true">Shortcuts</strong> ·
+  <a href="#user-content-msnip-settings-ocr">OCR&nbsp;&amp;&nbsp;Translate</a> ·
+  <a href="#user-content-msnip-settings-services">Services</a>
 </p>
+<p align="center"><img src="docs/msnip-settings-shortcuts-en.png" width="760" alt="Shortcuts settings in light mode, showing global and in-capture shortcuts"/></p>
+</details>
 
-<p align="center"><sub>Settings: General / Shortcuts / OCR & Translate / Services, in light and dark mode, saved automatically</sub></p>
+<details name="msnip-settings">
+<summary>Screenshot translation, text recognition and LaTeX</summary>
+<p align="center">
+  <a id="msnip-settings-ocr" name="user-content-msnip-settings-ocr"></a>
+  <a href="#user-content-msnip-settings-general">General</a> ·
+  <a href="#user-content-msnip-settings-shortcuts">Shortcuts</a> ·
+  <strong aria-current="true">OCR&nbsp;&amp;&nbsp;Translate</strong> ·
+  <a href="#user-content-msnip-settings-services">Services</a>
+</p>
+<p align="center"><img src="docs/msnip-settings-ocr-en.png" width="760" alt="OCR &amp; Translate settings in light mode, showing screenshot translation, text recognition and LaTeX"/></p>
+</details>
+
+<details name="msnip-settings">
+<summary>Translation services and the active engine</summary>
+<p align="center">
+  <a id="msnip-settings-services" name="user-content-msnip-settings-services"></a>
+  <a href="#user-content-msnip-settings-general">General</a> ·
+  <a href="#user-content-msnip-settings-shortcuts">Shortcuts</a> ·
+  <a href="#user-content-msnip-settings-ocr">OCR&nbsp;&amp;&nbsp;Translate</a> ·
+  <strong aria-current="true">Services</strong>
+</p>
+<p align="center"><img src="docs/msnip-settings-services-en.png" width="760" alt="Services settings in light mode, showing translation services and the active engine"/></p>
+</details>
 
 ## Install
 
@@ -187,36 +252,6 @@ MSnip lives in the menu bar and stays out of the Dock.
 2. **Redact, then share**: after selecting, click the privacy button on the toolbar and sensitive text is covered automatically. Press `⌘Z` if it covered too much.
 3. **Pin it for reference**: press `P` after capturing to pin it to the desktop. Push the cursor to the top edge of the screen to open the Shelf, `⌘-click` a few items, and build a collage or a merged PDF.
 4. **Record and trim**: press `⌥R`, select an area and start recording; you can draw while you record. When an MP4 is done, click the scissors and drag the ends to trim.
-
-## How it compares
-
-> Compiled from each product's website (late November 2026), at list prices. "—" means the website doesn't mention it or says it isn't supported. If something is wrong, please [open an issue](https://github.com/xy-tuoren/MSnip/issues).
-
-| | macOS built-in | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Price** | Free | Free to use, $12 license | Free for personal use, Pro from $8.99 | $35 one-time (1 year of updates) | Free basic, membership ¥80/year | **Free for personal and noncommercial use** |
-| **Platforms** | macOS | macOS | Windows / macOS / Linux | macOS | Windows / macOS | macOS |
-| **Source available** | — | — | — | — | — | **✓** |
-| **Pin to desktop** | — | ✓ | ✓ | ✓ | ✓ | **✓** |
-| **Scrolling capture** | — | ✓ | — | ✓ vertical + horizontal | ✓ | **✓ vertical + horizontal** |
-| **Screen recording** | ✓ video | — | — | ✓ video + GIF | ✓ video + GIF | **✓ MP4 + GIF, MP4 trimming** |
-| **Text recognition (OCR)** | after opening in Preview | ✓ | ✓ Pro | ✓ | ✓ | **✓ offline, or a cloud service** |
-| **Translate a capture** | after opening in Preview | — | — | — | ✓ membership | **✓ offline, or an LLM** |
-| **Math to LaTeX** | — | — | — | — | ✓ membership | **✓ with a recognition service you set up** |
-| **Detect and redact sensitive info automatically** | — | — | — | — | ✓ | **✓** |
-| **Paste as an image path in terminals** | — | — | — | — | — | **✓** |
-
-**Which one fits**
-
-- **Screenshots, markup and the occasional pin**: the macOS built-in tool or Snipaste is enough.
-- **Native and tiny, plus scrolling capture and OCR**: Shottr is also small (about 2.5 MB on its website), but its website lists no recording or translation.
-- **Cloud sharing and team features**: CleanShot X comes with cloud storage and share links, which MSnip doesn't have.
-- **Windows as well as Mac**: Snipaste and PixPin run on both; MSnip is macOS only.
-- **MSnip fits** if you want recording, offline OCR and translation, math recognition and automatic redaction in one native app under 3 MB, or if you often paste screenshots into AI assistants in the terminal such as Claude Code or Codex. It's source-available, with no account and no telemetry.
-
-**Size and resources**: MSnip uses only frameworks that ship with macOS, so the Apple silicon app is under 3 MB and idles at 0% CPU. Tools packaged with cross-platform frameworks such as Electron or Qt bundle their own runtime or a browser engine and are usually much larger, and Electron apps keep several background processes running.
-
-MSnip also has the top Shelf, collage and merged PDF, table-to-Markdown, and LLM translation over several protocols with primary/backup failover.
 
 ## Features
 

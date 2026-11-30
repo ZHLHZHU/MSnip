@@ -24,7 +24,7 @@
   <a href="https://linux.do/"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX_DO-Community-1677FF?style=flat-square"></a>
 </p>
 
-[**⬇️ 下载最新版**](https://github.com/xy-tuoren/MSnip/releases/latest) · [操作实录](#操作实录) · [安装](#安装) · [功能](#功能) · [对比](#和常见截图工具比较) · [快捷键](#快捷键) · [常见问题](#常见问题) · [English](README_EN.md)
+[**⬇️ 下载最新版**](https://github.com/xy-tuoren/MSnip/releases/latest) · [对比](#和常见截图工具比较) · [操作实录](#操作实录) · [安装](#安装) · [功能](#功能) · [快捷键](#快捷键) · [常见问题](#常见问题) · [English](README_EN.md)
 
 </div>
 
@@ -36,13 +36,43 @@
 
 ## 为什么用 MSnip
 
-- **截图直接贴给 AI 编程助手**：复制截图后，在 Terminal、Ghostty、iTerm2，或 VS Code、Cursor、JetBrains 的内置终端里按 `⌘V`，贴出的是图片文件路径，Claude Code、Codex 能直接读取，不用先存文件再拖进去。回到微信、Slack 或浏览器里按 `⌘V`，贴的还是图片。
+- 复制截图后，在支持的终端（含 IDE 内置终端）按 `⌘V`，就能**把图片路径贴给 Claude Code 或 Codex**，让助手直接读图。在微信、Slack 或浏览器里，同一快捷键贴出的是图片。
 - **小而全**：Apple 芯片版不到 3 MB，待机 CPU 为 0，不做后台轮询，截完立即释放内存，只用 macOS 自带的框架。截图、贴图、长截图、录屏、OCR、翻译和公式识别都在一个菜单栏应用里。
 - **发图前一键打码**：在本机识别选区里的 API Key / JWT、邮箱、手机号、身份证号、IP 地址和银行卡号，一键打上马赛克，`⌘Z` 撤回。再配上箭头、序号和聚光灯，写文档、提 bug 一次标完。
 - **读外文、抄公式**：截一下就能识字或原位翻译，表格转成 Markdown，公式转成 LaTeX。默认用 Apple 离线 OCR 和离线翻译，也能接入 OpenAI、Claude、Gemini、DeepSeek 等大模型，或百度、腾讯、有道、DeepL。
 - **贴图、暂存架和拼图**：截图可以钉在桌面上对照，能直接划词，也能让鼠标穿透。鼠标移到屏幕顶边会滑出暂存架，多选几张就能拼成一张图或合并成 PDF。
 - **长截图与录屏**：支持纵向和横向滚动长截图。MP4 / GIF 录屏能录系统声音、显示点击和按键、边录边画，MP4 录完还能裁剪首尾。
 - **源码公开，无遥测**：没有账号和埋点，截图和识别默认都在本机完成，API Key 可以存进系统钥匙串。
+
+## 和常见截图工具比较
+
+> 根据各产品官网整理（2026 年 11 月下旬），价格按官网原价。「—」表示官网没有提到或明确不支持。如有出入，欢迎[提 Issue](https://github.com/xy-tuoren/MSnip/issues) 指正。
+
+| | macOS 自带 | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **价格** | 免费 | 可免费使用，买断 $12 | 个人免费，Pro $8.99 起 | 买断 $35（含 1 年更新） | 基础免费，会员 ¥80/年 | **个人与非商用免费** |
+| **平台** | macOS | macOS | Windows / macOS / Linux | macOS | Windows / macOS | macOS |
+| **源码公开** | — | — | — | — | — | **✓** |
+| **桌面贴图** | — | ✓ | ✓ | ✓ | ✓ | **✓** |
+| **滚动长截图** | — | ✓ | — | ✓ 纵向 + 横向 | ✓ | **✓ 纵向 + 横向** |
+| **录屏** | ✓ 视频 | — | — | ✓ 视频 + GIF | ✓ 视频 + GIF | **✓ MP4 + GIF，MP4 可裁剪** |
+| **文字识别（OCR）** | 用「预览」打开后可用 | ✓ | ✓ Pro | ✓ | ✓ | **✓ 离线，也可接云服务** |
+| **截图翻译** | 用「预览」打开后可用 | — | — | — | ✓ 会员 | **✓ 离线，也可接大模型** |
+| **公式转 LaTeX** | — | — | — | — | ✓ 会员 | **✓ 需自配识别服务** |
+| **自动识别并打码敏感信息** | — | — | — | — | ✓ | **✓** |
+| **终端里粘贴为图片路径** | — | — | — | — | — | **✓** |
+
+**怎么选**
+
+- **只要截图、标注、偶尔贴图**：macOS 自带或 Snipaste 就够用。
+- **要原生小巧，再加长截图和 OCR**：Shottr 也很小（官网标注约 2.5 MB），但官网没有列出录屏和翻译。
+- **要云端分享和团队协作**：CleanShot X 自带云空间与分享链接，这是 MSnip 没有的。
+- **Windows 和 Mac 都要用**：Snipaste、PixPin 两边都有，MSnip 只支持 macOS。
+- **MSnip 适合**：想在一个不到 3 MB 的原生应用里同时用上录屏、离线 OCR 与翻译、公式识别和自动打码，或者经常把截图贴给 Claude Code、Codex 这类终端里的 AI 助手；源码公开，没有账号和遥测。
+
+**体积与资源**：MSnip 只用 macOS 自带的框架，Apple 芯片版安装包不到 3 MB，待机 CPU 为 0；用 Electron、Qt 等跨平台框架打包的工具要自带运行时或浏览器内核，体积通常大得多，Electron 应用还会常驻多个后台进程。
+
+此外，MSnip 还有顶部暂存架、拼图与合并 PDF、表格转 Markdown，以及支持多种协议、可设主备切换的大模型翻译。
 
 ## 操作实录
 
@@ -98,7 +128,7 @@
 
 ### 多图拼接
 
-点暂存架上的「拼图 (3)」，三张图按刚才的顺序横向排开。切到「网格」就能预览两列布局，再点「保存」导出 PNG。要给人逐页翻看，也可以在同一窗口切到「多页 PDF」。[查看拼好的图册（PNG）](docs/showcase/outputs/coast-atlas.png)
+点暂存架上的「拼图 (3)」，三张图按刚才的顺序横向排开。切到「网格」就能预览两列布局，再点「保存」导出 PNG。切到「多页 PDF」，可以把三张截图合并成一份 PDF，每张占一页。[查看拼好的图册（PNG）](docs/showcase/outputs/coast-atlas.png)
 
 ![拼图窗口将三张沿岸地图从横排切到双列网格，然后点保存](docs/showcase/collage.webp)
 
@@ -116,20 +146,55 @@
 
 ![用麦截画笔圈住靛蓝的色值，接着回放导出的视频，同一笔画保留在画面中](docs/showcase/recording-ink.webp)
 
-<details>
-<summary>在本页看完整实录 · 北岭步道（35 秒）</summary>
+### 设置窗口（明亮模式）
 
-![标注步道图、识别巡检表、滚动拼接、用暂存架拼图，最后用测试色卡演示录屏裁剪](docs/showcase/north-ridge-tour.webp)
-
-[下载北岭步道 MP4](docs/showcase/tour.mp4?raw=true)
-
+<details name="msnip-settings" open>
+<summary>外观、语言与截图保存位置</summary>
+<p align="center">
+  <a id="msnip-settings-general" name="user-content-msnip-settings-general"></a>
+  <strong aria-current="true">通用</strong> ·
+  <a href="#user-content-msnip-settings-shortcuts">快捷键</a> ·
+  <a href="#user-content-msnip-settings-ocr">识字与翻译</a> ·
+  <a href="#user-content-msnip-settings-services">模型与服务</a>
+</p>
+<p align="center"><img src="docs/msnip-settings.png" width="760" alt="明亮模式下的通用设置页，显示外观、语言与截图保存位置"/></p>
 </details>
 
+<details name="msnip-settings">
+<summary>全局热键与截图内按键</summary>
 <p align="center">
-  <img src="docs/msnip-settings.png" alt="MSnip 设置窗口的通用页：外观模式、界面语言、开机启动、截图保存位置与自动检查更新" width="760"/>
+  <a id="msnip-settings-shortcuts" name="user-content-msnip-settings-shortcuts"></a>
+  <a href="#user-content-msnip-settings-general">通用</a> ·
+  <strong aria-current="true">快捷键</strong> ·
+  <a href="#user-content-msnip-settings-ocr">识字与翻译</a> ·
+  <a href="#user-content-msnip-settings-services">模型与服务</a>
 </p>
+<p align="center"><img src="docs/msnip-settings-shortcuts.png" width="760" alt="明亮模式下的快捷键设置页，显示全局热键与截图内按键"/></p>
+</details>
 
-<p align="center"><sub>设置窗口：通用 / 快捷键 / 识字与翻译 / 模型与服务，支持浅色与深色模式，改动自动保存</sub></p>
+<details name="msnip-settings">
+<summary>截图翻译、文字识别与 LaTeX 公式识别</summary>
+<p align="center">
+  <a id="msnip-settings-ocr" name="user-content-msnip-settings-ocr"></a>
+  <a href="#user-content-msnip-settings-general">通用</a> ·
+  <a href="#user-content-msnip-settings-shortcuts">快捷键</a> ·
+  <strong aria-current="true">识字与翻译</strong> ·
+  <a href="#user-content-msnip-settings-services">模型与服务</a>
+</p>
+<p align="center"><img src="docs/msnip-settings-ocr.png" width="760" alt="明亮模式下的识字与翻译设置页，显示截图翻译、文字识别与 LaTeX 公式识别"/></p>
+</details>
+
+<details name="msnip-settings">
+<summary>翻译服务列表与当前选用的引擎</summary>
+<p align="center">
+  <a id="msnip-settings-services" name="user-content-msnip-settings-services"></a>
+  <a href="#user-content-msnip-settings-general">通用</a> ·
+  <a href="#user-content-msnip-settings-shortcuts">快捷键</a> ·
+  <a href="#user-content-msnip-settings-ocr">识字与翻译</a> ·
+  <strong aria-current="true">模型与服务</strong>
+</p>
+<p align="center"><img src="docs/msnip-settings-services.png" width="760" alt="明亮模式下的模型与服务设置页，显示翻译服务列表与当前选用的引擎"/></p>
+</details>
 
 ## 安装
 
@@ -189,36 +254,6 @@ MSnip 只待在菜单栏里，不占程序坞。
 2. **打码后再发**：框选后点工具栏上的隐私打码按钮，敏感信息会自动被遮住，误遮了按 `⌘Z`。
 3. **钉在桌面对照**：截图后按 `P` 钉到桌面。鼠标推到屏幕顶边打开暂存架，`⌘ + 单击` 多选几张，就能拼图或合并 PDF。
 4. **录屏并裁剪**：按 `⌥R` 框选区域开始录制，可以边录边画。MP4 录完点剪刀按钮，拖动首尾即可裁剪。
-
-## 和常见截图工具比较
-
-> 根据各产品官网整理（2026 年 11 月下旬），价格按官网原价。「—」表示官网没有提到或明确不支持。如有出入，欢迎[提 Issue](https://github.com/xy-tuoren/MSnip/issues) 指正。
-
-| | macOS 自带 | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **价格** | 免费 | 可免费使用，买断 $12 | 个人免费，Pro $8.99 起 | 买断 $35（含 1 年更新） | 基础免费，会员 ¥80/年 | **个人与非商用免费** |
-| **平台** | macOS | macOS | Windows / macOS / Linux | macOS | Windows / macOS | macOS |
-| **源码公开** | — | — | — | — | — | **✓** |
-| **桌面贴图** | — | ✓ | ✓ | ✓ | ✓ | **✓** |
-| **滚动长截图** | — | ✓ | — | ✓ 纵向 + 横向 | ✓ | **✓ 纵向 + 横向** |
-| **录屏** | ✓ 视频 | — | — | ✓ 视频 + GIF | ✓ 视频 + GIF | **✓ MP4 + GIF，MP4 可裁剪** |
-| **文字识别（OCR）** | 用「预览」打开后可用 | ✓ | ✓ Pro | ✓ | ✓ | **✓ 离线，也可接云服务** |
-| **截图翻译** | 用「预览」打开后可用 | — | — | — | ✓ 会员 | **✓ 离线，也可接大模型** |
-| **公式转 LaTeX** | — | — | — | — | ✓ 会员 | **✓ 需自配识别服务** |
-| **自动识别并打码敏感信息** | — | — | — | — | ✓ | **✓** |
-| **终端里粘贴为图片路径** | — | — | — | — | — | **✓** |
-
-**怎么选**
-
-- **只要截图、标注、偶尔贴图**：macOS 自带或 Snipaste 就够用。
-- **要原生小巧，再加长截图和 OCR**：Shottr 也很小（官网标注约 2.5 MB），但官网没有列出录屏和翻译。
-- **要云端分享和团队协作**：CleanShot X 自带云空间与分享链接，这是 MSnip 没有的。
-- **Windows 和 Mac 都要用**：Snipaste、PixPin 两边都有，MSnip 只支持 macOS。
-- **MSnip 适合**：想在一个不到 3 MB 的原生应用里同时用上录屏、离线 OCR 与翻译、公式识别和自动打码，或者经常把截图贴给 Claude Code、Codex 这类终端里的 AI 助手；源码公开，没有账号和遥测。
-
-**体积与资源**：MSnip 只用 macOS 自带的框架，Apple 芯片版安装包不到 3 MB，待机 CPU 为 0；用 Electron、Qt 等跨平台框架打包的工具要自带运行时或浏览器内核，体积通常大得多，Electron 应用还会常驻多个后台进程。
-
-此外，MSnip 还有顶部暂存架、拼图与合并 PDF、表格转 Markdown，以及支持多种协议、可设主备切换的大模型翻译。
 
 ## 功能
 
