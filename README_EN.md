@@ -240,7 +240,7 @@ bash scripts/install.sh --rebuild
 
 ### Requirements
 
-- macOS 14 Sonoma or later, on Apple silicon or Intel; Apple offline translation needs macOS 15+. On macOS 12–13, please keep using [v1.0.0](https://github.com/xy-tuoren/MSnip/releases/tag/v1.0.0).
+- macOS 14 Sonoma or later, on Apple silicon or Intel; Apple offline translation needs macOS 15+. On macOS 12–13, please use [v0.9.4](https://github.com/xy-tuoren/MSnip/releases/tag/v0.9.4).
 - Permissions: **Screen Recording** (required); **Accessibility** (optional, for control-level snapping, detecting editor terminals and taking over conflicting shortcuts).
 - Interface language: English / 简体中文, following your system by default. Change it in Settings › General › Language.
 

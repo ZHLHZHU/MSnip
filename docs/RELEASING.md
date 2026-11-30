@@ -61,10 +61,10 @@
 ## 每次发版
 
 1. **改版本号：** 修改 `scripts/bundle.sh` 里的 `VERSION`，提交并推送到 `main`。
-2. **打标签并推送：** `git tag v1.1.0 && git push origin v1.1.0`。不要先用 `gh release create` 建 Release，workflow 会自己建草稿。
+2. **打标签并推送：** `git tag v1.0.0 && git push origin v1.0.0`。不要先用 `gh release create` 建 Release，workflow 会自己建草稿。
 3. **批准运行：** 在 Actions › Release 里批准 `release` 环境，然后等它跑完。编译加两次公证大约需要 15–30 分钟。
 4. **发布 Release：** 在 Releases 页面打开草稿，补上更新说明后发布。
-5. **合并 Cask PR：** 合并自动创建的「build: update Homebrew Cask to v1.1.0」PR。**一定要在第 4 步之后合并**：草稿里的安装包外部下载不到，提前合并会让 brew 安装失败。
+5. **合并 Cask PR：** 合并自动创建的「build: update Homebrew Cask to v1.0.0」PR。**一定要在第 4 步之后合并**：草稿里的安装包外部下载不到，提前合并会让 brew 安装失败。
 
 **公证失败时：**
 - Job 日志里会打印 Apple 返回的公证日志。

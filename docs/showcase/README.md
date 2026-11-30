@@ -12,9 +12,9 @@ Hover over the TypeScript error to snap to its bounds. Mark the failing expressi
 
 ## 从菜单栏到沿岸图册 · From the menu bar to a coastal atlas
 
-在 MSnip 1.2.0 中实录。「最近截图」、暂存架和拼图里用的是同一组三张虚构的沿岸地图。最后一列可以打开成品。
+在 MSnip 1.0.0 中实录。「最近截图」、暂存架和拼图里用的是同一组三张虚构的沿岸地图。最后一列可以打开成品。
 
-Recorded in MSnip 1.2.0. Follow the same three fictional maps from Recent Screenshots to the Shelf and into a collage.
+Recorded in MSnip 1.0.0. Follow the same three fictional maps from Recent Screenshots to the Shelf and into a collage.
 
 | 操作 / Workflow | 中文界面 | English UI | 成品 / Result |
 | --- | --- | --- | --- |

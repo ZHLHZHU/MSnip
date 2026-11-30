@@ -242,7 +242,7 @@ bash scripts/install.sh --rebuild
 
 ### 系统要求
 
-- macOS 14 Sonoma 及以上，Apple 芯片和 Intel 都支持；Apple 离线翻译需要 macOS 15+。macOS 12–13 的用户请继续使用 [v1.0.0](https://github.com/xy-tuoren/MSnip/releases/tag/v1.0.0)。
+- macOS 14 Sonoma 及以上，Apple 芯片和 Intel 都支持；Apple 离线翻译需要 macOS 15+。macOS 12–13 的用户请使用 [v0.9.4](https://github.com/xy-tuoren/MSnip/releases/tag/v0.9.4)。
 - 权限：**屏幕录制**（必需）；**辅助功能**（可选，用于控件级吸附、识别编辑器内置终端和接管冲突的快捷键）。
 - 界面语言：简体中文 / English，默认跟随系统，可在「设置 › 通用 › 界面语言」切换。
 
