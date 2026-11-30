@@ -45,7 +45,7 @@ enum DiagnosticLogging {
                   date >= cutoff else { return nil }
             return (name, date)
         }
-        .sorted { $0.date > $1.date }
+        .compactSorted { $0.date > $1.date }
         .prefix(limit)
         .map { $0 }
     }

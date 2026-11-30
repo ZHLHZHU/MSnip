@@ -49,7 +49,7 @@ final class ShelfStore {
         pruneInvalidFiles()
         var list: [ShelfCardItem] = historyRing.entries.map { .history($0) }
         list.append(contentsOf: customItems.map { .custom($0) })
-        list.sort { $0.createdAt > $1.createdAt }
+        list.compactSort { $0.createdAt > $1.createdAt }
         return Array(list.prefix(24))
     }
 

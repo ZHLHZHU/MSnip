@@ -535,163 +535,85 @@ final class LatexPreviewWebView: NSView, WKNavigationDelegate {
         return shellTemplate.replacingOccurrences(of: "公式渲染预览", with: placeholder)
     }
 
+    // 离线本地壳 0ms 直出原生 MathML，再后台异步按需注入 KaTeX（SRI 取自 npm 官方 katex-0.16.11.tgz）；
+    // 样式表、脚本与公式用到的字体全部就绪后才切换为 KaTeX，防止字体下载期间公式整块隐形。
     private static let shellTemplate = #"""
-    <!doctype html><html><head><meta charset="utf-8">
-    <style>
-      *{box-sizing:border-box;margin:0;padding:0}
-      html,body{width:100%;height:100%;background:transparent;font-family:-apple-system,BlinkMacSystemFont,sans-serif;overflow:auto;}
-      #wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:12px 16px;color:#141923;}
-      .katex-display{margin:0 !important;}
-      .katex,math{font-size:1.36em;}
-      .empty{font-size:12px;color:#798395;}
-      html[data-theme="dark"] #wrap{color:#eef2f7;}
-      html[data-theme="dark"] .empty{color:#8b95a5;}
-      #stage{position:absolute;left:-9999px;top:0;visibility:hidden;}
-    </style></head><body><div id="wrap"><span class="empty">公式渲染预览</span></div><div id="stage" aria-hidden="true"></div>
-    <script>
-      (function(){
-        // 离线本地壳 0ms 直出原生 MathML，再后台异步按需注入 KaTeX，杜绝 CDN 超时阻塞 didFinish；
-        // 样式表与脚本都到齐才改用 KaTeX（只有脚本时 KaTeX 输出没有样式，会把公式显示两遍）
-        function rerender(){if(window.katex&&window._katexCSS&&window._last!==undefined)window.renderMSnipLatex(window._last);}
-        setTimeout(function(){
-          // SRI 哈希取自 npm 官方 katex-0.16.11.tgz（已与 registry sha512 及 CDN 实际内容交叉核对），升级版本时必须同步重算
-          var css=document.createElement('link');css.rel='stylesheet';css.href='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';
-          css.integrity='sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+';css.crossOrigin='anonymous';
-          css.onload=function(){window._katexCSS=true;rerender();};document.head.appendChild(css);
-          var js=document.createElement('script');js.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';js.async=true;
-          js.integrity='sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg';js.crossOrigin='anonymous';
-          js.onload=rerender;document.head.appendChild(js);
-        }, 0);
-        const SYM={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ϵ',varepsilon:'ε',zeta:'ζ',eta:'η',theta:'θ',vartheta:'ϑ',iota:'ι',kappa:'κ',lambda:'λ',mu:'μ',nu:'ν',xi:'ξ',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',upsilon:'υ',phi:'ϕ',varphi:'φ',chi:'χ',psi:'ψ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Lambda:'Λ',Xi:'Ξ',Pi:'Π',Sigma:'Σ',Upsilon:'Υ',Phi:'Φ',Psi:'Ψ',Omega:'Ω',infty:'∞',partial:'∂',nabla:'∇',pm:'±',mp:'∓',times:'×',div:'÷',cdot:'⋅',cdots:'⋯',ldots:'…',dots:'…',vdots:'⋮',ddots:'⋱',leq:'≤',le:'≤',geq:'≥',ge:'≥',neq:'≠',ne:'≠',approx:'≈',equiv:'≡',sim:'∼',simeq:'≃',propto:'∝',in:'∈',notin:'∉',subset:'⊂',subseteq:'⊆',supset:'⊃',supseteq:'⊇',cup:'∪',cap:'∩',emptyset:'∅',forall:'∀',exists:'∃',neg:'¬',land:'∧',lor:'∨',to:'→',rightarrow:'→',leftarrow:'←',leftrightarrow:'↔',Rightarrow:'⇒',Leftarrow:'⇐',Leftrightarrow:'⇔',mapsto:'↦',sum:'∑',prod:'∏',coprod:'∐',int:'∫',iint:'∬',iiint:'∭',oint:'∮',prime:'′',angle:'∠',perp:'⊥',parallel:'∥',triangle:'△',star:'⋆',circ:'∘',bullet:'∙',oplus:'⊕',otimes:'⊗'};
-        const BIG=new Set(['sum','prod','coprod','lim','sup','inf','max','min']);
-        const FN=new Set(['sin','cos','tan','cot','sec','csc','arcsin','arccos','arctan','sinh','cosh','tanh','ln','log','exp','lim','max','min','sup','inf','det','gcd','deg','dim','ker','arg','mod']);
-        const ACC={hat:'^',widehat:'^',bar:'¯',overline:'¯',vec:'→',overrightarrow:'→',tilde:'~',widetilde:'~',dot:'˙',ddot:'¨'};
-        function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-        function texToMathML(src){
-          let i=0,n=src.length;
-          function skip(){while(i<n&&/\s/.test(src[i]))i++;}
-          function grp(){
-            skip();if(i>=n)return '<mrow></mrow>';
-            if(src[i]==='{'){i++;let r=seq('}');if(src[i]==='}')i++;return '<mrow>'+r+'</mrow>';}
-            return atom(false);
-          }
-          function brk(){
-            skip();if(src[i]!=='[')return null;i++;let s='';
-            while(i<n&&src[i]!==']')s+=src[i++];if(src[i]===']')i++;
-            return '<mrow>'+texInner(s)+'</mrow>';
-          }
-          function env(name){
-            const tag='\\end{'+name+'}',idx=src.indexOf(tag,i);
-            const body=idx>=0?src.slice(i,idx):src.slice(i);
-            i=idx>=0?idx+tag.length:n;
-            const rows=body.split(/\\\\/).filter(r=>r.trim().length>0).map(r=>'<mtr>'+r.split('&').map(c=>'<mtd>'+texInner(c)+'</mtd>').join('')+'</mtr>').join('');
-            const tbl='<mtable>'+rows+'</mtable>';
-            if(name==='pmatrix')return '<mrow><mo>(</mo>'+tbl+'<mo>)</mo></mrow>';
-            if(name==='bmatrix')return '<mrow><mo>[</mo>'+tbl+'<mo>]</mo></mrow>';
-            if(name==='vmatrix')return '<mrow><mo>|</mo>'+tbl+'<mo>|</mo></mrow>';
-            if(name==='cases')return '<mrow><mo>{</mo>'+tbl+'</mrow>';
-            return tbl;
-          }
-          function atom(withScripts){
-            skip();if(i>=n)return '';
-            let base='',isBig=false,c=src[i];
-            if(c==='{'){base=grp();}
-            else if(c==='\\'){
-              i++;if(i>=n)return '';
-              if(!/[a-zA-Z]/.test(src[i])){
-                const ch=src[i++];
-                base=(ch===' '||ch===','||ch===';'||ch===':')?'<mspace width="0.22em"/>':(ch==='{'||ch==='}'||ch==='|')?'<mo>'+esc(ch)+'</mo>':'<mtext>'+esc(ch)+'</mtext>';
-              }else{
-                let cmd='';while(i<n&&/[a-zA-Z]/.test(src[i]))cmd+=src[i++];
-                if(cmd==='left'||cmd==='right'){skip();let d=i<n?src[i++]:'';if(d==='\\'&&i<n)d=src[i++];base=(d==='.')?'':'<mo stretchy="true">'+esc(d)+'</mo>';}
-                else if(cmd==='frac'||cmd==='dfrac'||cmd==='tfrac'){let a=grp(),b=grp();base='<mfrac>'+a+b+'</mfrac>';}
-                else if(cmd==='binom'){let a=grp(),b=grp();base='<mrow><mo>(</mo><mfrac linethickness="0">'+a+b+'</mfrac><mo>)</mo></mrow>';}
-                else if(cmd==='sqrt'){let deg=brk(),rad=grp();base=deg?'<mroot>'+rad+deg+'</mroot>':'<msqrt>'+rad+'</msqrt>';}
-                else if(cmd==='text'||cmd==='mathrm'||cmd==='operatorname'){skip();if(src[i]==='{'){i++;let t='';while(i<n&&src[i]!=='}')t+=src[i++];if(src[i]==='}')i++;base='<mtext>'+esc(t)+'</mtext>';}else base=grp();}
-                else if(cmd==='mathbf'||cmd==='boldsymbol'||cmd==='mathbb'||cmd==='mathcal'){base='<mstyle mathvariant="'+(cmd==='mathbb'?'double-struck':cmd==='mathcal'?'script':'bold')+'">'+grp()+'</mstyle>';}
-                else if(cmd==='begin'){skip();let en='';if(src[i]==='{'){i++;while(i<n&&src[i]!=='}')en+=src[i++];if(src[i]==='}')i++;}base=env(en);}
-                else if(ACC[cmd]){base='<mover accent="true">'+grp()+'<mo>'+ACC[cmd]+'</mo></mover>';}
-                else if(FN.has(cmd)){isBig=BIG.has(cmd);base='<mo movablelimits="false">'+cmd+'</mo>';}
-                else if(SYM[cmd]){isBig=BIG.has(cmd);const v=SYM[cmd];base=/[α-ωΑ-Ω∂∇∞]/.test(v)?'<mi>'+v+'</mi>':'<mo>'+v+'</mo>';}
-                else base='<mi>'+esc(cmd)+'</mi>';
-              }
-            }else if(/[0-9]/.test(c)){
-              let num='';while(i<n&&/[0-9.]/.test(src[i]))num+=src[i++];base='<mn>'+num+'</mn>';
-            }else if(/[a-zA-Z]/.test(c)){
-              i++;base='<mi>'+c+'</mi>';
-            }else{
-              i++;base='<mo>'+esc(c)+'</mo>';
-            }
-            if(!withScripts)return base;
-            let sub=null,sup=null;
-            for(let k=0;k<2;k++){
-              skip();
-              if(src[i]==='_'&&!sub){i++;sub=grp();}
-              else if(src[i]==='^'&&!sup){i++;sup=grp();}
-              else if(src[i]==="'"&&!sup){let p='';while(src[i]==="'"){p+='′';i++;}sup='<mo>'+p+'</mo>';}
-            }
-            if(sub&&sup)return isBig?'<munderover>'+base+sub+sup+'</munderover>':'<msubsup>'+base+sub+sup+'</msubsup>';
-            if(sub)return isBig?'<munder>'+base+sub+'</munder>':'<msub>'+base+sub+'</msub>';
-            if(sup)return isBig?'<mover>'+base+sup+'</mover>':'<msup>'+base+sup+'</msup>';
-            return base;
-          }
-          function seq(stop){
-            let out='';
-            while(i<n){skip();if(i>=n||(stop&&src[i]===stop))break;out+=atom(true);}
-            return out;
-          }
-          return seq(null);
-        }
-        function texInner(s){return texToMathML(s);}
-        function showMathML(el,tex){
-          try{
-            el.innerHTML='<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow>'+texToMathML(tex)+'</mrow></math>';
-          }catch(e){
-            el.textContent=tex;
-          }
-        }
-        // KaTeX 排版用到的每种字体（字形、粗细、字号、字族）及其文字，用于确认这些字体已下载
-        function fontsUsedIn(root){
-          const used={};
-          root.querySelectorAll('span').forEach(function(s){
-            let t='';
-            s.childNodes.forEach(function(n){if(n.nodeType===3)t+=n.nodeValue;});
-            if(!t.trim())return;
-            const cs=getComputedStyle(s);
-            const f=cs.fontStyle+' '+cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily;
-            used[f]=(used[f]||'')+t;
-          });
-          return used;
-        }
-        let renderSeq=0;
-        window.renderMSnipLatex=function(tex){
-          window._last=tex;
-          const seq=++renderSeq;
-          const el=document.getElementById('wrap'), stage=document.getElementById('stage');
-          stage.innerHTML='';
-          if(!tex||!tex.trim()){el.innerHTML='<span class="empty">公式渲染预览</span>';return;}
-          let html=null;
-          if(window.katex&&window._katexCSS){
-            try{html=window.katex.renderToString(tex,{displayMode:true,throwOnError:false,strict:false});}catch(e){}
-          }
-          if(html===null){showMathML(el,tex);return;}
-          // KaTeX 字体按需从 CDN 下载，下载完之前用到它的字是隐形的（预览会先空白、再一个字一个字冒出来）：
-          // 先在隐藏暂存区排版，确认用到的字体都已就绪才换上；还在下载就先显示 MathML，下载完再换；下载失败则一直用 MathML
-          stage.innerHTML=html;
-          const used=fontsUsedIn(stage);
-          const fonts=Object.keys(used);
-          if(fonts.every(function(f){try{return document.fonts.check(f,used[f]);}catch(e){return true;}})){
-            stage.innerHTML='';el.innerHTML=html;return;
-          }
-          showMathML(el,tex);
-          Promise.all(fonts.map(function(f){return document.fonts.load(f,used[f]);})).then(function(faces){
-            if(seq!==renderSeq)return;
-            stage.innerHTML='';
-            const failed=faces.some(function(list){return list.some(function(face){return face.status==='error';});});
-            if(!failed)el.innerHTML=html;
-          },function(){if(seq===renderSeq)stage.innerHTML='';});
-        };
-      })();
-    </script></body></html>
-    """#
+<!doctype html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box;margin:0;padding:0}html,body{width:100%;height:100%;background:transparent;font-family:-apple-system,BlinkMacSystemFont,sans-serif;overflow:auto}#wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:12px 16px;color:#141923}.katex-display{margin:0!important}.katex,math{font-size:1.36em}.empty{font-size:12px;color:#798395}html[data-theme="dark"] #wrap{color:#eef2f7}html[data-theme="dark"] .empty{color:#8b95a5}#stage{position:absolute;left:-9999px;top:0;visibility:hidden}</style></head><body><div id="wrap"><span class="empty">公式渲染预览</span></div><div id="stage" aria-hidden="true"></div><script>(function(){
+function rerender(){if(window.katex&&window._katexCSS&&window._last!==undefined)window.renderMSnipLatex(window._last);}
+setTimeout(function(){
+var css=document.createElement('link');css.rel='stylesheet';css.href='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';css.integrity='sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+';css.crossOrigin='anonymous';css.onload=function(){window._katexCSS=true;rerender();};document.head.appendChild(css);
+var js=document.createElement('script');js.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';js.async=true;js.integrity='sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg';js.crossOrigin='anonymous';js.onload=rerender;document.head.appendChild(js);
+},0);
+const SYM={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ϵ',varepsilon:'ε',zeta:'ζ',eta:'η',theta:'θ',vartheta:'ϑ',iota:'ι',kappa:'κ',lambda:'λ',mu:'μ',nu:'ν',xi:'ξ',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',upsilon:'υ',phi:'ϕ',varphi:'φ',chi:'χ',psi:'ψ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Lambda:'Λ',Xi:'Ξ',Pi:'Π',Sigma:'Σ',Upsilon:'Υ',Phi:'Φ',Psi:'Ψ',Omega:'Ω',infty:'∞',partial:'∂',nabla:'∇',pm:'±',mp:'∓',times:'×',div:'÷',cdot:'⋅',cdots:'⋯',ldots:'…',dots:'…',vdots:'⋮',ddots:'⋱',leq:'≤',le:'≤',geq:'≥',ge:'≥',neq:'≠',ne:'≠',approx:'≈',equiv:'≡',sim:'∼',simeq:'≃',propto:'∝',in:'∈',notin:'∉',subset:'⊂',subseteq:'⊆',supset:'⊃',supseteq:'⊇',cup:'∪',cap:'∩',emptyset:'∅',forall:'∀',exists:'∃',neg:'¬',land:'∧',lor:'∨',to:'→',rightarrow:'→',leftarrow:'←',leftrightarrow:'↔',Rightarrow:'⇒',Leftarrow:'⇐',Leftrightarrow:'⇔',mapsto:'↦',sum:'∑',prod:'∏',coprod:'∐',int:'∫',iint:'∬',iiint:'∭',oint:'∮',prime:'′',angle:'∠',perp:'⊥',parallel:'∥',triangle:'△',star:'⋆',circ:'∘',bullet:'∙',oplus:'⊕',otimes:'⊗'};
+const BIG=new Set(['sum','prod','coprod','lim','sup','inf','max','min']);
+const FN=new Set(['sin','cos','tan','cot','sec','csc','arcsin','arccos','arctan','sinh','cosh','tanh','ln','log','exp','lim','max','min','sup','inf','det','gcd','deg','dim','ker','arg','mod']);
+const ACC={hat:'^',widehat:'^',bar:'¯',overline:'¯',vec:'→',overrightarrow:'→',tilde:'~',widetilde:'~',dot:'˙',ddot:'¨'};
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function texToMathML(src){
+let i=0,n=src.length;
+function skip(){while(i<n&&/\s/.test(src[i]))i++;}
+function grp(){skip();if(i>=n)return '<mrow></mrow>';if(src[i]==='{'){i++;let r=seq('}');if(src[i]==='}')i++;return '<mrow>'+r+'</mrow>';}return atom(false);}
+function brk(){skip();if(src[i]!=='[')return null;i++;let s='';while(i<n&&src[i]!==']')s+=src[i++];if(src[i]===']')i++;return '<mrow>'+texInner(s)+'</mrow>';}
+function env(name){
+const tag='\\end{'+name+'}',idx=src.indexOf(tag,i),body=idx>=0?src.slice(i,idx):src.slice(i);
+i=idx>=0?idx+tag.length:n;
+const rows=body.split(/\\\\/).filter(r=>r.trim().length>0).map(r=>'<mtr>'+r.split('&').map(c=>'<mtd>'+texInner(c)+'</mtd>').join('')+'</mtr>').join('');
+const tbl='<mtable>'+rows+'</mtable>';
+if(name==='pmatrix')return '<mrow><mo>(</mo>'+tbl+'<mo>)</mo></mrow>';
+if(name==='bmatrix')return '<mrow><mo>[</mo>'+tbl+'<mo>]</mo></mrow>';
+if(name==='vmatrix')return '<mrow><mo>|</mo>'+tbl+'<mo>|</mo></mrow>';
+if(name==='cases')return '<mrow><mo>{</mo>'+tbl+'</mrow>';
+return tbl;
+}
+function atom(withScripts){
+skip();if(i>=n)return '';
+let base='',isBig=false,c=src[i];
+if(c==='{'){base=grp();}
+else if(c==='\\'){
+i++;if(i>=n)return '';
+if(!/[a-zA-Z]/.test(src[i])){const ch=src[i++];base=(ch===' '||ch===','||ch===';'||ch===':')?'<mspace width="0.22em"/>':(ch==='{'||ch==='}'||ch==='|')?'<mo>'+esc(ch)+'</mo>':'<mtext>'+esc(ch)+'</mtext>';}
+else{
+let cmd='';while(i<n&&/[a-zA-Z]/.test(src[i]))cmd+=src[i++];
+if(cmd==='left'||cmd==='right'){skip();let d=i<n?src[i++]:'';if(d==='\\'&&i<n)d=src[i++];base=(d==='.')?'':'<mo stretchy="true">'+esc(d)+'</mo>';}
+else if(cmd==='frac'||cmd==='dfrac'||cmd==='tfrac'){let a=grp(),b=grp();base='<mfrac>'+a+b+'</mfrac>';}
+else if(cmd==='binom'){let a=grp(),b=grp();base='<mrow><mo>(</mo><mfrac linethickness="0">'+a+b+'</mfrac><mo>)</mo></mrow>';}
+else if(cmd==='sqrt'){let deg=brk(),rad=grp();base=deg?'<mroot>'+rad+deg+'</mroot>':'<msqrt>'+rad+'</msqrt>';}
+else if(cmd==='text'||cmd==='mathrm'||cmd==='operatorname'){skip();if(src[i]==='{'){i++;let t='';while(i<n&&src[i]!=='}')t+=src[i++];if(src[i]==='}')i++;base='<mtext>'+esc(t)+'</mtext>';}else base=grp();}
+else if(cmd==='mathbf'||cmd==='boldsymbol'||cmd==='mathbb'||cmd==='mathcal'){base='<mstyle mathvariant="'+(cmd==='mathbb'?'double-struck':cmd==='mathcal'?'script':'bold')+'">'+grp()+'</mstyle>';}
+else if(cmd==='begin'){skip();let en='';if(src[i]==='{'){i++;while(i<n&&src[i]!=='}')en+=src[i++];if(src[i]==='}')i++;}base=env(en);}
+else if(ACC[cmd]){base='<mover accent="true">'+grp()+'<mo>'+ACC[cmd]+'</mo></mover>';}
+else if(FN.has(cmd)){isBig=BIG.has(cmd);base='<mo movablelimits="false">'+cmd+'</mo>';}
+else if(SYM[cmd]){isBig=BIG.has(cmd);const v=SYM[cmd];base=/[α-ωΑ-Ω∂∇∞]/.test(v)?'<mi>'+v+'</mi>':'<mo>'+v+'</mo>';}
+else base='<mi>'+esc(cmd)+'</mi>';
+}
+}else if(/[0-9]/.test(c)){let num='';while(i<n&&/[0-9.]/.test(src[i]))num+=src[i++];base='<mn>'+num+'</mn>';}
+else if(/[a-zA-Z]/.test(c)){i++;base='<mi>'+c+'</mi>';}
+else{i++;base='<mo>'+esc(c)+'</mo>';}
+if(!withScripts)return base;
+let sub=null,sup=null;
+for(let k=0;k<2;k++){skip();if(src[i]==='_'&&!sub){i++;sub=grp();}else if(src[i]==='^'&&!sup){i++;sup=grp();}else if(src[i]==="'"&&!sup){let p='';while(src[i]==="'"){p+='′';i++;}sup='<mo>'+p+'</mo>';}}
+if(sub&&sup)return isBig?'<munderover>'+base+sub+sup+'</munderover>':'<msubsup>'+base+sub+sup+'</msubsup>';
+if(sub)return isBig?'<munder>'+base+sub+'</munder>':'<msub>'+base+sub+'</msub>';
+if(sup)return isBig?'<mover>'+base+sup+'</mover>':'<msup>'+base+sup+'</msup>';
+return base;
+}
+function seq(stop){let out='';while(i<n){skip();if(i>=n||(stop&&src[i]===stop))break;out+=atom(true);}return out;}
+return seq(null);
+}
+function texInner(s){return texToMathML(s);}
+function showMathML(el,tex){try{el.innerHTML='<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow>'+texToMathML(tex)+'</mrow></math>';}catch(e){el.textContent=tex;}}
+function fontsUsedIn(root){const used={};root.querySelectorAll('span').forEach(function(s){let t='';s.childNodes.forEach(function(n){if(n.nodeType===3)t+=n.nodeValue;});if(!t.trim())return;const cs=getComputedStyle(s);const f=cs.fontStyle+' '+cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily;used[f]=(used[f]||'')+t;});return used;}
+let renderSeq=0;
+window.renderMSnipLatex=function(tex){
+window._last=tex;const seq=++renderSeq;const el=document.getElementById('wrap'),stage=document.getElementById('stage');stage.innerHTML='';
+if(!tex||!tex.trim()){el.innerHTML='<span class="empty">公式渲染预览</span>';return;}
+let html=null;if(window.katex&&window._katexCSS){try{html=window.katex.renderToString(tex,{displayMode:true,throwOnError:false,strict:false});}catch(e){}}
+if(html===null){showMathML(el,tex);return;}
+stage.innerHTML=html;const used=fontsUsedIn(stage),fonts=Object.keys(used);
+if(fonts.every(function(f){try{return document.fonts.check(f,used[f]);}catch(e){return true;}})){stage.innerHTML='';el.innerHTML=html;return;}
+showMathML(el,tex);
+Promise.all(fonts.map(function(f){return document.fonts.load(f,used[f]);})).then(function(faces){if(seq!==renderSeq)return;stage.innerHTML='';const failed=faces.some(function(list){return list.some(function(face){return face.status==='error';});});if(!failed)el.innerHTML=html;},function(){if(seq===renderSeq)stage.innerHTML='';});
+};
+})();</script></body></html>
+"""#
 }

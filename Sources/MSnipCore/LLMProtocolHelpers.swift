@@ -164,7 +164,7 @@ public enum LLMProtocolHelpers {
                 }
             }
         }
-        return Array(Set(ids)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        return Array(Set(ids)).compactSorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     private static func stripTrailingSlashes(_ raw: String) -> String {

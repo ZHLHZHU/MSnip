@@ -89,11 +89,11 @@ final class PinHoverCoordinator {
         guard needsWindowServerQuery else { return }
 
         let topWin = NSWindow.windowNumber(at: mouse, belowWindowWithWindowNumber: 0)
-        var pinWindowNumbers = Set<Int>()
+        var pinWindowNumbers: [Int] = []
         pinWindowNumbers.reserveCapacity(pins.count * 2)
         for pin in pins where pin.isVisible {
-            pinWindowNumbers.insert(pin.windowNumber)
-            if pin.hoverBarPanel.isVisible { pinWindowNumbers.insert(pin.hoverBarPanel.windowNumber) }
+            pinWindowNumbers.append(pin.windowNumber)
+            if pin.hoverBarPanel.isVisible { pinWindowNumbers.append(pin.hoverBarPanel.windowNumber) }
         }
 
         for pin in pins {
@@ -161,7 +161,7 @@ extension PinWindow {
         reconcileHover(mouse: mouse, topWindowNumber: topWin, allPinWindowNumbers: [])
     }
 
-    func reconcileHover(mouse: NSPoint, topWindowNumber topWin: Int, allPinWindowNumbers: Set<Int>) {
+    func reconcileHover(mouse: NSPoint, topWindowNumber topWin: Int, allPinWindowNumbers: [Int]) {
         if isActivelyDraggingOrResizing { return }
         guard isHoverBarAllowed else {
             if isMouseInPin || isMouseInHoverBar || hoverBarPanel.isVisible {

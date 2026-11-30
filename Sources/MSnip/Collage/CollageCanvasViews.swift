@@ -583,7 +583,7 @@ extension CollageStudioController {
             }
         }
 
-        func layoutBody() -> CGFloat {
+        @inline(never) func layoutBody() -> CGFloat {
             var cy = sp.top
             if !isPDF {
                 section(layoutHeader, &cy)

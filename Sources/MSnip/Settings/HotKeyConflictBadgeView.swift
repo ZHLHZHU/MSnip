@@ -114,7 +114,7 @@ final class ShortcutConflictUIState {
     var priorityPermBtn: GeekButton?
     var snapshot: HotKeyConflictSnapshot = .empty
     var pendingForceCombo: KeyCombo?
-    var failedHotKeyActionsProvider: (() -> Set<GlobalHotKeyAction>)?
+    var failedHotKeyActionsProvider: (() -> [GlobalHotKeyAction])?
     let liveDetective = HotKeyLiveDetective()
 }
 

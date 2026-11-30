@@ -94,16 +94,19 @@ public enum MSnipL10n {
 
     /// 模板用到的参数序号（`%@ %@` 与 `%2$@ %1$@` 都是 [1, 2]），用于校验译文与原文的占位符一致
     public static func placeholderSignature(_ template: String) -> [Int] {
-        var used = Set<Int>()
+        var used: [Int] = []
         var sequential = 0
         for token in tokenize(template) {
             switch token {
             case .text: break
-            case .next: sequential += 1; used.insert(sequential)
-            case .position(let n): used.insert(n)
+            case .next:
+                sequential += 1
+                if !used.contains(sequential) { used.append(sequential) }
+            case .position(let n):
+                if !used.contains(n) { used.append(n) }
             }
         }
-        return used.sorted()
+        return used.compactSorted()
     }
 
     private enum Token { case text(Substring), next, position(Int) }

@@ -397,9 +397,13 @@ enum ScrollOverlapVerifier {
             let sc = score1D(at: cDy, rowStep: 2)
             if sc < .greatestFiniteMagnitude {
                 if topCands.count < 5 {
-                    topCands.append((cDy, sc)); topCands.sort { $0.sc < $1.sc }
+                    topCands.append((cDy, sc))
+                    var j = topCands.count - 1
+                    while j > 0 && topCands[j].sc < topCands[j - 1].sc { topCands.swapAt(j, j - 1); j -= 1 }
                 } else if sc < topCands[4].sc {
-                    topCands[4] = (cDy, sc); topCands.sort { $0.sc < $1.sc }
+                    topCands[4] = (cDy, sc)
+                    var j = 4
+                    while j > 0 && topCands[j].sc < topCands[j - 1].sc { topCands.swapAt(j, j - 1); j -= 1 }
                 }
             }
             cDy += 2
@@ -417,7 +421,7 @@ enum ScrollOverlapVerifier {
                 fineCands.append((localBestDy, localBestSc))
             }
         }
-        fineCands.sort { $0.sc < $1.sc }
+        fineCands.compactSort { $0.sc < $1.sc }
         guard !fineCands.isEmpty else { return nil }
 
         // 2D 纹理像素精校：用 ±1px 亚像素容差做准入核验，再用无模糊精确误差 exactErr（辅以全行 1D 分数破平）锁定 0px 峰值

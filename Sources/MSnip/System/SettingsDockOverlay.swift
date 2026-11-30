@@ -246,9 +246,7 @@ final class SettingsDockOverlay {
         let primaryH = NSScreen.screens.first?.frame.height ?? 0
         guard primaryH > 0 else { return nil }
         let selfPID = ProcessInfo.processInfo.processIdentifier
-        let sysSettingsPIDs = Set(
-            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").map(\.processIdentifier)
-        )
+        let sysSettingsPIDs = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").map(\.processIdentifier)
         let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
 
         var occludersAbove: [CGRect] = []

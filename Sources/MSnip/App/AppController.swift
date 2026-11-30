@@ -65,7 +65,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupUpdateChecker()
         hotKeyManager.apply(config: config)
         if config.hotKeysEnabled && !hotKeyManager.failedActions.isEmpty {
-            let names = hotKeyManager.failedActions.map(\.rawValue).sorted().joined(separator: ", ")
+            let names = hotKeyManager.failedActions.map(\.rawValue).compactSorted().joined(separator: ", ")
             MSnipLog.warning(.hotkey, "\(hotKeyManager.failedActions.count) global hotkey(s) failed to register: \(names)")
             ToastHUD.show(message: L("⚠ %@ 项全局快捷键注册冲突", hotKeyManager.failedActions.count), actionTitle: L("查看冲突 ›")) { [weak self] in
                 self?.openShortcutsSettings()

@@ -333,7 +333,7 @@ public enum TranslationLanguageCatalog {
         for c in extendedCodes {
             if let e = buildEntry(c, common: false) { rest.append(e) }
         }
-        rest.sort { $0.localizedName.localizedStandardCompare($1.localizedName) == .orderedAscending }
+        rest.compactSort { $0.localizedName.localizedStandardCompare($1.localizedName) == .orderedAscending }
         built.append(contentsOf: rest)
         return built
     }()

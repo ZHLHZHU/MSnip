@@ -20,11 +20,12 @@ public enum OCRLayoutMode: String, CaseIterable, Codable, Sendable {
 
 /// 纯算法 OCR 阅读顺序重排、双栏识别、代码缩进保留与中英文智能段落合并器（零外部依赖）
 public enum OCRTextFormatter {
-    private static let invisibleScalars: Set<UInt32> = [0x200B, 0x200C, 0x200D, 0xFEFF]
-
     /// 清理零宽不可见脏字符与多余首尾空白
     public static func sanitizeLine(_ raw: String) -> String {
-        let filtered = String(raw.unicodeScalars.filter { !invisibleScalars.contains($0.value) })
+        let filtered = String(raw.unicodeScalars.filter {
+            let v = $0.value
+            return !((v >= 0x200B && v <= 0x200D) || v == 0xFEFF)
+        })
         return filtered.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -36,7 +37,7 @@ public enum OCRTextFormatter {
         }
         guard !cleaned.isEmpty else { return [] }
 
-        let byTop = cleaned.sorted { a, b in
+        let byTop = cleaned.compactSorted { a, b in
             if abs(a.box.midY - b.box.midY) > 0.005 {
                 return a.box.midY > b.box.midY
             }
@@ -81,8 +82,8 @@ public enum OCRTextFormatter {
             }
         }
 
-        buckets.sort { $0.midY > $1.midY }
-        return buckets.map { b in b.items.sorted { $0.box.minX < $1.box.minX } }
+        buckets.compactSort { $0.midY > $1.midY }
+        return buckets.map { b in b.items.compactSorted { $0.box.minX < $1.box.minX } }
     }
 
     public static func format(_ items: [OCRLineObservation], mode: OCRLayoutMode) -> String {
@@ -164,7 +165,7 @@ public enum OCRTextFormatter {
     /// 保持原行时按左边界偏移量还原代码/列表层级缩进（小偏差归零，明显阶梯缩进补齐空格）
     private static func formatPreservedLinesWithIndentation(_ rows: [(minX: CGFloat, height: CGFloat, text: String)]) -> String {
         guard rows.count >= 2 else { return rows.first?.text ?? "" }
-        let sortedH = rows.map(\.height).sorted()
+        let sortedH = rows.map(\.height).compactSorted()
         let medH = max(0.008, sortedH[sortedH.count / 2])
         let baseLeft = rows.map(\.minX).min() ?? 0
         let charUnit = medH * 0.52
@@ -439,7 +440,7 @@ public enum OCRTableFormatter {
         let visualRows = OCRTextFormatter.groupIntoVisualRows(observations)
         guard visualRows.count >= 2 else { return nil }
 
-        let allHeights = observations.map(\.box.height).filter { $0 > 0.002 }.sorted()
+        let allHeights = observations.map(\.box.height).filter { $0 > 0.002 }.compactSorted()
         let medH = allHeights.isEmpty ? 0.025 : allHeights[allHeights.count / 2]
         let cellSplitGap = max(0.025, medH * 1.15)
 
@@ -471,7 +472,7 @@ public enum OCRTableFormatter {
         }
 
         // 2) 对全部单元格的左边界进行一维聚类，构建列槽中心
-        let allStarts = rowCells.flatMap { $0.map(\.minX) }.sorted()
+        let allStarts = rowCells.flatMap { $0.map(\.minX) }.compactSorted()
         let colTol = max(0.045, medH * 1.55)
         var colAnchors: [CGFloat] = []
         var colCounts: [Int] = []
@@ -493,7 +494,7 @@ public enum OCRTableFormatter {
         var populatedMultiColRows = 0
         for cells in rowCells {
             var line = Array(repeating: "", count: colCount)
-            var usedCols = Set<Int>()
+            var usedCols: [Int] = []
             for cell in cells {
                 var bestCol = 0
                 var bestDist = CGFloat.greatestFiniteMagnitude
@@ -506,7 +507,7 @@ public enum OCRTableFormatter {
                 } else {
                     line[bestCol] += OCRTextFormatter.smartInlineJoiner(left: line[bestCol], right: cell.text) + cell.text
                 }
-                usedCols.insert(bestCol)
+                if !usedCols.contains(bestCol) { usedCols.append(bestCol) }
             }
             if usedCols.count >= 2 { populatedMultiColRows += 1 }
             grid.append(line)
@@ -621,7 +622,7 @@ public enum SensitiveTextDetector {
             }
         }
         guard !rawMatches.isEmpty else { return [] }
-        rawMatches.sort { a, b in
+        rawMatches.compactSort { a, b in
             if a.range.lowerBound != b.range.lowerBound { return a.range.lowerBound < b.range.lowerBound }
             return a.range.upperBound > b.range.upperBound
         }

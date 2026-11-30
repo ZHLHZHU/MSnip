@@ -241,7 +241,7 @@ public enum HotKeyConflictCatalog {
             ))
         }
 
-        return results.sorted { $0.severity > $1.severity }
+        return results.compactSorted { $0.severity > $1.severity }
     }
 
     /// 为指定动作推荐一个当前完全零冲突的左手顺手组合键

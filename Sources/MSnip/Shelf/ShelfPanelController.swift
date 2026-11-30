@@ -442,7 +442,7 @@ extension ShelfPanelController {
     func populateCards(_ items: [ShelfCardItem]) {
         guard let stripView, let scrollView else { return }
         activeHoveredCard = nil
-        let validIDs = Set(items.map(\.id))
+        let validIDs = items.map(\.id)
         selectedItemIDs.removeAll { !validIDs.contains($0) }
         stripView.subviews.forEach { $0.removeFromSuperview() }
         railView?.itemCount = items.count

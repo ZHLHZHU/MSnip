@@ -293,8 +293,7 @@ public struct KeyCombo: Codable, Equatable, Hashable, Sendable {
     public static func from(event: NSEvent) -> KeyCombo? {
         let code = UInt32(event.keyCode)
         // 忽略纯修饰键与 Esc / Delete / Return
-        let pureModifiers: Set<UInt32> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
-        guard !pureModifiers.contains(code), code != 53, code != 51, code != 117, code != 36, code != 76 else {
+        guard !(54...63).contains(code), code != 53, code != 51, code != 117, code != 36, code != 76 else {
             return nil
         }
 

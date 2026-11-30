@@ -432,8 +432,7 @@ enum VisionLLMOCRService {
                 if useStream {
                     return try await LLMTranslator.consumeSSEStream(
                         request: r,
-                        extractDelta: LLMProtocolHelpers.parseOpenAIResponsesSSEChunk,
-                        fallbackExtract: LLMProtocolHelpers.extractOpenAIResponsesText,
+                        format: .openAIResponses,
                         onChunk: nil
                     )
                 }

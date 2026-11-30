@@ -10,7 +10,7 @@ extension VisualDetector {
         // 内嵌网页/弹出面板的页眉和宿主同色时，采用系统给的上下界；窗口内部仍须有可见侧边。
         let panes = semanticFrames.filter {
             $0.contains(point) && bounds.contains($0) && isPanelShape($0) && $0.width <= bounds.width * 0.75
-        }.sorted { $0.width * $0.height < $1.width * $1.height }
+        }.compactSorted { $0.width * $0.height < $1.width * $1.height }
         var panel = probe.frame(at: point)
         for pane in panes where probe.hasVisibleSides(pane) {
             guard let current = panel else { panel = pane; continue }

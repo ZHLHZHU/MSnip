@@ -111,7 +111,7 @@ public enum OCRImagePreprocessor {
                 rs.append(r); gs.append(g); bs.append(b)
             }
         }
-        rs.sort(); gs.sort(); bs.sort()
+        rs.compactSort(); gs.compactSort(); bs.compactSort()
         let mid = rs.count / 2
         return (CGFloat(rs[mid]) / 255.0, CGFloat(gs[mid]) / 255.0, CGFloat(bs[mid]) / 255.0)
     }

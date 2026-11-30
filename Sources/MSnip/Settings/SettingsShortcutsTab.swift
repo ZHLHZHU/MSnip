@@ -420,8 +420,7 @@ extension TranslationSettingsWindow {
     }
 
     private func handleCanvasKeyRecordingEvent(_ event: NSEvent, for action: CanvasAction) -> Bool {
-        let pureModifiers: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
-        if pureModifiers.contains(event.keyCode) { return true }
+        if (54...63).contains(event.keyCode) { return true }
         if event.keyCode == 53 { cancelInlineHotKeyRecording(restoreHotKeys: false); return true }
         if event.keyCode == 51 || event.keyCode == 117 {
             onAppConfigMutated? { $0.resetCanvasKey(for: action) }

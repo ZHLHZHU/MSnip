@@ -347,10 +347,12 @@ for px in [16, 32, 64, 128, 256, 512, 1024] {
 }
 
 if outPath.hasSuffix(".icns") {
-    // 严格去重写入 macOS 12+ 全尺寸 PNG 图标块（不重复写入字节相同的 ic13/ic14 冗余副本）
+    // 仅写入纯现代 PNG 图标块（macOS 14+ IconServices 自动由 ic11/ic12 高质量派生 16@1x 与 32@1x）：
+    // - 不写 icp4/icp5：macOS 对小尺寸 icp4/icp5 内嵌 PNG 会误按旧位图解码导致活动监视器等处花屏；
+    // - 不写 ic04/ic05：规避 macOS 26+ 为旧式 ARGB 1x 图标强加灰色内缩底框；
+    // - 不重复写入与 ic08/ic09 字节完全相同的 ic13/ic14 冗余副本。
     let icnsChunks: [(String, Int)] = [
-        ("icp4", 16), ("icp5", 32), ("ic11", 32), ("ic12", 64),
-        ("ic07", 128), ("ic08", 256), ("ic09", 512), ("ic10", 1024)
+        ("ic11", 32), ("ic12", 64), ("ic07", 128), ("ic08", 256), ("ic09", 512), ("ic10", 1024)
     ]
     var body = Data()
     for (tag, px) in icnsChunks {

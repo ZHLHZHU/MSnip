@@ -143,4 +143,14 @@ func testWindowCapsuleAndRecordingHUD() {
     )
     check(draftLaser.isVisible(at: 10.0, fadeDuration: 2.6), "拖拽草稿态的渐隐笔迹在松手前不应超时消失")
     check(draftLaser.opacity(at: 10.0, fadeDuration: 2.6) == 1.0, "拖拽草稿态的不透明度应保持 1.0")
+
+    // 验证 CompactSort 边界、逆序与等键稳定性（与 Swift 标准库 Timsort 语义一致）
+    check(([Int]()).compactSorted().isEmpty, "CompactSort 空数组应返回空")
+    check([42].compactSorted() == [42], "CompactSort 单元素数组应保持不变")
+    var rev = [9, 7, 5, 3, 1, 8, 6, 4, 2, 0]
+    rev.compactSort()
+    check(rev == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "CompactSort 应对乱序数组精确升序排列")
+    let pairs = [(2, "a"), (1, "b"), (2, "c"), (1, "d"), (2, "e"), (0, "f"), (1, "g")]
+    let stable = pairs.compactSorted { $0.0 < $1.0 }
+    check(stable.map(\.1) == ["f", "b", "d", "g", "a", "c", "e"], "CompactSort 必须严格保持相等元素的原始相对顺序")
 }

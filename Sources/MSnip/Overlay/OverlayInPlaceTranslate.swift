@@ -445,7 +445,7 @@ private enum InPlaceTranslateRenderer {
             let c = sampler.sampleRGB(px: px, py: py)
             rs.append(c.0); gs.append(c.1); bs.append(c.2)
         }
-        rs.sort(); gs.sort(); bs.sort()
+        rs.compactSort(); gs.compactSort(); bs.compactSort()
         let m = rs.count / 2
         return (rs[m], gs[m], bs[m])
     }

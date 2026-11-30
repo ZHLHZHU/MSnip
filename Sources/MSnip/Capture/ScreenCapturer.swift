@@ -247,7 +247,7 @@ enum ScreenCapturer {
                 if !refreshedSpecs.isEmpty { capturedPairs = await captureBatch(refreshedSpecs) }
             }
         }
-        return capturedPairs.sorted { $0.0 < $1.0 }.map { ScreenSnapshot(screen: screens[$0.0], displayID: $0.1, cgImage: $0.2) }
+        return capturedPairs.compactSorted { $0.0 < $1.0 }.map { ScreenSnapshot(screen: screens[$0.0], displayID: $0.1, cgImage: $0.2) }
     }
 
     @MainActor

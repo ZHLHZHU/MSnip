@@ -42,6 +42,7 @@ xattr -cr "$DEST_APP" 2>/dev/null || true
 # 移除 dist/MSnip.app 防止 LaunchServices / 系统设置将权限绑定到编译临时目录
 "$LSREGISTER" -u "$SRC_APP" 2>/dev/null || true
 rm -rf "$SRC_APP"
+touch "$DEST_APP"
 "$LSREGISTER" -f "$DEST_APP" 2>/dev/null || true
 
 echo "==> 启动 ${DEST_APP} ..."

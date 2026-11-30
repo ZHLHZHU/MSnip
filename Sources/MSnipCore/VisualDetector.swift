@@ -164,7 +164,7 @@ public enum VisualDetector {
         let valid = rects.filter {
             $0.width >= minSize && $0.height >= minSize && $0.width.isFinite && $0.height.isFinite
         }
-        let sorted = valid.sorted { ($0.width * $0.height) < ($1.width * $1.height) }
+        let sorted = valid.compactSorted { ($0.width * $0.height) < ($1.width * $1.height) }
 
         var result: [CGRect] = []
         for r in sorted {

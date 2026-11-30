@@ -221,7 +221,7 @@ public enum ImageCollageStitcher {
             : ((customBackgroundColor ?? effectiveBg.rgbaColor)?.relativeLuminance ?? 1.0) < 0.42
 
         // 统一按中位页宽归一化各页视觉宽度（595..1120pt），彻底消除 1x/2x/手机原图混排时 PDF 页宽忽大忽小
-        let sortedRawW = valid.map { CGFloat($0.width) * 0.5 }.sorted()
+        let sortedRawW = valid.map { CGFloat($0.width) * 0.5 }.compactSorted()
         let uniformImgW = min(1120.0, max(595.0, sortedRawW[sortedRawW.count / 2]))
         for (idx, img) in valid.enumerated() {
             let pixelSize = CGSize(width: img.width, height: img.height)
@@ -329,7 +329,7 @@ public enum ImageCollageStitcher {
         switch options.layout {
         case .horizontal:
             if align == .uniformFill {
-                let refH = min(maxRefSide, max(64, valid.map(\.height).sorted()[valid.count / 2]))
+                let refH = min(maxRefSide, max(64, valid.map(\.height).compactSorted()[valid.count / 2]))
                 var curX = pad
                 for img in valid {
                     let w = max(16, Int((Double(img.width) * Double(refH) / Double(img.height)).rounded()))
@@ -348,7 +348,7 @@ public enum ImageCollageStitcher {
             }
         case .vertical:
             if align == .uniformFill {
-                let refW = min(maxRefSide, max(64, valid.map(\.width).sorted()[valid.count / 2]))
+                let refW = min(maxRefSide, max(64, valid.map(\.width).compactSorted()[valid.count / 2]))
                 var curY = pad
                 for img in valid {
                     let h = max(16, Int((Double(img.height) * Double(refW) / Double(img.width)).rounded()))
@@ -368,8 +368,8 @@ public enum ImageCollageStitcher {
         case .grid:
             let cols = min(max(1, valid.count), min(4, max(2, options.gridColumns)))
             let rows = (valid.count + cols - 1) / cols
-            let cellW = min(maxRefSide / max(1, cols), max(120, valid.map(\.width).sorted()[valid.count / 2]))
-            let medRatio = min(1.8, max(0.45, valid.map { Double($0.height) / Double(max(1, $0.width)) }.sorted()[valid.count / 2]))
+            let cellW = min(maxRefSide / max(1, cols), max(120, valid.map(\.width).compactSorted()[valid.count / 2]))
+            let medRatio = min(1.8, max(0.45, valid.map { Double($0.height) / Double(max(1, $0.width)) }.compactSorted()[valid.count / 2]))
             let cellH = max(80, Int((Double(cellW) * medRatio).rounded()))
             rects = (0..<valid.count).map { CGRect(x: pad + ($0 % cols) * (cellW + gap), y: pad + ($0 / cols) * (cellH + gap), width: cellW, height: cellH) }
             rawW = pad * 2 + cols * cellW + (cols - 1) * gap; rawH = pad * 2 + rows * cellH + (rows - 1) * gap

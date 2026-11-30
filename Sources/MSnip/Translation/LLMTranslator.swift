@@ -128,19 +128,7 @@ enum LLMTranslator {
         }
 
         func executeOpenAI(_ request: URLRequest) async throws -> String {
-            if stream {
-                return try await consumeSSEStream(
-                    request: request,
-                    extractDelta: LLMProtocolHelpers.parseOpenAISSEChunk,
-                    fallbackExtract: LLMProtocolHelpers.extractOpenAIResponseText,
-                    onChunk: onChunk
-                )
-            }
-            let (data, resp) = try await URLSession.shared.data(for: request)
-            try validateHTTP(resp, data: data)
-            if let cleaned = LLMProtocolHelpers.extractOpenAIResponseText(from: data) { return cleaned }
-            if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw LLMError.httpError(200, err) }
-            throw LLMError.emptyResponse
+            try await executeRequest(request, format: .openAIChat, stream: stream, onChunk: onChunk)
         }
 
         do {
@@ -184,19 +172,7 @@ enum LLMTranslator {
             "messages": [["role": "user", "content": user]]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        if stream {
-            return try await consumeSSEStream(
-                request: req,
-                extractDelta: LLMProtocolHelpers.parseAnthropicSSEChunk,
-                fallbackExtract: LLMProtocolHelpers.extractAnthropicResponseText,
-                onChunk: onChunk
-            )
-        }
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        try validateHTTP(resp, data: data)
-        if let cleaned = LLMProtocolHelpers.extractAnthropicResponseText(from: data) { return cleaned }
-        if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw LLMError.httpError(200, err) }
-        throw LLMError.emptyResponse
+        return try await executeRequest(req, format: .anthropic, stream: stream, onChunk: onChunk)
     }
 
     private static func callGemini(
@@ -225,19 +201,7 @@ enum LLMTranslator {
             "contents": [["parts": [["text": user]]]]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        if stream {
-            return try await consumeSSEStream(
-                request: req,
-                extractDelta: LLMProtocolHelpers.parseGeminiSSEChunk,
-                fallbackExtract: LLMProtocolHelpers.extractGeminiResponseText,
-                onChunk: onChunk
-            )
-        }
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        try validateHTTP(resp, data: data)
-        if let cleaned = LLMProtocolHelpers.extractGeminiResponseText(from: data) { return cleaned }
-        if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw LLMError.httpError(200, err) }
-        throw LLMError.emptyResponse
+        return try await executeRequest(req, format: .gemini, stream: stream, onChunk: onChunk)
     }
 
     static func applyCustomHeaders(_ rawJSON: String, to req: inout URLRequest) {
@@ -299,19 +263,7 @@ extension LLMTranslator {
 
         func execute(useStream: Bool, includeTemp: Bool, includeStore: Bool) async throws -> String {
             let request = try makeRequest(useStream: useStream, includeTemp: includeTemp, includeStore: includeStore)
-            if useStream {
-                return try await consumeSSEStream(
-                    request: request,
-                    extractDelta: LLMProtocolHelpers.parseOpenAIResponsesSSEChunk,
-                    fallbackExtract: LLMProtocolHelpers.extractOpenAIResponsesText,
-                    onChunk: onChunk
-                )
-            }
-            let (data, resp) = try await URLSession.shared.data(for: request)
-            try validateHTTP(resp, data: data)
-            if let cleaned = LLMProtocolHelpers.extractOpenAIResponsesText(from: data) { return cleaned }
-            if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw LLMError.httpError(200, err) }
-            throw LLMError.emptyResponse
+            return try await executeRequest(request, format: .openAIResponses, stream: useStream, onChunk: onChunk)
         }
 
         do {
@@ -330,11 +282,50 @@ extension LLMTranslator {
         }
     }
 
+    enum SSEFormat: Sendable {
+        case openAIChat, openAIResponses, anthropic, gemini
+
+        func parseDelta(_ payload: String) -> String? {
+            switch self {
+            case .openAIChat:      return LLMProtocolHelpers.parseOpenAISSEChunk(payload)
+            case .openAIResponses: return LLMProtocolHelpers.parseOpenAIResponsesSSEChunk(payload)
+            case .anthropic:       return LLMProtocolHelpers.parseAnthropicSSEChunk(payload)
+            case .gemini:          return LLMProtocolHelpers.parseGeminiSSEChunk(payload)
+            }
+        }
+
+        func extractResponse(from data: Data) -> String? {
+            switch self {
+            case .openAIChat:      return LLMProtocolHelpers.extractOpenAIResponseText(from: data)
+            case .openAIResponses: return LLMProtocolHelpers.extractOpenAIResponsesText(from: data)
+            case .anthropic:       return LLMProtocolHelpers.extractAnthropicResponseText(from: data)
+            case .gemini:          return LLMProtocolHelpers.extractGeminiResponseText(from: data)
+            }
+        }
+    }
+
+    @inline(never)
+    static func executeRequest(
+        _ request: URLRequest,
+        format: SSEFormat,
+        stream: Bool,
+        onChunk: (@Sendable (String) -> Void)?
+    ) async throws -> String {
+        if stream {
+            return try await consumeSSEStream(request: request, format: format, onChunk: onChunk)
+        }
+        let (data, resp) = try await URLSession.shared.data(for: request)
+        try validateHTTP(resp, data: data)
+        if let cleaned = format.extractResponse(from: data) { return cleaned }
+        if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw LLMError.httpError(200, err) }
+        throw LLMError.emptyResponse
+    }
+
     /// 通用 SSE 流式消费器（40ms 合并节流；兼容只发 completed 事件或忽略 stream 直接返回 JSON 的网关）
+    @inline(never)
     static func consumeSSEStream(
         request: URLRequest,
-        extractDelta: (String) -> String?,
-        fallbackExtract: (Data) -> String?,
+        format: SSEFormat,
         onChunk: (@Sendable (String) -> Void)?
     ) async throws -> String {
         let (bytes, resp) = try await URLSession.shared.bytes(for: request)
@@ -351,7 +342,7 @@ extension LLMTranslator {
             if t.hasPrefix("data:") {
                 let payload = t.dropFirst(5).trimmingCharacters(in: .whitespaces)
                 if payload == "[DONE]" { break }
-                if let delta = extractDelta(payload), !delta.isEmpty {
+                if let delta = format.parseDelta(payload), !delta.isEmpty {
                     full += delta
                     let now = ProcessInfo.processInfo.systemUptime
                     if now - lastEmitAt >= 0.04 {
@@ -360,7 +351,7 @@ extension LLMTranslator {
                         if !visible.isEmpty { onChunk?(visible) }
                     }
                 } else if let d = payload.data(using: .utf8) {
-                    if full.isEmpty, let fb = fallbackExtract(d), !fb.isEmpty { doneFallback = fb }
+                    if full.isEmpty, let fb = format.extractResponse(from: d), !fb.isEmpty { doneFallback = fb }
                     if streamErr == nil { streamErr = LLMProtocolHelpers.extractErrorMessage(from: d) }
                 }
             } else if full.isEmpty && rawFallback.count < 65536 {
@@ -370,7 +361,7 @@ extension LLMTranslator {
         var cleaned = LLMProtocolHelpers.stripThinkingTags(full)
         if cleaned.isEmpty && !doneFallback.isEmpty { cleaned = doneFallback }
         if cleaned.isEmpty, let rawData = rawFallback.data(using: .utf8), !rawData.isEmpty {
-            if let fallback = fallbackExtract(rawData) { cleaned = fallback }
+            if let fallback = format.extractResponse(from: rawData) { cleaned = fallback }
             else if streamErr == nil { streamErr = LLMProtocolHelpers.extractErrorMessage(from: rawData) }
         }
         if cleaned.isEmpty {

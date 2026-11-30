@@ -191,7 +191,7 @@ enum HotKeyConflictScanner {
 
         // 将知名核心热键排在最前面，方便一眼扫视
         let unnamed = L("macOS 系统保留热键")
-        return entries.sorted { a, b in
+        return entries.compactSorted { a, b in
             let aNamed = (a.feature != unnamed)
             let bNamed = (b.feature != unnamed)
             if aNamed != bNamed { return aNamed }
@@ -218,7 +218,7 @@ enum HotKeyLiveProbeOutcome: Sendable {
 final class HotKeyLiveDetective {
     private(set) var isListening = false
 
-    private var baselineWindowIDs: Set<Int> = []
+    private var baselineWindowIDs: [Int] = []
     private var ownPID: pid_t = ProcessInfo.processInfo.processIdentifier
     private var activateObserver: NSObjectProtocol?
     private var pollTimer: Timer?
@@ -235,7 +235,7 @@ final class HotKeyLiveDetective {
         stop(notify: false)
         self.onFinish = onFinish
         self.ownPID = ProcessInfo.processInfo.processIdentifier
-        self.baselineWindowIDs = Set(Self.currentVisibleWindows().map(\.id))
+        self.baselineWindowIDs = Self.currentVisibleWindows().map(\.id)
         self.isListening = true
 
         activateObserver = NSWorkspace.shared.notificationCenter.addObserver(
