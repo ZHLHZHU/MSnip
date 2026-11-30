@@ -1349,7 +1349,6 @@
 
 /* Collage/CollageControls.swift */
 "拖动微调%@，双击恢复默认 (%@%@)" = "Drag to adjust %@, double-click to reset (%@%@)";
-"透明底" = "Clear";
 "加图" = "Add";
 "纯白" = "White";
 "柔灰" = "Soft Gray";
@@ -1361,8 +1360,6 @@
 "用放大镜从屏幕或截图中吸取任意背景色" = "Pick a background color from the screen with the magnifier";
 
 /* Collage/CollageImageLightbox.swift */
-"适应" = "Fit";
-"%@  ·  %@%（滚轮缩放 · 拖拽平移 · 双击 1:1 · Esc 关闭）" = "%@  ·  %@% (scroll to zoom · drag to pan · double-click for 1:1 · Esc to close)";
 
 /* Collage/CollageInlineEditor.swift */
 "返回" = "Back";
@@ -1395,7 +1392,6 @@
 "拼图与 PDF" = "Collage & PDF";
 "拼成一图" = "Collage";
 "多页 PDF" = "PDF Pages";
-"✓ 已复制当前预览图到剪贴板 · %@ × %@ px" = "✓ Copied the preview to the clipboard · %@ × %@ px";
 "粘贴剪贴板图片或文件 (⌘V)" = "Paste an image or file from the clipboard (⌘V)";
 "最近" = "Recent";
 "从最近截图中挑选添加" = "Add from recent screenshots";
@@ -1407,12 +1403,31 @@
 "3 列" = "3 cols";
 "4 列" = "4 cols";
 "留白与圆角" = "Spacing";
+"无法打开快速查看" = "Couldn't open Quick Look";
+"原图大小" = "Image size";
+"原图大小：每页跟随图片大小；A4 / Letter：固定纸张，图片等比放入并居中，适合打印和提交" = "Image size: each page follows its image. A4 / Letter: fixed paper with the image scaled to fit and centered, ready to print or submit";
+"方向" = "Orientation";
+"更多颜色" = "More Colors";
+"更多颜色：色盘、#HEX、渐变与吸色" = "More colors: color wheel, #HEX, gradients and eyedropper";
+"横版" = "Landscape";
+"竖版" = "Portrait";
+"纸张" = "Paper";
+"自动：横图用横版纸、竖图用竖版纸" = "Auto: landscape paper for wide images, portrait for tall ones";
+"缩放" = "Scale";
+"%@×" = "%@×";
+"导出 %@ × %@ px" = "Export %@ × %@ px";
+"0.5× 即截图在屏幕上看起来的大小，适合发聊天和贴文档；放大只增加像素，不会更清晰" = "0.5× is the size the screenshots appear on screen, good for chats and documents; scaling up only adds pixels and doesn't sharpen anything";
+"布局" = "Layout";
+"样式" = "Style";
+"角标与水印" = "Badges & Watermark";
+"导出" = "Export";
+"页面" = "Page";
+"页码与水印" = "Page Numbers & Watermark";
+"布局、留白、底色、角标和导出尺寸恢复默认，水印文字保留" = "Resets layout, spacing, fill, badges and export size to their defaults; the watermark text is kept";
 "间距" = "Gap";
 "边距" = "Margin";
 "圆角" = "Radius";
 "底色" = "Fill";
-"点击打开极客取色板（2D 色盘 / #HEX / 精选纯色与多款渐变）" = "Open the color picker (color field / #HEX / presets and gradients)";
-"从屏幕或截图中吸取背景色" = "Pick the background color from the screen";
 "柔影" = "Shadow";
 "对齐" = "Align";
 "齐平" = "Fill";

@@ -41,11 +41,27 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
     var inspectorCard: GeekCardView?
     var layoutSeg, colsSeg, alignSeg, aspectSeg, badgeSeg, pdfPageNumSeg, watermarkSeg: GeekSegmentControl?
     var div1, div2, div3, divExport: GeekSurfaceView?
-    var styleHeaderLabel, bgLabel, alignLabel, aspectLabel, badgeLabel, watermarkLabel, pdfHintLabel: NSTextField?
+    var alignLabel, aspectLabel, badgeLabel, watermarkLabel, pdfHintLabel: NSTextField?
+    /// 侧栏分组标题（布局 / 样式 / 角标与水印 / 导出）与导出尺寸一行；分组标题的文字随拼图 / PDF 模式切换
+    var layoutHeader, styleSection, labelsSection, exportSection, exportCaption: NSTextField?
+    var exportScaleRow: CollageFineSliderRow?
+    var exportQuickBar: CollageInlinePresetBar?
+    /// 最近一次合成（或标注后）在 1× 下的导出尺寸，拖动缩放滑条时据此即时更新尺寸，不必重新合成预览
+    var lastRawExportSize: (width: Int, height: Int)?
+    var quickFillRow: CollageQuickFillRow?
+    var customFillBtn: CollageCustomFillButton?
+    /// 选了「自定义」时展开间距 / 边距 / 圆角微调；当前数值不属于任何预设时也展开
+    var customSpacingExpanded = false
+    var showsSpacingSliders: Bool { customSpacingExpanded || Self.presets.firstIndex(where: matchesPreset) == nil }
+    /// PDF 的纸张与方向
+    var paperLabel, orientationLabel: NSTextField?
+    var paperSeg, orientationSeg: GeekSegmentControl?
+    var resetStyleBtn: GeekButton?
+    /// 侧栏设置区放在可滚动的容器里，窗口缩小时滚动，底部的复制 / 保存按钮始终固定
+    var inspectorScroll: NSScrollView?
+    var inspectorBody: GeekFlippedView?
     var presetBar: CollageInlinePresetBar?
     var gapRow, padRow, radiusRow: CollageFineSliderRow?
-    var bgTrigger: CollageBgTriggerPill?
-    var bgEyedropperBtn: GeekButton?
     var shadowPill: CollageMiniTogglePill?
     var watermarkField: NSTextField?
     var watermarkBox: GeekInputBox?
@@ -68,7 +84,7 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
 
     let colorPopover = CollageColorPickerPopover()
     let inlineEditor = CollageInlineEditorView(frame: .zero)
-    let lightbox = CollageImageLightbox()
+    let quickLook = CollageQuickLook()
     var renderSeq: UInt64 = 0
     var isRenderingPreview = false
     var hasPendingPreviewRender = false
@@ -85,12 +101,16 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         }
         syncControlsFromOptions(); applyTheme(); layoutUI(); reloadFilmstrip(); schedulePreviewRender()
         NSApp.activate(ignoringOtherApps: true)
-        if let win = window { if !win.isVisible { MSnipUITheme.centerOnActiveScreen(win) }; win.makeKeyAndOrderFront(nil) }
+        if let win = window {
+            if !win.isVisible { MSnipUITheme.centerOnActiveScreen(win) }
+            win.makeKeyAndOrderFront(nil)
+            layoutTopBarMeta()
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
         renderSeq &+= 1; isRenderingPreview = false; hasPendingPreviewRender = false; dragTargetIndex = nil
-        colorPopover.closeIfShown(); inlineEditor.dismissInline(); lightbox.dismiss()
+        colorPopover.closeIfShown(); inlineEditor.dismissInline(); quickLook.close()
         resetCollageEdits(); clearDiscardedBackup(); items.removeAll()
         canvasView?.previewImage = nil; canvasView?.pdfPageItems = []
         stripDocView?.subviews.forEach { $0.removeFromSuperview() }
@@ -98,6 +118,9 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
     }
 
     func windowDidResize(_ notification: Notification) { layoutUI() }
+    func windowDidEndLiveResize(_ notification: Notification) { layoutTopBarMeta() }
+    func windowDidBecomeKey(_ notification: Notification) { layoutTopBarMeta() }
+    func windowDidDeminiaturize(_ notification: Notification) { layoutTopBarMeta() }
 
     func controlTextDidChange(_ obj: Notification) {
         guard let field = obj.object as? NSTextField, field === watermarkField else { return }
@@ -108,13 +131,14 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
     func ensureWindowBuilt() {
         guard window == nil else { return }
         let win = CollageStudioWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 920, height: 580),
+            contentRect: NSRect(x: 0, y: 0, width: 920, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
         win.title = L("拼图与 PDF"); win.titleVisibility = .hidden; win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
         win.minSize = NSSize(width: 780, height: 504); win.isReleasedWhenClosed = false
+        win.quickLook = quickLook
         win.appearance = GeekTheme.windowAppearance; win.backgroundColor = GeekTheme.windowBg; win.delegate = self
         if appearanceObserver == nil {
             appearanceObserver = NotificationCenter.default.addObserver(forName: .msnipAppearanceDidChange, object: nil, queue: .main) { [weak self] _ in
@@ -141,7 +165,7 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
             else { self.exportCollage(action: .save) }
         }
 
-        let root = GeekSurfaceView(frame: NSRect(x: 0, y: 0, width: 920, height: 580), fill: GeekTheme.windowBg)
+        let root = GeekSurfaceView(frame: NSRect(x: 0, y: 0, width: 920, height: 600), fill: GeekTheme.windowBg)
         let tBar = GeekSurfaceView(frame: .zero, fill: GeekTheme.barBg); root.addSubview(tBar)
         let tDiv = GeekSurfaceView(frame: .zero, fill: GeekTheme.divider); root.addSubview(tDiv)
         let tLbl = NSTextField(labelWithString: L("拼图与 PDF")); tLbl.font = .systemFont(ofSize: 12.5, weight: .semibold); tBar.addSubview(tLbl)
@@ -160,17 +184,13 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         let canvas = CollagePreviewCanvasView(frame: .zero)
         canvas.onDropImageURLs = { [weak self] urls in self?.appendImageURLs(urls) }
         canvas.onDropImages = { [weak self] imgs in self?.appendDroppedCGImages(imgs) }
-        canvas.onInspectCollage = { [weak self] in self?.openCollageLightbox() }
+        canvas.onInspectCollage = { [weak self] in self?.openCollagePreview() }
         canvas.onEditCollage = { [weak self] in self?.openCollageEditor() }
-        canvas.onInspectPDFPage = { [weak self] idx in self?.openSourceLightbox(startIndex: idx) }
+        canvas.onInspectPDFPage = { [weak self] idx in self?.openSourcePreview(startIndex: idx) }
         root.addSubview(canvas)
         root.addSubview(inlineEditor)
         wireInlineEditorCallbacks()
 
-        lightbox.onCopyImage = { img, scale in
-            ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale)
-            ToastHUD.show(message: L("✓ 已复制当前预览图到剪贴板 · %@ × %@ px", img.width, img.height))
-        }
 
         func addBtn(in p: NSView, _ title: String, sym: String? = nil, style: GeekButton.Style = .subtle, tip: String? = nil, action: @escaping () -> Void) -> GeekButton {
             let b = GeekButton(title: title, symbol: sym, style: style); b.toolTip = tip; b.onClick = action; p.addSubview(b); return b
@@ -190,24 +210,38 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         let clrBtn = addBtn(in: sCard, "", sym: "trash", style: .ghost, tip: L("清空所有素材")) { [weak self] in self?.clearAllItems() }
 
         let iCard = GeekCardView(frame: .zero); root.addSubview(iCard)
+        let iScroll = NSScrollView(frame: .zero)
+        iScroll.drawsBackground = false; iScroll.borderType = .noBorder; iScroll.hasHorizontalScroller = false
+        iScroll.hasVerticalScroller = true; iScroll.autohidesScrollers = true; iScroll.scrollerStyle = .overlay
+        let iBody = GeekFlippedView(frame: .zero); iScroll.documentView = iBody; iCard.addSubview(iScroll)
+        func addSection(_ text: String) -> NSTextField {
+            let l = NSTextField(labelWithString: text); l.font = .systemFont(ofSize: 11.5, weight: .semibold); iBody.addSubview(l); return l
+        }
+        let lyHdr = addSection(L("布局"))
         let lSeg = GeekSegmentControl(items: [L("横向"), L("纵向"), L("网格")], symbols: ["rectangle.split.2x1", "rectangle.split.1x2", "square.grid.2x2"], selectedIndex: 0)
         lSeg.onSelect = { [weak self] idx in
             guard let self, CollageLayoutMode.allCases.indices.contains(idx) else { return }
             self.options.layout = CollageLayoutMode.allCases[idx]; self.layoutUI(); self.invalidateCollageEditsAndRender()
         }
-        iCard.addSubview(lSeg)
+        iBody.addSubview(lSeg)
         let cSeg = GeekSegmentControl(items: [L("2 列"), L("3 列"), L("4 列")], selectedIndex: 0)
         cSeg.onSelect = { [weak self] idx in self?.options.gridColumns = idx + 2; self?.invalidateCollageEditsAndRender() }
-        iCard.addSubview(cSeg); let d1 = addDiv(in: iCard)
+        iBody.addSubview(cSeg); let d1 = addDiv(in: iBody)
 
-        let stHdr = addLbl(in: iCard, L("留白与圆角"), size: 10.8)
-        let pBar = CollageInlinePresetBar(items: Self.presets.map(\.title), selectedIndex: 1)
+        let stSec = addSection(L("样式"))
+        let pBar = CollageInlinePresetBar(items: Self.presets.map(\.title) + [L("自定义")], selectedIndex: 1)
+        pBar.toolTip = L("留白与圆角")
         pBar.onSelect = { [weak self] idx in
-            guard let self, Self.presets.indices.contains(idx) else { return }
-            let p = Self.presets[idx]; self.options.gapPx = p.gap; self.options.padPx = p.pad; self.options.cornerRadiusPx = CGFloat(p.radius)
-            self.syncControlsFromOptions(); self.invalidateCollageEditsAndRender()
+            guard let self else { return }
+            if Self.presets.indices.contains(idx) {
+                let p = Self.presets[idx]; self.options.gapPx = p.gap; self.options.padPx = p.pad; self.options.cornerRadiusPx = CGFloat(p.radius)
+                self.customSpacingExpanded = false
+                self.syncControlsFromOptions(); self.layoutUI(); self.invalidateCollageEditsAndRender()
+            } else {
+                self.customSpacingExpanded = true; self.syncPresetHighlight(); self.layoutUI()
+            }
         }
-        iCard.addSubview(pBar)
+        iBody.addSubview(pBar)
 
         let gRow = CollageFineSliderRow(title: L("间距"), min: 0, max: 80, value: options.gapPx, defaultValue: 24)
         gRow.onChange = { [weak self] v in self?.options.gapPx = v; self?.syncPresetHighlight(); self?.invalidateCollageEditsAndRender() }
@@ -215,37 +249,59 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         pRow.onChange = { [weak self] v in self?.options.padPx = v; self?.syncPresetHighlight(); self?.invalidateCollageEditsAndRender() }
         let rdRow = CollageFineSliderRow(title: L("圆角"), min: 0, max: 40, value: Int(options.cornerRadiusPx), defaultValue: 14)
         rdRow.onChange = { [weak self] v in self?.options.cornerRadiusPx = CGFloat(v); self?.syncPresetHighlight(); self?.invalidateCollageEditsAndRender() }
-        [gRow, pRow, rdRow].forEach { iCard.addSubview($0) }
+        [gRow, pRow, rdRow].forEach { iBody.addSubview($0) }
 
-        let bgLbl = addLbl(in: iCard, L("底色"))
-        let bgTrig = CollageBgTriggerPill(frame: .zero)
-        bgTrig.toolTip = L("点击打开极客取色板（2D 色盘 / #HEX / 精选纯色与多款渐变）")
-        bgTrig.onClick = { [weak self] in self?.presentBgColorPopover() }
-        iCard.addSubview(bgTrig)
-        let bgEye = addBtn(in: iCard, "", sym: "eyedropper", style: .subtle, tip: L("从屏幕或截图中吸取背景色")) { [weak self] in self?.pickBackgroundFromScreen() }
+        let qFill = CollageQuickFillRow(frame: .zero)
+        qFill.onPick = { [weak self] sel in self?.applyBackgroundSelection(sel) }
+        iBody.addSubview(qFill)
+        let cFill = CollageCustomFillButton(frame: .zero)
+        cFill.toolTip = L("更多颜色：色盘、#HEX、渐变与吸色")
+        cFill.onClick = { [weak self] in self?.presentBgColorPopover() }
+        iBody.addSubview(cFill)
         let shPill = CollageMiniTogglePill(title: L("柔影"), isOn: options.cardShadow)
         shPill.onToggle = { [weak self] on in self?.options.cardShadow = on; self?.invalidateCollageEditsAndRender() }
-        iCard.addSubview(shPill); let d2 = addDiv(in: iCard)
+        iBody.addSubview(shPill); let d2 = addDiv(in: iBody)
 
-        let alLbl = addLbl(in: iCard, L("对齐"))
+        let alLbl = addLbl(in: iBody, L("对齐"))
         let alSeg = GeekSegmentControl(items: [L("齐平"), L("居中"), L("顶齐")], selectedIndex: 0)
         alSeg.onSelect = { [weak self] idx in self?.options.scaleAlignment = CollageScaleAlignment(rawValue: idx) ?? .uniformFill; self?.invalidateCollageEditsAndRender() }
-        iCard.addSubview(alSeg)
+        iBody.addSubview(alSeg)
 
-        let asLbl = addLbl(in: iCard, L("画幅"))
+        let asLbl = addLbl(in: iBody, L("画幅"))
         let asSeg = GeekSegmentControl(items: [L("自动"), "16:9", "4:3", "1:1"], selectedIndex: 0)
         asSeg.onSelect = { [weak self] idx in self?.options.aspectPreset = CollageAspectPreset(rawValue: idx) ?? .auto; self?.invalidateCollageEditsAndRender() }
-        iCard.addSubview(asSeg); let d3 = addDiv(in: iCard)
+        iBody.addSubview(asSeg); let d3 = addDiv(in: iBody)
 
-        let bLbl = addLbl(in: iCard, L("角标"))
+        let lbSec = addSection(L("角标与水印"))
+        let bLbl = addLbl(in: iBody, L("角标"))
         let bSeg = GeekSegmentControl(items: [L("无"), L("序号"), L("对比")], selectedIndex: 0)
         bSeg.onSelect = { [weak self] idx in self?.options.badge = CollageBadgeStyle(rawValue: idx) ?? .none; self?.invalidateCollageEditsAndRender() }
-        iCard.addSubview(bSeg)
+        iBody.addSubview(bSeg)
+        let ppLbl = addLbl(in: iBody, L("纸张"))
+        let ppSeg = GeekSegmentControl(items: [L("原图大小"), "A4", "Letter"], selectedIndex: 0)
+        ppSeg.toolTip = L("原图大小：每页跟随图片大小；A4 / Letter：固定纸张，图片等比放入并居中，适合打印和提交")
+        ppSeg.onSelect = { [weak self] idx in
+            guard let self else { return }
+            let paper = CollagePDFPaper(rawValue: idx) ?? .original
+            self.options.pdfPaper = paper == .original ? nil : paper
+            self.layoutUI(); self.schedulePreviewRender()
+        }
+        iBody.addSubview(ppSeg)
+        let orLbl = addLbl(in: iBody, L("方向"))
+        let orSeg = GeekSegmentControl(items: [L("自动"), L("竖版"), L("横版")], selectedIndex: 0)
+        orSeg.toolTip = L("自动：横图用横版纸、竖图用竖版纸")
+        orSeg.onSelect = { [weak self] idx in
+            guard let self else { return }
+            let o = CollagePDFOrientation(rawValue: idx) ?? .auto
+            self.options.pdfOrientation = o == .auto ? nil : o
+            self.schedulePreviewRender()
+        }
+        iBody.addSubview(orSeg)
         let pnSeg = GeekSegmentControl(items: [L("无"), "1/N", L("第N页")], selectedIndex: options.pdfPageNumber.rawValue)
         pnSeg.onSelect = { [weak self] idx in self?.options.pdfPageNumber = CollagePDFPageNumberStyle(rawValue: idx) ?? .none; self?.schedulePreviewRender() }
-        iCard.addSubview(pnSeg)
+        iBody.addSubview(pnSeg)
 
-        let wLbl = addLbl(in: iCard, L("水印"))
+        let wLbl = addLbl(in: iBody, L("水印"))
         let wSeg = GeekSegmentControl(items: [L("关"), L("角落"), L("平铺")], selectedIndex: 0)
         wSeg.onSelect = { [weak self] idx in
             guard let self else { return }
@@ -253,14 +309,29 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
             self.layoutUI(); self.invalidateCollageEditsAndRender()
             if self.options.watermark != .none, let f = self.watermarkField, f.stringValue.isEmpty { self.window?.makeFirstResponder(f) }
         }
-        iCard.addSubview(wSeg)
+        iBody.addSubview(wSeg)
 
         let wmField = NSTextField(frame: .zero); wmField.delegate = self; wmField.setAccessibilityLabel(L("水印"))
         let wmBox = GeekInputBox(frame: NSRect(x: 0, y: 0, width: 206, height: 25), field: wmField, placeholder: L("水印文字（留空默认 MSnip）"), mono: false)
-        iCard.addSubview(wmBox)
+        iBody.addSubview(wmBox)
 
         let pdfHint = NSTextField(wrappingLabelWithString: L("点击底部缩略图左下角 ✎ 可在窗内直接裁剪/打码单页；页码与水印以原生矢量写入。"))
-        pdfHint.font = .systemFont(ofSize: 10.6, weight: .regular); iCard.addSubview(pdfHint)
+        pdfHint.font = .systemFont(ofSize: 10.6, weight: .regular); iBody.addSubview(pdfHint)
+        let exSec = addSection(L("导出"))
+        let exCap = NSTextField(labelWithString: ""); exCap.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
+        iBody.addSubview(exCap)
+        let exQuick = CollageInlinePresetBar(items: CollageExportSizing.quickScales.map { L("%@×", $0 == 0.5 ? "0.5" : String(Int($0))) }, selectedIndex: 1)
+        exQuick.toolTip = L("0.5× 即截图在屏幕上看起来的大小，适合发聊天和贴文档；放大只增加像素，不会更清晰")
+        exQuick.onSelect = { [weak self] idx in
+            guard CollageExportSizing.quickScales.indices.contains(idx) else { return }
+            self?.setExportScale(CollageExportSizing.quickScales[idx])
+        }
+        iBody.addSubview(exQuick)
+        let exRow = CollageFineSliderRow(title: L("缩放"), min: 25, max: 200, value: 100, defaultValue: 100, unit: "%")
+        exRow.onChange = { [weak self] v in self?.setExportScale(Double(v) / 100) }
+        iBody.addSubview(exRow)
+        let rsBtn = addBtn(in: iBody, L("恢复默认"), sym: "arrow.counterclockwise", style: .ghost,
+                           tip: L("布局、留白、底色、角标和导出尺寸恢复默认，水印文字保留")) { [weak self] in self?.resetCollageStyle() }
         let dExp = addDiv(in: iCard)
 
         let cpBtn = addBtn(in: iCard, L("复制拼图 (⌘C)"), sym: "doc.on.doc", style: .accent) { [weak self] in self?.exportCollage(action: .copy) }
@@ -273,11 +344,15 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         window = win; rootView = root; topBarView = tBar; topBarDivider = tDiv; titleLabel = tLbl; metaPill = mPill; modeSeg = mSeg
         canvasView = canvas; stripCard = sCard; stripScrollView = sv; stripDocView = doc; stripDivider = sDiv
         addClipBtn = cBtn; addRecentBtn = rBtn; clearBtn = clrBtn; inspectorCard = iCard
-        layoutSeg = lSeg; colsSeg = cSeg; div1 = d1; styleHeaderLabel = stHdr; presetBar = pBar
-        gapRow = gRow; padRow = pRow; radiusRow = rdRow; bgLabel = bgLbl; bgTrigger = bgTrig; bgEyedropperBtn = bgEye; shadowPill = shPill; div2 = d2
+        layoutSeg = lSeg; colsSeg = cSeg; div1 = d1; presetBar = pBar
+        gapRow = gRow; padRow = pRow; radiusRow = rdRow; shadowPill = shPill; div2 = d2; customFillBtn = cFill
+        paperLabel = ppLbl; paperSeg = ppSeg; orientationLabel = orLbl; orientationSeg = orSeg
         alignLabel = alLbl; alignSeg = alSeg; aspectLabel = asLbl; aspectSeg = asSeg; div3 = d3
         badgeLabel = bLbl; badgeSeg = bSeg; pdfPageNumSeg = pnSeg; watermarkLabel = wLbl; watermarkSeg = wSeg
         watermarkField = wmField; watermarkBox = wmBox; pdfHintLabel = pdfHint; divExport = dExp
+        inspectorScroll = iScroll; inspectorBody = iBody; quickFillRow = qFill; resetStyleBtn = rsBtn
+        layoutHeader = lyHdr; styleSection = stSec; labelsSection = lbSec; exportSection = exSec
+        exportCaption = exCap; exportScaleRow = exRow; exportQuickBar = exQuick
         copyBtn = cpBtn; annotateBtn = anBtn; pinBtn = pnBtn; saveBtn = svBtn; pdfBtn = pdBtn
         layoutUI()
     }
@@ -287,6 +362,8 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
 
 /// 拼图工作室自定义浮窗（自动兼容内嵌标注画布的 Esc / ⌘Z / ⌘C / ⌘V / ⌘S 快捷键分发）
 final class CollageStudioWindow: NSWindow {
+    /// 看大图时接管系统快速查看面板（见 CollageQuickLook）
+    weak var quickLook: CollageQuickLook?
     var onCopyShortcut: (() -> Void)?
     var onPasteShortcut: (() -> Void)?
     var onSaveShortcut: (() -> Void)?
@@ -355,15 +432,16 @@ final class CollageLightboxWindow: NSWindow {
 extension CollageStudioController {
     enum ExportAction { case copy, pin, save }
 
-    func openSourceLightbox(startIndex: Int) {
-        let list = items.map { CollageImageLightbox.Entry(title: $0.title, cgImage: $0.cgImage, scaleFactor: $0.scaleFactor) }
-        lightbox.show(entries: list, startIndex: startIndex, showsCheckerboard: false)
+    /// 用系统快速查看看素材原图（多张时方向键翻页）
+    func openSourcePreview(startIndex: Int) {
+        quickLook.show(items.map { .init(title: $0.title, cgImage: $0.cgImage, scaleFactor: $0.scaleFactor) }, startIndex: startIndex)
     }
 
-    func openCollageLightbox() {
+    /// 用系统快速查看看合成后的高清拼图（已标注时看标注后的版本）
+    func openCollagePreview() {
         let refScale = items.last?.scaleFactor ?? 2.0
         if let edited = editedCollageOverride {
-            lightbox.show(entries: [.init(title: L("已标注拼图预览"), cgImage: edited, scaleFactor: refScale)], startIndex: 0, showsCheckerboard: options.background == .transparent)
+            quickLook.show([.init(title: L("已标注拼图预览"), cgImage: edited, scaleFactor: refScale)], startIndex: 0)
             return
         }
         let imgs = items.map(\.cgImage), opts = options
@@ -371,7 +449,7 @@ extension CollageStudioController {
         Task { @MainActor [weak self] in
             let hd = await Task.detached(priority: .userInitiated) { ImageCollageStitcher.stitch(images: imgs, options: opts, maxRefSide: 2400) }.value
             guard let self, let hd else { return }
-            self.lightbox.show(entries: [.init(title: L("%@拼图预览", opts.layout.title), cgImage: hd, scaleFactor: refScale)], startIndex: 0, showsCheckerboard: opts.background == .transparent)
+            self.quickLook.show([.init(title: L("%@拼图预览", opts.layout.title), cgImage: hd, scaleFactor: refScale)], startIndex: 0)
         }
     }
 
@@ -384,73 +462,112 @@ extension CollageStudioController {
         inlineEditor.topControlsView.isHidden = !editing
         inlineEditor.topControlsView.frame = NSRect(x: 74, y: 0, width: max(200, tBar.bounds.width - 74), height: barH)
         if !editing {
-            let titleW = max(74, ceil(titleLabel?.intrinsicContentSize.width ?? 0) + 2)
-            titleLabel?.frame = NSRect(x: 78, y: 10, width: titleW, height: 18)
-            metaPill?.frame = NSRect(x: 80 + titleW, y: 9, width: metaPill?.fittingWidth() ?? 0, height: 20)
+            let titleW = ceil(titleLabel?.intrinsicContentSize.width ?? 0) + 2
+            if let tLbl = titleLabel {
+                GeekTheme.placeCentered(tLbl, x: 78, width: titleW, centerY: barH * 0.5)
+            }
+            metaPill?.frame = NSRect(x: 78 + titleW + 8, y: GeekTheme.snap((barH - 20) * 0.5), width: metaPill?.fittingWidth() ?? 0, height: 20)
             let modeW = max(182, modeSeg?.fittingWidth ?? 182)
             modeSeg?.frame = NSRect(x: tBar.bounds.width - 12 - modeW, y: round((barH - 26) * 0.5), width: modeW, height: 26)
         }
-        if let close = window?.standardWindowButton(.closeButton), let mini = window?.standardWindowButton(.miniaturizeButton),
-           let zoom = window?.standardWindowButton(.zoomButton), let sup = close.superview {
-            let cy = round(sup.bounds.height - barH * 0.5 - close.frame.height * 0.5)
-            close.setFrameOrigin(NSPoint(x: 14, y: cy)); mini.setFrameOrigin(NSPoint(x: 34, y: cy)); zoom.setFrameOrigin(NSPoint(x: 54, y: cy))
-        }
+        ResultWindowChrome.alignTrafficLights(in: window, barHeight: barH, customX: [14, 34, 54])
     }
 
     func applyTheme() {
         window?.appearance = GeekTheme.windowAppearance; window?.backgroundColor = GeekTheme.windowBg
-        titleLabel?.textColor = GeekTheme.inkPrimary; styleHeaderLabel?.textColor = GeekTheme.inkMuted
-        [bgLabel, alignLabel, aspectLabel, badgeLabel, watermarkLabel].forEach { $0?.textColor = GeekTheme.inkSecondary }
+        titleLabel?.textColor = GeekTheme.inkPrimary
+        [layoutHeader, styleSection, labelsSection, exportSection].forEach { $0?.textColor = GeekTheme.inkPrimary }
+        [alignLabel, aspectLabel, badgeLabel, watermarkLabel, paperLabel, orientationLabel].forEach { $0?.textColor = GeekTheme.inkSecondary }
+        exportCaption?.textColor = GeekTheme.inkMuted; quickFillRow?.needsDisplay = true; customFillBtn?.needsDisplay = true
         pdfHintLabel?.textColor = GeekTheme.inkMuted
         [rootView, topBarView, topBarDivider, metaPill, canvasView, stripDivider, div1, div2, div3, divExport].forEach { $0?.needsDisplay = true }
-        lightbox.refreshAppearance()
     }
 
     func syncControlsFromOptions() {
         if let lIdx = CollageLayoutMode.allCases.firstIndex(of: options.layout) { layoutSeg?.selectedIndex = lIdx }
         colsSeg?.selectedIndex = min(2, max(0, options.gridColumns - 2))
         gapRow?.intValue = options.gapPx; padRow?.intValue = options.padPx; radiusRow?.intValue = Int(options.cornerRadiusPx)
-        bgTrigger?.style = (studioMode == .pdfMerge && options.background == .transparent) ? .white : options.background
-        bgTrigger?.customColor = options.customBackgroundColor; bgTrigger?.gradientPreset = options.gradientPreset
+        paperSeg?.selectedIndex = (options.pdfPaper ?? .original).rawValue
+        orientationSeg?.selectedIndex = (options.pdfOrientation ?? .auto).rawValue
         shadowPill?.isOn = options.cardShadow
         alignSeg?.selectedIndex = options.scaleAlignment.rawValue; aspectSeg?.selectedIndex = options.aspectPreset.rawValue
         badgeSeg?.selectedIndex = options.badge.rawValue; pdfPageNumSeg?.selectedIndex = options.pdfPageNumber.rawValue
         watermarkSeg?.selectedIndex = options.watermark.rawValue; watermarkField?.stringValue = options.watermarkText
+        syncExportScaleControls()
+        syncFillControls()
         syncPresetHighlight()
     }
 
+    /// 色板高亮当前底色；色板里没有的颜色或渐变显示在「更多颜色」按钮上
+    func syncFillControls() {
+        let current = currentBackgroundSelection
+        quickFillRow?.allowsTransparent = (studioMode == .collage)
+        quickFillRow?.current = current
+        let inQuick = current.map { sel in quickFillRow?.visibleFills.contains { $0.selection == sel } ?? false } ?? false
+        customFillBtn?.custom = inQuick ? nil : current
+    }
+
     func presentBgColorPopover() {
-        guard let anchor = bgTrigger else { return }
+        guard let anchor = customFillBtn else { return }
         colorPopover.show(anchoredTo: anchor, options: options, allowsTransparent: studioMode == .collage) { [weak self] sel in
-            guard let self else { return }
-            switch sel {
-            case .transparent: self.options.background = .transparent; self.options.customBackgroundColor = nil
-            case .gradient(let g): self.options.background = .gradient; self.options.gradientPreset = g; self.options.customBackgroundColor = nil
-            case .solid(let rgb): self.options.background = .lightGray; self.options.customBackgroundColor = rgb
-            }
-            self.syncControlsFromOptions(); self.invalidateCollageEditsAndRender()
+            self?.applyBackgroundSelection(sel)
         }
     }
 
-    func pickBackgroundFromScreen() {
-        colorPopover.closeIfShown()
-        NSColorSampler().show { [weak self] picked in
-            guard let srgb = picked?.usingColorSpace(.sRGB) else { return }
-            let rgb = RGBAColor(
-                UInt8(min(255, max(0, Int((srgb.redComponent * 255).rounded())))),
-                UInt8(min(255, max(0, Int((srgb.greenComponent * 255).rounded())))),
-                UInt8(min(255, max(0, Int((srgb.blueComponent * 255).rounded()))))
-            )
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.options.background = .lightGray; self.options.customBackgroundColor = rgb
-                self.syncControlsFromOptions(); self.invalidateCollageEditsAndRender()
-            }
+    /// 取色弹窗与快捷色板共用：把选中的底色写进拼图选项并重绘
+    func applyBackgroundSelection(_ sel: CollageColorPickerPopover.Selection) {
+        switch sel {
+        case .transparent: options.background = .transparent; options.customBackgroundColor = nil
+        case .gradient(let g): options.background = .gradient; options.gradientPreset = g; options.customBackgroundColor = nil
+        case .solid(let rgb): options.background = .lightGray; options.customBackgroundColor = rgb
         }
+        syncControlsFromOptions(); invalidateCollageEditsAndRender()
+    }
+
+    /// 当前底色对应的色板选项（任意自定义色在色板里没有对应项，就不高亮）
+    var currentBackgroundSelection: CollageColorPickerPopover.Selection? {
+        switch options.background {
+        case .transparent: return studioMode == .collage ? .transparent : .solid(RGBAColor(255, 255, 255))
+        case .gradient: return .gradient(options.gradientPreset)
+        default: return options.effectiveSolidColor.map { .solid($0) }
+        }
+    }
+
+    /// 导出缩放倍数：只影响导出的像素尺寸，不必重新合成预览，即时更新显示的尺寸并保存设置
+    func setExportScale(_ scale: Double) {
+        let clamped = min(CollageExportSizing.maxScale, max(CollageExportSizing.minScale, scale))
+        options.exportScale = abs(clamped - 1) < 0.001 ? nil : clamped
+        syncExportScaleControls(); refreshExportCaption(); onOptionsChanged?(options)
+    }
+
+    func syncExportScaleControls() {
+        let scale = options.exportScale ?? 1
+        exportScaleRow?.intValue = Int((scale * 100).rounded())
+        exportQuickBar?.selectedIndex = CollageExportSizing.quickScales.firstIndex { abs($0 - scale) < 0.001 } ?? -1
+    }
+
+    /// 顶栏与「导出」分组都显示实际导出的像素尺寸（已按缩放倍数换算）
+    func refreshExportCaption() {
+        guard let raw = lastRawExportSize, !items.isEmpty else { exportCaption?.stringValue = ""; return }
+        let out = CollageExportSizing.scaledSize(width: raw.width, height: raw.height, scale: options.exportScale)
+        exportCaption?.stringValue = L("导出 %@ × %@ px", out.width, out.height)
+        metaPill?.text = editedCollageOverride == nil ? L("%@ 张 · %@×%@", items.count, out.width, out.height)
+            : L("%@ 张 · %@×%@ · 已标注", items.count, out.width, out.height)
+        layoutTopBarMeta()
+    }
+
+    func resetCollageStyle() {
+        options = CollageOptions(watermarkText: options.watermarkText)
+        syncControlsFromOptions(); layoutUI(); invalidateCollageEditsAndRender()
+    }
+
+    func matchesPreset(_ p: (title: String, gap: Int, pad: Int, radius: Int)) -> Bool {
+        p.gap == options.gapPx && p.pad == options.padPx && p.radius == Int(options.cornerRadiusPx)
     }
 
     func syncPresetHighlight() {
-        presetBar?.selectedIndex = Self.presets.firstIndex { $0.gap == options.gapPx && $0.pad == options.padPx && $0.radius == Int(options.cornerRadiusPx) } ?? -1
+        let match = Self.presets.firstIndex(where: matchesPreset)
+        presetBar?.selectedIndex = customSpacingExpanded ? Self.presets.count : (match ?? Self.presets.count)
     }
 
     func pickImageFiles() {
@@ -534,6 +651,16 @@ extension CollageStudioController {
     }
 
     func deliverStitchedExport(_ hd: CGImage, scale: CGFloat, action: ExportAction) {
+        let factor = options.exportScale
+        let fitted = CollageExportSizing.scaledSize(width: hd.width, height: hd.height, scale: factor)
+        guard fitted.width != hd.width || fitted.height != hd.height else { deliverSizedExport(hd, scale: scale, action: action); return }
+        Task { @MainActor [weak self] in
+            let out = await Task.detached(priority: .userInitiated) { CollageExportSizing.resized(hd, scale: factor) }.value
+            self?.deliverSizedExport(out, scale: scale, action: action)
+        }
+    }
+
+    private func deliverSizedExport(_ hd: CGImage, scale: CGFloat, action: ExportAction) {
         switch action {
         case .copy: onCopyCollage?(hd, scale)
         case .pin:  window?.close(); onPinCollage?(hd, scale)
@@ -551,7 +678,8 @@ extension CollageStudioController {
         Task { @MainActor in
             let ok = await Task.detached(priority: .userInitiated) {
                 ImageCollageStitcher.exportMultiPagePDF(images: imgs, padPx: opts.padPx, background: bg, customBackgroundColor: opts.customBackgroundColor,
-                                                        gradientPreset: opts.gradientPreset, watermark: opts.watermark, watermarkText: opts.watermarkText, pageNumber: opts.pdfPageNumber, to: url)
+                                                        gradientPreset: opts.gradientPreset, watermark: opts.watermark, watermarkText: opts.watermarkText, pageNumber: opts.pdfPageNumber,
+                                                        paper: opts.pdfPaper ?? .original, orientation: opts.pdfOrientation ?? .auto, to: url)
             }.value
             if ok {
                 ToastHUD.show(message: L("✓ 已合并导出 %@ 页 PDF 文档", imgs.count), subtitle: url.lastPathComponent,
@@ -574,6 +702,7 @@ extension CollageStudioController {
         canvasView?.pdfCustomBgColor = options.customBackgroundColor; canvasView?.pdfGradientPreset = options.gradientPreset
         canvasView?.pdfPageItems = items; canvasView?.pdfPageNumStyle = options.pdfPageNumber
         canvasView?.pdfWatermarkStyle = options.watermark; canvasView?.pdfWatermarkText = options.watermarkText
+        canvasView?.pdfPaper = options.pdfPaper ?? .original; canvasView?.pdfOrientation = options.pdfOrientation ?? .auto
         canvasView?.showsCheckerboard = (options.background == .transparent)
         if isPDF {
             hasPendingPreviewRender = false
@@ -583,12 +712,12 @@ extension CollageStudioController {
         if let edited = editedCollageOverride {
             hasPendingPreviewRender = false
             canvasView?.previewImage = edited
-            metaPill?.text = L("%@ 张 · %@×%@ · 已标注", items.count, edited.width, edited.height)
+            lastRawExportSize = (edited.width, edited.height); refreshExportCaption()
             layoutTopBarMeta(); return
         }
         if items.isEmpty {
             hasPendingPreviewRender = false
-            canvasView?.previewImage = nil; metaPill?.text = ""; layoutTopBarMeta(); return
+            canvasView?.previewImage = nil; metaPill?.text = ""; lastRawExportSize = nil; exportCaption?.stringValue = ""; layoutTopBarMeta(); return
         }
         if isRenderingPreview { hasPendingPreviewRender = true; return }
         runNextCoalescedPreviewRender()
@@ -609,9 +738,8 @@ extension CollageStudioController {
             guard let self else { return }
             if self.renderSeq == seq {
                 self.canvasView?.previewImage = preview
-                let est = ImageCollageStitcher.estimatedCanvasSize(images: imgs, options: opts, maxRefSide: 2400)
-                self.metaPill?.text = est.map { L("%@ 张 · %@×%@", imgs.count, $0.width, $0.height) } ?? ""
-                self.layoutTopBarMeta()
+                self.lastRawExportSize = ImageCollageStitcher.estimatedCanvasSize(images: imgs, options: opts, maxRefSide: 2400)
+                self.refreshExportCaption()
             }
             if self.hasPendingPreviewRender {
                 self.runNextCoalescedPreviewRender()

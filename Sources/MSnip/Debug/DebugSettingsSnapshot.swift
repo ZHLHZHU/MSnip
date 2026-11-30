@@ -165,6 +165,8 @@ enum DebugSettingsSnapshot {
         studio.ensureWindowBuilt()
         guard let win = studio.window, let root = win.contentView else { return studio }
         win.delegate = nil
+        studio.syncControlsFromOptions(); studio.applyTheme(); studio.layoutUI()
+        writePNG(root, named: "\(suffix)-collage-default", to: dir, background: GeekTheme.windowBg)
         studio.options.layout = .grid
         studio.options.watermark = .corner
         studio.syncControlsFromOptions(); studio.applyTheme(); studio.layoutUI()
@@ -172,6 +174,15 @@ enum DebugSettingsSnapshot {
         studio.studioMode = .pdfMerge
         studio.layoutUI()
         writePNG(root, named: "\(suffix)-collage-pdf", to: dir, background: GeekTheme.windowBg)
+        // 固定纸张：一横一竖两张示例图，A4 自动方向，核对纸张比例、方向与图片位置
+        if let wide = sampleImage(width: 1600, height: 900), let tall = sampleImage(width: 900, height: 1500) {
+            studio.items = [studio.makeSourceItem(title: "wide", cgImage: wide, scaleFactor: 2),
+                            studio.makeSourceItem(title: "tall", cgImage: tall, scaleFactor: 2)]
+            studio.options.pdfPaper = .a4
+            studio.reloadFilmstrip(); studio.syncControlsFromOptions(); studio.layoutUI(); studio.schedulePreviewRender()
+            writePNG(root, named: "\(suffix)-collage-pdf-a4", to: dir, background: GeekTheme.windowBg)
+            studio.items = []; studio.options.pdfPaper = nil
+        }
         studio.studioMode = .collage
         if let img = sampleImage(width: 640, height: 400) {
             studio.inlineEditor.enter(title: L("素材 #%@", 1), cgImage: img, scaleFactor: 2, mode: .sourceItem(index: 0, hasBackup: true))

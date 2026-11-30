@@ -33,7 +33,7 @@ final class CollageFineSliderRow: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     private var trackRect: CGRect {
-        CGRect(x: titleColumnWidth, y: round(bounds.midY - 2.0), width: max(40, bounds.width - titleColumnWidth - 40), height: 4.0)
+        CGRect(x: titleColumnWidth, y: GeekTheme.snap(bounds.midY - 2.0), width: max(40, bounds.width - titleColumnWidth - 40), height: 4.0)
     }
 
     override func resetCursorRects() { addCursorRect(trackRect.insetBy(dx: -6, dy: -8), cursor: .pointingHand) }
@@ -92,7 +92,7 @@ final class CollageFineSliderRow: NSView {
         }
 
         let r: CGFloat = (hovered || dragging) ? 6.5 : 5.5
-        let knobRect = CGRect(x: knobX - r, y: round(bounds.midY - r), width: r * 2, height: r * 2)
+        let knobRect = CGRect(x: knobX - r, y: GeekTheme.snap(bounds.midY - r), width: r * 2, height: r * 2)
         ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: NSColor.black.withAlphaComponent(0.28).cgColor)
         ctx.setFillColor(NSColor.white.cgColor); ctx.fillEllipse(in: knobRect)
         ctx.setShadow(offset: .zero, blur: 0, color: nil)
@@ -165,73 +165,6 @@ final class CollageInlinePresetBar: NSView {
 }
 
 /// 底色取色板弹出触发胶囊（展示实时色块 / 渐变 / 透明棋盘格 + `#HEX` 或渐变名 + 下拉微箭头）
-final class CollageBgTriggerPill: NSView {
-    var style: CollageBackgroundStyle = .lightGray { didSet { needsDisplay = true } }
-    var customColor: RGBAColor? { didSet { needsDisplay = true } }
-    var gradientPreset: CollageGradientPreset = .aurora { didSet { needsDisplay = true } }
-    var onClick: (() -> Void)?
-    private var hovered = false { didSet { if oldValue != hovered { needsDisplay = true } } }
-
-    override var isFlipped: Bool { true }
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach { removeTrackingArea($0) }
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
-    }
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
-    override func mouseDown(with event: NSEvent) { onClick?() }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let p = CGPath(roundedRect: r, cornerWidth: 6.5, cornerHeight: 6.5, transform: nil)
-        ctx.saveGState()
-        ctx.setFillColor((hovered ? GeekTheme.controlHover : GeekTheme.controlBg).cgColor)
-        ctx.addPath(p); ctx.fillPath()
-        ctx.setStrokeColor((hovered ? GeekTheme.borderStrong : GeekTheme.border).cgColor)
-        ctx.setLineWidth(1.0); ctx.addPath(p); ctx.strokePath()
-
-        let sw = CGRect(x: r.minX + 5.5, y: round(r.midY - 6.5), width: 13, height: 13)
-        let swP = CGPath(roundedRect: sw, cornerWidth: 3.5, cornerHeight: 3.5, transform: nil)
-        ctx.saveGState(); ctx.addPath(swP); ctx.clip()
-        let label: String
-        let useMono: Bool
-        switch style {
-        case .transparent:
-            ctx.setFillColor(NSColor.white.cgColor); ctx.fill(sw)
-            ctx.setFillColor(NSColor(white: 0.72, alpha: 1).cgColor)
-            ctx.fill(CGRect(x: sw.minX, y: sw.minY, width: 6.5, height: 6.5))
-            ctx.fill(CGRect(x: sw.midX, y: sw.midY, width: 6.5, height: 6.5))
-            label = L("透明底"); useMono = false
-        case .gradient:
-            CollageOverlaysRenderer.drawGradient(gradientPreset, in: sw, ctx: ctx, topLeftToBottomRightInBottomUpCG: false)
-            label = gradientPreset.title; useMono = false
-        default:
-            let c = customColor ?? style.rgbaColor ?? RGBAColor(244, 246, 250)
-            ctx.setFillColor(c.cgColor); ctx.fill(sw)
-            label = c.formatted(as: .hex); useMono = true
-        }
-        ctx.restoreGState()
-        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.22).cgColor); ctx.setLineWidth(0.6); ctx.addPath(swP); ctx.strokePath()
-
-        let font: NSFont = useMono ? .monospacedSystemFont(ofSize: 10.2, weight: .medium) : .systemFont(ofSize: 10.5, weight: .medium)
-        GeekTheme.drawText(label, in: CGRect(x: sw.maxX + 5, y: 0, width: r.maxX - sw.maxX - 18, height: bounds.height), font: font, color: GeekTheme.inkPrimary)
-
-        ctx.setStrokeColor((hovered ? GeekTheme.inkPrimary : GeekTheme.inkSecondary).cgColor)
-        ctx.setLineWidth(1.25); ctx.setLineCap(.round); ctx.setLineJoin(.round)
-        let cx = bounds.width - 9.5, cy = bounds.midY
-        ctx.move(to: CGPoint(x: cx - 2.6, y: cy - 1.3))
-        ctx.addLine(to: CGPoint(x: cx, y: cy + 1.4))
-        ctx.addLine(to: CGPoint(x: cx + 2.6, y: cy - 1.3))
-        ctx.strokePath()
-        ctx.restoreGState()
-    }
-}
-
 /// 轻量胶囊开关（如「柔影」）
 final class CollageMiniTogglePill: NSView {
     var title: String
@@ -266,7 +199,7 @@ final class CollageMiniTogglePill: NSView {
         ctx.addPath(p); ctx.fillPath()
         ctx.setStrokeColor((isOn ? GeekTheme.accent.withAlphaComponent(0.55) : GeekTheme.border).cgColor)
         ctx.setLineWidth(0.9); ctx.addPath(p); ctx.strokePath()
-        let dotR = CGRect(x: r.minX + 7, y: round(r.midY - 2.75), width: 5.5, height: 5.5)
+        let dotR = CGRect(x: r.minX + 7, y: GeekTheme.snap(r.midY - 2.5), width: 5.0, height: 5.0)
         ctx.setFillColor((isOn ? GeekTheme.accent : GeekTheme.inactiveDot).cgColor); ctx.fillEllipse(in: dotR)
         GeekTheme.drawText(title, in: CGRect(x: dotR.maxX + 4, y: 0, width: r.maxX - dotR.maxX - 7, height: bounds.height),
                            font: .systemFont(ofSize: 10.6, weight: isOn ? .semibold : .medium),

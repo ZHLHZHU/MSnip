@@ -25,6 +25,8 @@ final class CollagePreviewCanvasView: NSView {
     var pdfPageNumStyle: CollagePDFPageNumberStyle = .chinese { didSet { if isPDFMode { needsDisplay = true } } }
     var pdfWatermarkStyle: CollageWatermarkStyle = .none { didSet { if isPDFMode { needsDisplay = true } } }
     var pdfWatermarkText: String = "" { didSet { if isPDFMode { needsDisplay = true } } }
+    var pdfPaper: CollagePDFPaper = .original { didSet { if isPDFMode && oldValue != pdfPaper { needsDisplay = true } } }
+    var pdfOrientation: CollagePDFOrientation = .auto { didSet { if isPDFMode && oldValue != pdfOrientation { needsDisplay = true } } }
     var showsCheckerboard: Bool = false { didSet { if oldValue != showsCheckerboard { needsDisplay = true } } }
     var onDropImageURLs: (([URL]) -> Void)?
     var onDropImages: (([CGImage]) -> Void)?
@@ -211,7 +213,19 @@ final class CollagePreviewCanvasView: NSView {
 
         for idx in 0..<maxShown {
             let r = idx / cols, c = idx % cols
-            let card = CGRect(x: startX + CGFloat(c) * (cellW + gap), y: startY + CGFloat(r) * (cellH + gap), width: cellW, height: cellH)
+            let cell = CGRect(x: startX + CGFloat(c) * (cellW + gap), y: startY + CGFloat(r) * (cellH + gap), width: cellW, height: cellH)
+            // 固定纸张时卡片按纸张比例缩进格子，图片位置用与导出相同的版面计算（所见即所得）
+            let src = pdfPageItems[idx].cgImage
+            let pointSize = CGSize(width: CGFloat(src.width) * 0.5, height: CGFloat(src.height) * 0.5)
+            var card = cell, paperImageRect: CGRect?
+            if let paper = CollagePDFPageLayout.paperSize(pdfPaper, orientation: pdfOrientation, imageSize: pointSize) {
+                let k = min(cell.width / paper.width, cell.height / paper.height)
+                card = CGRect(x: round(cell.midX - paper.width * k * 0.5), y: round(cell.midY - paper.height * k * 0.5), width: paper.width * k, height: paper.height * k)
+                let padPt = CGFloat(max(0, pdfPadPx)) * 0.5
+                let footer: CGFloat = pdfPageNumStyle == .none ? 0 : max(0, 18 - padPt)
+                let ir = CollagePDFPageLayout.imageRect(imageSize: pointSize, page: paper, margin: padPt, footer: footer)
+                paperImageRect = CGRect(x: card.minX + ir.minX * k, y: card.minY + (paper.height - ir.maxY) * k, width: ir.width * k, height: ir.height * k)
+            }
             lastPDFPageRects.append((idx, card))
             let isHov = (hoveredPDFIdx == idx)
             let p = CGPath(roundedRect: card, cornerWidth: 7, cornerHeight: 7, transform: nil)
@@ -230,12 +244,17 @@ final class CollagePreviewCanvasView: NSView {
             ctx.setLineWidth(isHov ? 1.5 : 0.8); ctx.addPath(p); ctx.strokePath()
             ctx.restoreGState()
 
-            let padInset = min(min(card.width, card.height) * 0.28, round(2.0 + CGFloat(max(0, pdfPadPx)) * 0.20))
-            let img = pdfPageItems[idx].thumbnail, media = card.insetBy(dx: padInset, dy: padInset)
-            let mediaTop = CGRect(x: media.minX, y: media.minY, width: media.width, height: max(20, media.height - (pdfPageNumStyle != .none ? 15 : 0)))
-            let sc = min(mediaTop.width / max(1, img.size.width), mediaTop.height / max(1, img.size.height))
-            let dw = img.size.width * sc, dh = img.size.height * sc
-            img.draw(in: NSRect(x: mediaTop.midX - dw * 0.5, y: mediaTop.midY - dh * 0.5, width: dw, height: dh), from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
+            let img = pdfPageItems[idx].thumbnail
+            if let rect = paperImageRect {
+                img.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
+            } else {
+                let padInset = min(min(card.width, card.height) * 0.28, round(2.0 + CGFloat(max(0, pdfPadPx)) * 0.20))
+                let media = card.insetBy(dx: padInset, dy: padInset)
+                let mediaTop = CGRect(x: media.minX, y: media.minY, width: media.width, height: max(20, media.height - (pdfPageNumStyle != .none ? 15 : 0)))
+                let sc = min(mediaTop.width / max(1, img.size.width), mediaTop.height / max(1, img.size.height))
+                let dw = img.size.width * sc, dh = img.size.height * sc
+                img.draw(in: NSRect(x: mediaTop.midX - dw * 0.5, y: mediaTop.midY - dh * 0.5, width: dw, height: dh), from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
+            }
 
             if let label = pdfPageNumStyle.label(index: idx, total: pdfPageItems.count) {
                 let footerColor = pageIsDark ? NSColor(white: 0.92, alpha: 0.88) : NSColor(white: 0.36, alpha: 1)
@@ -429,7 +448,7 @@ extension CollageStudioController {
         guard let root = rootView else { return }
         let w = root.bounds.width, h = root.bounds.height
         // 英文标签更长：侧栏略放宽，其余控件再按文字实际宽度排布
-        let barH: CGFloat = 38, pad: CGFloat = 10, gap: CGFloat = 9, sideW: CGFloat = MSnipL10n.usesEnglish ? 256 : 228
+        let barH: CGFloat = 38, pad: CGFloat = 10, gap: CGFloat = 9, sideW: CGFloat = MSnipL10n.usesEnglish ? 260 : 240
         topBarView?.frame = NSRect(x: 0, y: 0, width: w, height: barH)
         topBarDivider?.frame = NSRect(x: 0, y: barH, width: w, height: 1)
         layoutTopBarMeta()
@@ -460,69 +479,15 @@ extension CollageStudioController {
         let rx = pad + leftW + gap, isPDF = (studioMode == .pdfMerge)
         inspectorCard?.frame = NSRect(x: rx, y: workY, width: sideW, height: workH)
         let ix: CGFloat = 10, inW = sideW - 20
-        var cy: CGFloat = 10
 
-        let showCols = (!isPDF && options.layout == .grid)
-        let showWMInput = (options.watermark != .none)
-        [layoutSeg, div1, styleHeaderLabel, presetBar, gapRow, radiusRow, shadowPill, alignLabel, alignSeg, aspectLabel, aspectSeg, div3, badgeSeg].forEach { $0?.isHidden = isPDF }
-        colsSeg?.isHidden = !showCols; pdfPageNumSeg?.isHidden = !isPDF; pdfHintLabel?.isHidden = !isPDF
-        watermarkBox?.isHidden = !showWMInput
-        badgeLabel?.stringValue = isPDF ? L("页码") : L("角标")
-        // 行标题列按最宽标题统一放宽，右侧分段控件随之收窄
-        let rowLabels = [alignLabel, aspectLabel, badgeLabel, watermarkLabel].compactMap { $0 }
-        let labelW = max(30, rowLabels.map { ceil($0.intrinsicContentSize.width) + 2 }.max() ?? 30)
-        let segX = ix + labelW + 3, segW = inW - labelW - 3
-        let sliders = [gapRow, padRow, radiusRow].compactMap { $0 }
-        let sliderTitleW = max(34, sliders.map(\.titleFittingWidth).max() ?? 34)
-        sliders.forEach { $0.titleColumnWidth = sliderTitleW }
-        let bgLabelW = max(28, ceil(bgLabel?.intrinsicContentSize.width ?? 0) + 2)
-
-        if !isPDF {
-            layoutSeg?.frame = NSRect(x: ix, y: cy, width: inW, height: 25); cy += 30
-            if showCols { colsSeg?.frame = NSRect(x: ix, y: cy, width: inW, height: 22); cy += 27 }
-            div1?.frame = NSRect(x: ix, y: cy, width: inW, height: 1); cy += 8
-            let presetW = min(inW - 60, max(110, presetBar?.fittingWidth ?? 110))
-            styleHeaderLabel?.frame = NSRect(x: ix, y: cy + 1.5, width: inW - presetW - 4, height: 16)
-            presetBar?.frame = NSRect(x: ix + inW - presetW, y: cy, width: presetW, height: 19); cy += 23
-            gapRow?.frame = NSRect(x: ix, y: cy, width: inW, height: 21); cy += 23
-            padRow?.frame = NSRect(x: ix, y: cy, width: inW, height: 21); cy += 23
-            radiusRow?.frame = NSRect(x: ix, y: cy, width: inW, height: 21); cy += 25
-            let shadowW = max(53, shadowPill?.fittingWidth ?? 53)
-            bgLabel?.frame = NSRect(x: ix, y: cy + 3, width: bgLabelW, height: 16)
-            bgTrigger?.frame = NSRect(x: ix + bgLabelW + 1, y: cy, width: 95, height: 22)
-            bgEyedropperBtn?.frame = NSRect(x: ix + bgLabelW + 99, y: cy, width: 24, height: 22)
-            shadowPill?.frame = NSRect(x: ix + inW - shadowW, y: cy + 0.5, width: shadowW, height: 21); cy += 28
-            div2?.frame = NSRect(x: ix, y: cy, width: inW, height: 1); cy += 8
-            alignLabel?.frame = NSRect(x: ix, y: cy + 3, width: labelW, height: 16)
-            alignSeg?.frame = NSRect(x: segX, y: cy, width: segW, height: 22); cy += 27
-            aspectLabel?.frame = NSRect(x: ix, y: cy + 3, width: labelW, height: 16)
-            aspectSeg?.frame = NSRect(x: segX, y: cy, width: segW, height: 22); cy += 28
-            div3?.frame = NSRect(x: ix, y: cy, width: inW, height: 1); cy += 8
-            badgeLabel?.frame = NSRect(x: ix, y: cy + 3, width: labelW, height: 16)
-            badgeSeg?.frame = NSRect(x: segX, y: cy, width: segW, height: 22); cy += 27
-            watermarkLabel?.frame = NSRect(x: ix, y: cy + 3, width: labelW, height: 16)
-            watermarkSeg?.frame = NSRect(x: segX, y: cy, width: segW, height: 22); cy += 27
-            if showWMInput { watermarkBox?.frame = NSRect(x: ix, y: cy, width: inW, height: 25) }
-        } else {
-            padRow?.frame = NSRect(x: ix, y: cy, width: inW, height: 22); cy += 28
-            bgLabel?.frame = NSRect(x: ix, y: cy + 3, width: bgLabelW, height: 16)
-            bgTrigger?.frame = NSRect(x: ix + bgLabelW + 1, y: cy, width: inW - bgLabelW - 33, height: 22)
-            bgEyedropperBtn?.frame = NSRect(x: ix + inW - 28, y: cy, width: 28, height: 22); cy += 30
-            div2?.frame = NSRect(x: ix, y: cy, width: inW, height: 1); cy += 9
-            badgeLabel?.frame = NSRect(x: ix, y: cy + 3, width: labelW, height: 16)
-            pdfPageNumSeg?.frame = NSRect(x: segX, y: cy, width: segW, height: 23); cy += 29
-            watermarkLabel?.frame = NSRect(x: ix, y: cy + 3, width: labelW, height: 16)
-            watermarkSeg?.frame = NSRect(x: segX, y: cy, width: segW, height: 23); cy += 29
-            if showWMInput { watermarkBox?.frame = NSRect(x: ix, y: cy, width: inW, height: 26); cy += 32 }
-            pdfHintLabel?.frame = NSRect(x: ix, y: cy + 2, width: inW, height: 38)
-        }
-
+        // 1) 底部操作按钮固定在卡片底部
         [copyBtn, annotateBtn, pinBtn, saveBtn].forEach { $0?.isHidden = isPDF }
         pdfBtn?.isHidden = !isPDF
+        let actionsTop: CGFloat
         if isPDF {
             let py = workH - 10 - 32
             pdfBtn?.frame = NSRect(x: ix, y: py, width: inW, height: 32)
-            divExport?.frame = NSRect(x: ix, y: py - 9, width: inW, height: 1)
+            actionsTop = py - 9
         } else {
             let row2Y = workH - 10 - 27, row1Y = row2Y - 5 - 30, thirdW = floor((inW - 10) / 3.0)
             copyBtn?.frame = NSRect(x: ix, y: row1Y, width: inW, height: 30)
@@ -538,8 +503,154 @@ extension CollageStudioController {
                 btn.frame = NSRect(x: bx, y: row2Y, width: bw, height: 27)
                 bx += bw + 5
             }
-            divExport?.frame = NSRect(x: ix, y: row1Y - 8, width: inW, height: 1)
+            actionsTop = row1Y - 8
         }
+        divExport?.frame = NSRect(x: ix, y: actionsTop, width: inW, height: 1)
+
+        // 2) 设置区按分组排在可滚动的容器里：拼图为 布局 / 样式 / 角标与水印 / 导出，PDF 为 页面 / 页码与水印
+        let showCols = (!isPDF && options.layout == .grid)
+        let showWMInput = (options.watermark != .none)
+        let showSliders = !isPDF && showsSpacingSliders
+        let hasPaper = isPDF && (options.pdfPaper ?? .original) != .original
+        [layoutHeader, layoutSeg, alignLabel, alignSeg, aspectLabel, aspectSeg, div1, presetBar, shadowPill, badgeSeg, div3,
+         exportSection, exportCaption, exportScaleRow, exportQuickBar, resetStyleBtn].forEach { $0?.isHidden = isPDF }
+        [gapRow, radiusRow].forEach { $0?.isHidden = !showSliders }
+        padRow?.isHidden = !(showSliders || isPDF)
+        [paperLabel, paperSeg].forEach { $0?.isHidden = !isPDF }
+        [orientationLabel, orientationSeg].forEach { $0?.isHidden = !hasPaper }
+        colsSeg?.isHidden = !showCols; pdfPageNumSeg?.isHidden = !isPDF; pdfHintLabel?.isHidden = !isPDF
+        watermarkBox?.isHidden = !showWMInput
+        badgeLabel?.stringValue = isPDF ? L("页码") : L("角标")
+        styleSection?.stringValue = isPDF ? L("页面") : L("样式")
+        labelsSection?.stringValue = isPDF ? L("页码与水印") : L("角标与水印")
+        syncFillControls(); syncPresetHighlight()
+        // 行标题列按最宽标题统一放宽，右侧分段控件随之收窄
+        let rowLabels = [alignLabel, aspectLabel, badgeLabel, watermarkLabel, paperLabel, orientationLabel].compactMap { $0 }
+        let labelW = max(30, rowLabels.map { ceil($0.intrinsicContentSize.width) + 2 }.max() ?? 30)
+        let segX = ix + labelW + 3, segW = inW - labelW - 3
+        let sliders = [gapRow, padRow, radiusRow, exportScaleRow].compactMap { $0 }
+        let sliderTitleW = max(34, sliders.map(\.titleFittingWidth).max() ?? 34)
+        sliders.forEach { $0.titleColumnWidth = sliderTitleW }
+        // 间距在宽松与紧凑之间按需取值：先按宽松的排；内容多（网格列数、水印文字、自定义微调）或窗口矮、放不下时，
+        // 只收紧到刚好放下为止（多一行只收一点，切换选项时面板不会整体跳一下），紧凑也放不下才出滚动条。
+        // 拼图与 PDF 两种模式共用同一套间距
+        struct Spacing { let top, header, row, slider, around: CGFloat }
+        let roomy = Spacing(top: 14, header: 9, row: 10, slider: 6, around: 14)
+        let compact = Spacing(top: 10, header: 5, row: 5, slider: 2, around: 8)
+        func mix(_ t: CGFloat) -> Spacing {
+            func v(_ a: CGFloat, _ b: CGFloat) -> CGFloat { (a + (b - a) * t).rounded() }
+            return Spacing(top: v(compact.top, roomy.top), header: v(compact.header, roomy.header), row: v(compact.row, roomy.row),
+                           slider: v(compact.slider, roomy.slider), around: v(compact.around, roomy.around))
+        }
+        var sp = roomy
+        func section(_ label: NSTextField?, _ y: inout CGFloat) {
+            if let l = label { GeekTheme.placeCentered(l, x: ix, width: inW, centerY: y + 8) }
+            y += 16 + sp.header
+        }
+        /// 标题在左、控件在右；分段控件在右侧放不下时（如英文的 Orientation 一行），标题单独一行、控件占满下一行
+        func row(_ label: NSTextField?, _ control: NSView?, _ y: inout CGFloat, height: CGFloat = 22) {
+            if let seg = control as? GeekSegmentControl, seg.proportionalFittingWidth > segW + 0.5 {
+                if let l = label { GeekTheme.placeCentered(l, x: ix, width: inW, centerY: y + 8) }
+                y += 16 + sp.slider
+                control?.frame = NSRect(x: ix, y: y, width: inW, height: height); y += height + sp.row
+                return
+            }
+            if let l = label { GeekTheme.placeCentered(l, x: ix, width: labelW, centerY: y + height * 0.5) }
+            control?.frame = NSRect(x: segX, y: y, width: segW, height: height); y += height + sp.row
+        }
+        func full(_ control: NSView?, _ y: inout CGFloat, height: CGFloat, gap: CGFloat? = nil) {
+            control?.frame = NSRect(x: ix, y: y, width: inW, height: height); y += height + (gap ?? sp.row)
+        }
+        /// 分组之间的细线：与上一组最后一行、下一组标题各隔 `around`
+        func divider(_ d: NSView?, _ y: inout CGFloat) {
+            y += max(0, sp.around - sp.row); d?.frame = NSRect(x: ix, y: y, width: inW, height: 1); y += 1 + sp.around
+        }
+        /// 标题行右侧的小控件（恢复默认、快捷倍数）与标题垂直居中
+        func trailing(_ view: NSView?, headerY: CGFloat, width: CGFloat, height: CGFloat, nudge: CGFloat = 0) {
+            view?.frame = NSRect(x: ix + inW - width + nudge, y: GeekTheme.snap(headerY + 8 - height * 0.5), width: width, height: height)
+        }
+        /// 底色一行：快捷色板、「更多颜色」，拼图模式右侧再放「柔影」；放不下时柔影换到下一行
+        func fillRow(_ y: inout CGFloat, withShadow: Bool) {
+            let quickW = quickFillRow?.fittingWidth ?? 140
+            quickFillRow?.frame = NSRect(x: ix, y: y, width: quickW, height: 26)
+            customFillBtn?.frame = NSRect(x: ix + quickW + 1, y: y + 1, width: 24, height: 24)
+            guard withShadow else { y += 26 + sp.row; return }
+            let shadowW = max(53, shadowPill?.fittingWidth ?? 53)
+            if ix + quickW + 31 + shadowW <= ix + inW {
+                shadowPill?.frame = NSRect(x: ix + inW - shadowW, y: y + 2.5, width: shadowW, height: 21); y += 26 + sp.row
+            } else {
+                y += 26 + sp.slider; shadowPill?.frame = NSRect(x: ix, y: y, width: shadowW, height: 21); y += 21 + sp.row
+            }
+        }
+
+        func layoutBody() -> CGFloat {
+            var cy = sp.top
+            if !isPDF {
+                section(layoutHeader, &cy)
+                full(layoutSeg, &cy, height: 25)
+                if showCols { full(colsSeg, &cy, height: 22) }
+                row(alignLabel, alignSeg, &cy)
+                row(aspectLabel, aspectSeg, &cy)
+                divider(div1, &cy)
+
+                // 样式：预设一行占满（选「自定义」才展开三条微调），「恢复默认」在标题右侧
+                let styleY = cy
+                section(styleSection, &cy)
+                trailing(resetStyleBtn, headerY: styleY, width: min(inW * 0.55, resetStyleBtn?.fittingWidth ?? 80), height: 20, nudge: 4)
+                full(presetBar, &cy, height: 20)
+                if showSliders {
+                    full(gapRow, &cy, height: 21, gap: sp.slider)
+                    full(padRow, &cy, height: 21, gap: sp.slider)
+                    full(radiusRow, &cy, height: 21)
+                }
+                fillRow(&cy, withShadow: true)
+                divider(div2, &cy)
+
+                section(labelsSection, &cy)
+                row(badgeLabel, badgeSeg, &cy)
+                row(watermarkLabel, watermarkSeg, &cy)
+                if showWMInput { full(watermarkBox, &cy, height: 25) }
+                divider(div3, &cy)
+
+                // 导出：标题右侧是快捷倍数，下面是 25%–200% 的缩放滑条与换算后的像素尺寸
+                let exportY = cy
+                section(exportSection, &cy)
+                trailing(exportQuickBar, headerY: exportY, width: min(inW * 0.6, exportQuickBar?.fittingWidth ?? 90), height: 19)
+                full(exportScaleRow, &cy, height: 21, gap: sp.slider)
+                exportCaption?.frame = NSRect(x: ix + sliderTitleW, y: cy, width: inW - sliderTitleW, height: 15); cy += 15 + sp.top
+            } else {
+                // 页面：纸张、方向（固定纸张时才有）、边距、底色
+                section(styleSection, &cy)
+                row(paperLabel, paperSeg, &cy, height: 23)
+                if hasPaper { row(orientationLabel, orientationSeg, &cy, height: 23) }
+                full(padRow, &cy, height: 22)
+                fillRow(&cy, withShadow: false)
+                divider(div2, &cy)
+
+                section(labelsSection, &cy)
+                row(badgeLabel, pdfPageNumSeg, &cy, height: 23)
+                row(watermarkLabel, watermarkSeg, &cy, height: 23)
+                if showWMInput { full(watermarkBox, &cy, height: 26) }
+                // 提示文字按实际换行算高度（英文译文比中文多一行，写死高度会被截掉）
+                let hintH = ceil(pdfHintLabel?.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inW, height: 400)).height ?? 38)
+                pdfHintLabel?.frame = NSRect(x: ix, y: cy + 2, width: inW, height: hintH); cy += hintH + sp.top
+            }
+            return cy
+        }
+
+        let visibleH = max(80, actionsTop - 4)
+        var bodyH = layoutBody()
+        if bodyH > visibleH {
+            var lo: CGFloat = 0, hi: CGFloat = 1
+            for _ in 0..<7 {
+                let mid = (lo + hi) / 2
+                sp = mix(mid)
+                if layoutBody() <= visibleH { lo = mid } else { hi = mid }
+            }
+            sp = mix(lo); bodyH = layoutBody()
+        }
+        inspectorScroll?.frame = NSRect(x: 0, y: 0, width: sideW, height: visibleH)
+        inspectorBody?.frame = NSRect(x: 0, y: 0, width: sideW, height: max(visibleH, bodyH))
     }
 
     func reloadFilmstrip() {
@@ -552,7 +663,7 @@ extension CollageStudioController {
         for (i, item) in items.enumerated() {
             let card = CollageFilmstripCardView(index: i, totalCount: items.count, item: item)
             card.frame = NSRect(x: CGFloat(i) * step, y: 2, width: CollageFilmstripCardView.cardSize.width, height: CollageFilmstripCardView.cardSize.height)
-            card.onInspect = { [weak self] idx in self?.openSourceLightbox(startIndex: idx) }
+            card.onInspect = { [weak self] idx in self?.openSourcePreview(startIndex: idx) }
             card.onEdit = { [weak self] idx in self?.openSourceEditor(at: idx) }
             card.onRotate90 = { [weak self] idx in self?.transformSourceItem(at: idx, using: ImageTransform.rotateClockwise90) }
             card.onFlipH = { [weak self] idx in self?.transformSourceItem(at: idx, using: ImageTransform.flipHorizontal) }

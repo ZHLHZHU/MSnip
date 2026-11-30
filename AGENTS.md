@@ -10,7 +10,7 @@
   - `GeometryAndSampling.swift` / `VisualDetector.swift` / `VisualPanelDetector.swift`：几何计算、八向控制柄、像素卡尺、安全采样器、四边闭合视觉边缘探测与窄高面板（侧栏、按钮栏）的长边探测。
   - `ImageTransform.swift`：无损旋转 / 翻转 / 裁切与多张贴图的边缘磁吸对齐（保留原图色彩空间）。
   - `Annotation.swift` / `Document.swift`：12 种工具模型、控制柄、分段橡皮擦与 100 步 CoW 快照撤销/重做栈。
-  - `AnnotationRenderer.swift` / `BackdropBeautifier.swift` / `ImageCollageStitcher.swift`：`CGContext` + `Accelerate/vImage` SIMD 高清渲染、衬底美化、多图拼接与合并 PDF。
+  - `AnnotationRenderer.swift` / `BackdropBeautifier.swift` / `ImageCollageStitcher.swift`：`CGContext` + `Accelerate/vImage` SIMD 高清渲染、衬底美化、多图拼接与合并 PDF（导出缩放 `CollageExportSizing` 与 PDF 纸张版面 `CollagePDFPageLayout` 由导出和预览共用，所见即所得）。
   - `ScrollFrameDigest.swift` / `ScrollStitcher.swift` / `ScrollRevisitIndex.swift`：抗侧边栏/Sticky 栏的滚动长图拼接与失步自愈状态机；回看已截内容时按逐行特征认出位置，不重复拼接。
   - `MediaClipEncoder.swift` / `RecordingOverlayCompositor.swift` / `MP4FramePipeline.swift`：LZ4 磁盘流式暂存 GIF 与硬件 H.264 MP4 编码器及点击波纹/按键 HUD 合成；MP4 同尺寸帧只复制一次，直接在编码缓冲上画叠加层。
   - `OCRImagePreprocessor.swift` / `OCRTextFormatter.swift` / `OCRLatexModels.swift`：OCR 图像预处理、排版/表格重组与多引擎 OCR/LaTeX 模型配置。
@@ -31,7 +31,7 @@
   - `Overlay/`：全屏冻结覆盖层窗口、自动吸附平滑过渡、局部脏矩形重绘、双层悬浮工具栏、长截图会话与自动滚动、原位识字与原位翻译。
   - `Pin/`：置顶无焦点干扰贴图窗口池（Live Text 划词、鼠标穿透、`⌘+拖拽` 直投 PNG、原位二次标注）。
   - `Recording/`：镂空穿透选区录屏会话、倒计时圆环、录制控制栏与裁剪器。
-  - `Collage/`：多图拼接与合并 PDF 工作室、内嵌二次标注、色盘与高清大图灯箱。
+  - `Collage/`：多图拼接与合并 PDF 工作室（侧栏分为布局 / 样式 / 角标与水印 / 导出，间距在宽松与紧凑之间按需取值，放不下才滚动；底色用快捷色板与「更多颜色」取色弹窗；导出按 0.25–2× 等比缩放；PDF 可选原图大小 / A4 / Letter 与方向）、内嵌二次标注；看大图交给系统快速查看（`CollageQuickLook` 先写临时 PNG，面板或窗口关闭即删）。
   - `Shelf/`：顶部高密度暂存架（最近截图、录屏、拖拽文件与文本便签）。
   - `OCR/`：Vision 离线识字提取器（`VisionTextExtractor`：文字、二维码 / 条码与表格结构）、双栏 OCR 识字对照窗（左栏原图按比例缩放留白，`LiveTextImageView` 通过 `contentsRect(for:)` 把原图实际区域告诉系统实况文本图层，否则高亮字块与拖选会偏进留白）、多引擎云 OCR 与 LaTeX 公式识别服务及 `WKWebView` KaTeX 预览（先显示离线 MathML；KaTeX 样式表、脚本与这条公式用到的字体都就绪后才替换，否则字体下载期间公式会整块隐形）。
   - `Translation/`：Apple 原生离线翻译桥接、LLM SSE 流式与主流云翻译客户端、翻译调度与目标语言选择器。

@@ -52,6 +52,11 @@ public struct CollageOptions: Equatable, Codable, Sendable {
     public var watermark: CollageWatermarkStyle
     public var watermarkText: String
     public var pdfPageNumber: CollagePDFPageNumberStyle
+    /// 导出时的等比缩放倍数（0.25–2，nil 为 1×）。可选类型，旧配置里没有这个键也能正常读取
+    public var exportScale: Double?
+    /// 多页 PDF 的纸张与方向（nil 为原图大小 / 自动）。可选类型，旧配置兼容
+    public var pdfPaper: CollagePDFPaper?
+    public var pdfOrientation: CollagePDFOrientation?
 
     public var effectiveSolidColor: RGBAColor? {
         (background == .transparent || background == .gradient) ? nil : (customBackgroundColor ?? background.rgbaColor)
@@ -71,7 +76,8 @@ public struct CollageOptions: Equatable, Codable, Sendable {
         background: CollageBackgroundStyle = .lightGray, customBackgroundColor: RGBAColor? = nil,
         gradientPreset: CollageGradientPreset = .aurora, scaleAlignment: CollageScaleAlignment = .uniformFill,
         aspectPreset: CollageAspectPreset = .auto, cardShadow: Bool = true, badge: CollageBadgeStyle = .none,
-        watermark: CollageWatermarkStyle = .none, watermarkText: String = "", pdfPageNumber: CollagePDFPageNumberStyle = .chinese
+        watermark: CollageWatermarkStyle = .none, watermarkText: String = "", pdfPageNumber: CollagePDFPageNumberStyle = .chinese,
+        exportScale: Double? = nil, pdfPaper: CollagePDFPaper? = nil, pdfOrientation: CollagePDFOrientation? = nil
     ) {
         self.layout = layout; self.gridColumns = min(4, max(2, gridColumns))
         self.gapPx = min(120, max(0, gapPx)); self.padPx = min(160, max(0, padPx))
@@ -79,6 +85,78 @@ public struct CollageOptions: Equatable, Codable, Sendable {
         self.background = background; self.customBackgroundColor = customBackgroundColor; self.gradientPreset = gradientPreset
         self.scaleAlignment = scaleAlignment; self.aspectPreset = aspectPreset; self.cardShadow = cardShadow
         self.badge = badge; self.watermark = watermark; self.watermarkText = watermarkText; self.pdfPageNumber = pdfPageNumber
+        self.exportScale = exportScale.map { min(CollageExportSizing.maxScale, max(CollageExportSizing.minScale, $0)) }
+        self.pdfPaper = pdfPaper; self.pdfOrientation = pdfOrientation
+    }
+}
+
+/// 多页 PDF 的纸张：原图大小（每页随图片）或固定纸张
+public enum CollagePDFPaper: Int, CaseIterable, Codable, Sendable {
+    case original = 0, a4 = 1, letter = 2
+    /// 竖版纸张尺寸（点）；原图大小为 nil
+    public var portraitSize: CGSize? {
+        switch self {
+        case .original: return nil
+        case .a4:       return CGSize(width: 595.28, height: 841.89)
+        case .letter:   return CGSize(width: 612, height: 792)
+        }
+    }
+}
+
+/// 固定纸张时的方向：自动按每页图片横竖选择
+public enum CollagePDFOrientation: Int, CaseIterable, Codable, Sendable {
+    case auto = 0, portrait = 1, landscape = 2
+}
+
+/// 固定纸张时每页的版面（导出与预览共用，保证所见即所得）。坐标为 PDF 的左下原点
+public enum CollagePDFPageLayout {
+    /// 这一页的纸张尺寸；原图大小返回 nil
+    public static func paperSize(_ paper: CollagePDFPaper, orientation: CollagePDFOrientation, imageSize: CGSize) -> CGSize? {
+        guard let p = paper.portraitSize else { return nil }
+        let landscape: Bool
+        switch orientation {
+        case .portrait:  landscape = false
+        case .landscape: landscape = true
+        case .auto:      landscape = imageSize.width > imageSize.height
+        }
+        return landscape ? CGSize(width: p.height, height: p.width) : p
+    }
+
+    /// 图片在纸上的位置：留出四周边距与底部页码位置后等比放入并居中；
+    /// 只缩不放，最大就是传入的 `imageSize`（调用方传 Retina 截图在屏幕上的点尺寸），小图不会被拉大发糊
+    public static func imageRect(imageSize: CGSize, page: CGSize, margin: CGFloat, footer: CGFloat) -> CGRect {
+        let avail = CGRect(x: margin, y: margin + footer, width: max(1, page.width - margin * 2), height: max(1, page.height - margin * 2 - footer))
+        let s = min(1, avail.width / max(1, imageSize.width), avail.height / max(1, imageSize.height))
+        let w = imageSize.width * s, h = imageSize.height * s
+        return CGRect(x: avail.midX - w * 0.5, y: avail.midY - h * 0.5, width: w, height: h)
+    }
+}
+
+/// 拼图导出缩放：宽高按同一倍数等比缩放。0.5× 即 Retina 截图在屏幕上看起来的大小；
+/// 放大只是增加像素、不会更清晰，最长边限制在 16384 像素以内，避免大图放大后占满内存
+public enum CollageExportSizing {
+    public static let quickScales: [Double] = [0.5, 1, 2]
+    public static let minScale = 0.25, maxScale = 2.0
+    public static let maxOutputSide = 16_384
+
+    public static func scaledSize(width: Int, height: Int, scale: Double?) -> (width: Int, height: Int) {
+        var s = min(maxScale, max(minScale, scale ?? 1))
+        let longest = Double(max(width, height))
+        if longest * s > Double(maxOutputSide) { s = Double(maxOutputSide) / longest }
+        guard abs(s - 1) > 0.0001 else { return (width, height) }
+        return (max(1, Int((Double(width) * s).rounded())), max(1, Int((Double(height) * s).rounded())))
+    }
+
+    /// 高质量重采样到缩放后的尺寸；倍数为 1 或绘制失败时原样返回（保留原色彩空间与透明度）
+    public static func resized(_ image: CGImage, scale: Double?) -> CGImage {
+        let size = scaledSize(width: image.width, height: image.height, scale: scale)
+        guard size.width != image.width || size.height != image.height else { return image }
+        let cs = (image.colorSpace?.model == .rgb) ? image.colorSpace! : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+        guard let ctx = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+        return ctx.makeImage() ?? image
     }
 }
 
@@ -126,6 +204,8 @@ public enum ImageCollageStitcher {
         watermark: CollageWatermarkStyle = .none,
         watermarkText: String = "",
         pageNumber: CollagePDFPageNumberStyle = .none,
+        paper: CollagePDFPaper = .original,
+        orientation: CollagePDFOrientation = .auto,
         to url: URL
     ) -> Bool {
         let valid = images.filter { $0.width >= 4 && $0.height >= 4 }
@@ -144,6 +224,22 @@ public enum ImageCollageStitcher {
         let sortedRawW = valid.map { CGFloat($0.width) * 0.5 }.sorted()
         let uniformImgW = min(1120.0, max(595.0, sortedRawW[sortedRawW.count / 2]))
         for (idx, img) in valid.enumerated() {
+            let pixelSize = CGSize(width: img.width, height: img.height)
+            if let paperSize = CollagePDFPageLayout.paperSize(paper, orientation: orientation, imageSize: pixelSize) {
+                var pageBox = CGRect(origin: .zero, size: paperSize)
+                let boxData = Data(bytes: &pageBox, count: MemoryLayout<CGRect>.size) as CFData
+                pdf.beginPDFPage([kCGPDFContextMediaBox: boxData] as CFDictionary)
+                CollageOverlaysRenderer.drawBackground(style: effectiveBg, customColor: customBackgroundColor, gradientPreset: gradientPreset, in: pageBox, ctx: pdf)
+                pdf.interpolationQuality = .high
+                // 像素按 Retina 截图的 2 倍折算成点，再按纸张大小等比放入
+                let rect = CollagePDFPageLayout.imageRect(imageSize: CGSize(width: pixelSize.width * 0.5, height: pixelSize.height * 0.5),
+                                                          page: paperSize, margin: padPt, footer: footerExtra)
+                pdf.draw(img, in: rect)
+                CollageOverlaysRenderer.drawPDFPageNumber(index: idx, total: valid.count, style: pageNumber, pageRect: pageBox, isDarkBg: isDark, ctx: pdf)
+                CollageOverlaysRenderer.drawWatermark(text: watermarkText, style: watermark, canvasRect: pageBox, isDarkBg: isDark, ctx: pdf)
+                pdf.endPDFPage()
+                continue
+            }
             let imgW = valid.count > 1 ? uniformImgW : min(1200.0, max(320.0, CGFloat(img.width) * 0.5))
             let drawH = max(1.0, round(imgW * CGFloat(img.height) / max(1.0, CGFloat(img.width))))
             let pageContentH = max(120.0, drawH)
