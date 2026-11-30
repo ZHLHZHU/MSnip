@@ -445,7 +445,7 @@ extension TranslationSettingsWindow {
 /// 通用页新增导出美化与反馈控件盒
 @MainActor
 final class GeneralExtraControls {
-    var quickAccessSwitch: GeekToggleSwitch?
+    var quickAccessModeSeg: GeekSegmentControl?
     var soundSwitch: GeekToggleSwitch?
     var filenameField: NSTextField?
     var filenamePreviewLabel: NSTextField?
@@ -623,14 +623,18 @@ extension TranslationSettingsWindow {
         extCard.addSubview(shelfSeg)
 
         extCard.addHairline(atY: rowH * 3)
-        let qaTip = L("保存截图文件或录屏完成后，在屏幕左下角半透明显示 3.5 秒悬浮速览卡（悬停清晰并暂停倒计时，支持直接拖拽文件发送或访达定位）；普通截图复制默认静默无打扰")
-        addRowLabel(L("保存 / 录屏后悬浮速览卡"), y: rowH * 3, height: rowH, in: extCard, toolTip: qaTip)
-        let qaSw = GeekToggleSwitch(isOn: true)
-        qaSw.toolTip = qaTip
-        qaSw.frame = NSRect(x: switchX, y: rowH * 3 + switchY, width: 38, height: switchH)
-        qaSw.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.showQuickAccessOverlay = on } }
-        modeControls.extra.quickAccessSwitch = qaSw
-        extCard.addSubview(qaSw)
+        let qaTip = L("关闭：不弹预览卡；保存与录屏（推荐）：保存文件、录屏完成或一键全屏/重截后在屏幕右下角显示 3.5 秒速览卡，普通框选复制静默无打扰；全部截图：连普通框选与长图复制也弹出速览卡")
+        addRowLabel(L("右下角预览速览卡"), y: rowH * 3, height: rowH, in: extCard, toolTip: qaTip)
+        let qaSeg = GeekSegmentControl(items: QuickAccessDisplayMode.allCases.map(\.title), selectedIndex: 1)
+        qaSeg.toolTip = qaTip
+        qaSeg.frame = NSRect(x: rightColX, y: rowH * 3 + segY, width: rightColW, height: segH)
+        qaSeg.onSelect = { [weak self] idx in
+            let all = QuickAccessDisplayMode.allCases
+            guard all.indices.contains(idx) else { return }
+            self?.onAppConfigMutated? { $0.quickAccessMode = all[idx]; $0.showQuickAccessOverlay = (all[idx] != .off) }
+        }
+        modeControls.extra.quickAccessModeSeg = qaSeg
+        extCard.addSubview(qaSeg)
 
         extCard.addHairline(atY: rowH * 4)
         addRowLabel(L("复制与保存轻提示音"), y: rowH * 4, height: rowH, in: extCard)
@@ -710,7 +714,7 @@ extension TranslationSettingsWindow {
         updateFilenamePreview()
         modeControls.extra.pinGlowSlider?.value = cfg.pinGlowStrength
         if let sIdx = TopShelfTriggerMode.allCases.firstIndex(of: cfg.topShelfTriggerMode) { modeControls.extra.shelfTriggerSeg?.selectedIndex = sIdx }
-        modeControls.extra.quickAccessSwitch?.isOn = cfg.showQuickAccessOverlay
+        if let qIdx = QuickAccessDisplayMode.allCases.firstIndex(of: cfg.quickAccessMode) { modeControls.extra.quickAccessModeSeg?.selectedIndex = qIdx }
         modeControls.extra.soundSwitch?.isOn = cfg.soundFeedbackEnabled
         refreshCaptureModesUI(with: cfg)
     }

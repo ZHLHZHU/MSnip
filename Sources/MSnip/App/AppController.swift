@@ -257,12 +257,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .copied(let img, let scale):
             ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale)
             ClipboardAndSave.playFeedbackSound(enabled: config.soundFeedbackEnabled)
-            _ = recordHistoryAndRefresh(img: img, scale: scale)
+            let entry = recordHistoryAndRefresh(img: img, scale: scale)
+            presentScreenshotFeedback(
+                entry: entry, img: img, scale: scale, triggerKind: .interactiveCopy,
+                statusPrefix: L("已复制"), fallbackMessage: "", silentWhenSkipped: true
+            )
         case .copiedWithPath(let img, let scale):
             ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale, forceIncludePath: true)
             ClipboardAndSave.playFeedbackSound(enabled: config.soundFeedbackEnabled)
             let entry = recordHistoryAndRefresh(img: img, scale: scale)
-            presentScreenshotFeedback(entry: entry, img: img, scale: scale, statusPrefix: L("已复制(含路径)"), fallbackMessage: L("已复制截图与临时 PNG 路径"))
+            presentScreenshotFeedback(
+                entry: entry, img: img, scale: scale, triggerKind: .interactiveCopy,
+                statusPrefix: L("已复制(含路径)"), fallbackMessage: L("已复制截图与临时 PNG 路径")
+            )
         case .saved(let img, let scale):
             let entry = recordHistoryAndRefresh(img: img, scale: scale)
             performInteractiveSave(img: img, scale: scale, historyEntry: entry)
@@ -378,7 +385,7 @@ extension AppController {
                 ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale)
                 ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
                 self.presentScreenshotFeedback(
-                    entry: entry, img: img, scale: scale, statusPrefix: L("已截全屏"),
+                    entry: entry, img: img, scale: scale, triggerKind: .blindCapture, statusPrefix: L("已截全屏"),
                     fallbackMessage: L("✓ 已截取当前全屏并复制"), fallbackSubtitle: "\(img.width) × \(img.height) px",
                     fallbackActionTitle: L("保存到默认目录 ›"),
                     fallbackOnAction: { [weak self] in self?.performQuickSave(img: img, scale: scale) }
@@ -397,7 +404,7 @@ extension AppController {
                 if let url = savedURL {
                     let shortPath = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
                     self.presentScreenshotFeedback(
-                        entry: entry, img: img, scale: scale, savedURL: url, statusPrefix: L("全屏已保存"),
+                        entry: entry, img: img, scale: scale, savedURL: url, triggerKind: .fileOrRecording, statusPrefix: L("全屏已保存"),
                         fallbackMessage: L("✓ 已截取当前全屏（已复制并保存）"), fallbackSubtitle: shortPath,
                         fallbackActionTitle: L("在访达中显示"), fallbackOnAction: { ClipboardAndSave.revealInFinder(url) }
                     )
@@ -447,16 +454,17 @@ extension AppController {
         img: CGImage,
         scale: CGFloat,
         savedURL: URL? = nil,
+        triggerKind: QuickAccessTriggerKind = .fileOrRecording,
         statusPrefix: String,
         fallbackMessage: String,
         fallbackSubtitle: String? = nil,
         fallbackActionTitle: String? = nil,
-        fallbackOnAction: (() -> Void)? = nil
+        fallbackOnAction: (() -> Void)? = nil,
+        silentWhenSkipped: Bool = false
     ) {
-        // 仅在保存落地文件时展示左下角速览卡（方便直接拖文件或定位访达），纯复制场景走轻量提示零打扰
-        if config.showQuickAccessOverlay, savedURL != nil, let entry {
-            quickAccessOverlay.presentScreenshot(entryID: entry.id, sourceImage: img, scale: scale, savedURL: savedURL, statusPrefix: statusPrefix)
-        } else {
+        if config.quickAccessMode.shouldShow(for: triggerKind), (entry != nil || savedURL != nil) {
+            quickAccessOverlay.presentScreenshot(entryID: entry?.id, sourceImage: img, scale: scale, savedURL: savedURL, statusPrefix: statusPrefix)
+        } else if !silentWhenSkipped, !fallbackMessage.isEmpty {
             ToastHUD.show(
                 message: fallbackMessage, subtitle: fallbackSubtitle, preview: img,
                 actionTitle: fallbackActionTitle, onAction: fallbackOnAction

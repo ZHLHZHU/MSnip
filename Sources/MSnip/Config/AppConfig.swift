@@ -39,6 +39,7 @@ struct AppConfig: Codable {
     var topShelfHoverEnabled: Bool = true
     var topShelfTriggerMode: TopShelfTriggerMode = .topEdgeHover
     var showQuickAccessOverlay: Bool = true
+    var quickAccessMode: QuickAccessDisplayMode = .saveAndCapture
     var collageOptions: CollageOptions = CollageOptions()
     var autoCheckUpdates: Bool = true
 
@@ -51,7 +52,7 @@ struct AppConfig: Codable {
         case exportImageFormat, exportAt1xScale, appearanceMode, terminalPasteAdaptEnabled
         case filenameTemplate, soundFeedbackEnabled, backdropAspectRatio, backdropWatermark
         case delayedCaptureSeconds, fullScreenCaptureAction, pinGlowStrength, topShelfHoverEnabled, topShelfTriggerMode
-        case showQuickAccessOverlay, collageOptions, autoCheckUpdates
+        case showQuickAccessOverlay, quickAccessMode, collageOptions, autoCheckUpdates
     }
 
     init() {}
@@ -109,7 +110,10 @@ struct AppConfig: Codable {
         topShelfTriggerMode = value(TopShelfTriggerMode.self, .topShelfTriggerMode)
             ?? (legacyShelfHover ? .topEdgeHover : .manualOnly)
         topShelfHoverEnabled = (topShelfTriggerMode != .manualOnly)
-        showQuickAccessOverlay = value(Bool.self, .showQuickAccessOverlay) ?? true
+        let legacyQuickAccess = value(Bool.self, .showQuickAccessOverlay) ?? true
+        quickAccessMode = value(QuickAccessDisplayMode.self, .quickAccessMode)
+            ?? (legacyQuickAccess ? .saveAndCapture : .off)
+        showQuickAccessOverlay = (quickAccessMode != .off)
         collageOptions = value(CollageOptions.self, .collageOptions) ?? CollageOptions()
         autoCheckUpdates = value(Bool.self, .autoCheckUpdates) ?? true
     }
@@ -148,7 +152,8 @@ struct AppConfig: Codable {
         try c.encode(min(1.0, max(0.0, pinGlowStrength)), forKey: .pinGlowStrength)
         try c.encode(topShelfTriggerMode != .manualOnly, forKey: .topShelfHoverEnabled)
         try c.encode(topShelfTriggerMode, forKey: .topShelfTriggerMode)
-        try c.encode(showQuickAccessOverlay, forKey: .showQuickAccessOverlay)
+        try c.encode(quickAccessMode != .off, forKey: .showQuickAccessOverlay)
+        try c.encode(quickAccessMode, forKey: .quickAccessMode)
         try c.encode(collageOptions, forKey: .collageOptions)
         try c.encode(autoCheckUpdates, forKey: .autoCheckUpdates)
     }

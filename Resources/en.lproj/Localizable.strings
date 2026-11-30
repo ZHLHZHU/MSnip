@@ -87,13 +87,12 @@
 "✓ 已保存截图至「%@」" = "✓ Saved the screenshot to “%@”";
 "抓取独立窗口失败，请确认屏幕录制权限已开启" = "Window capture failed. Check that Screen Recording permission is on";
 "已将纯净独立窗口贴到桌面" = "Pinned the window to the desktop";
+"独立窗已复制" = "Window copied";
 "纯净独立窗口（含悬浮阴影）已复制到剪贴板" = "Copied the window (with shadow) to the clipboard";
 "已复制" = "Copied";
 "%@ 已复制到剪贴板 (%@ KB) · 可直接粘贴发送" = "%@ copied to the clipboard (%@ KB) · ready to paste";
 "✓ 已保存 %@ 录屏文件" = "✓ Saved the %@ recording";
 "在访达中显示 ›" = "Show in Finder ›";
-"长图已复制" = "Scrolling capture copied";
-"长截图已复制 · %@ × %@ px" = "Scrolling capture copied · %@ × %@ px";
 
 /* Translation/GeekSettingsControls.swift */
 "使用中" = "In Use";
@@ -258,8 +257,10 @@
 "贴图默认发光边" = "Pin glow border";
 "悬停展开（推荐）：贴顶停留 0.55 秒或拖文件到顶边下拉，截图静默收录不自动弹窗打扰；快捷键切换：仅热键或右键菜单呼出；常驻显示：紧凑悬浮条常驻顶部" = "Hover (recommended): opens when the pointer rests at the top edge for 0.55 s or you drag a file there; screenshots are added quietly. Shortcut: opens only with the shortcut or menu. Always: a compact bar stays at the top";
 "顶部暂存架显示方式" = "Top Shelf";
-"保存截图文件或录屏完成后，在屏幕左下角半透明显示 3.5 秒悬浮速览卡（悬停清晰并暂停倒计时，支持直接拖拽文件发送或访达定位）；普通截图复制默认静默无打扰" = "After saving a screenshot or finishing a recording, shows a preview card in the bottom-left corner for 3.5 s (hover to keep it, drag the file out or show it in Finder). Copying a screenshot stays silent";
-"保存 / 录屏后悬浮速览卡" = "Preview card after save";
+"保存与录屏" = "Save & Rec";
+"全部截图" = "All";
+"关闭：不弹预览卡；保存与录屏（推荐）：保存文件、录屏完成或一键全屏/重截后在屏幕右下角显示 3.5 秒速览卡，普通框选复制静默无打扰；全部截图：连普通框选与长图复制也弹出速览卡" = "Off: never show the preview card. Save & Rec (default): show a 3.5 s preview card in the bottom-right corner after saving a file, finishing a recording, or one-shot captures (full screen / repeat / window), while regular selection copies stay silent. All: also show it after regular and scrolling copies";
+"右下角预览速览卡" = "Preview card";
 "复制与保存轻提示音" = "Sound on copy & save";
 "配置与诊断" = "Settings & Diagnostics";
 "导入/导出常规偏好、保存格式与快捷键配置（自动排除全部 API Key 保证密钥安全）" = "Import or export preferences, formats and shortcuts (API keys are never included)";

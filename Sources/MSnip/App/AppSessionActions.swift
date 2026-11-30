@@ -361,9 +361,10 @@ extension AppController {
             guard let rawCropped = snap.cgImage.cropping(to: pxRect) else { return }
             let cropped = ImageTransform.detachedCopy(rawCropped)
             ClipboardAndSave.copyToClipboard(cgImage: cropped, scaleFactor: s)
+            ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
             let entry = self.recordHistoryAndRefresh(img: cropped, scale: s)
             self.presentScreenshotFeedback(
-                entry: entry, img: cropped, scale: s, statusPrefix: L("重截已复制"),
+                entry: entry, img: cropped, scale: s, triggerKind: .blindCapture, statusPrefix: L("重截已复制"),
                 fallbackMessage: L("✓ 已重截上次区域并复制"), fallbackSubtitle: "\(cropped.width) × \(cropped.height) px"
             )
         }
@@ -389,7 +390,7 @@ extension AppController {
         if rememberDirectory { config.recordSaveDirectory(directoryPath); config.save(); rebuildMenu() }
         let shortDir = dirURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         presentScreenshotFeedback(
-            entry: historyEntry, img: img, scale: scale, savedURL: url, statusPrefix: L("已保存"),
+            entry: historyEntry, img: img, scale: scale, savedURL: url, triggerKind: .fileOrRecording, statusPrefix: L("已保存"),
             fallbackMessage: L("✓ 已保存截图至「%@」", dirURL.lastPathComponent),
             fallbackSubtitle: "\(shortDir)/\(url.lastPathComponent)",
             fallbackActionTitle: L("在访达中显示"),
@@ -409,7 +410,7 @@ extension AppController {
         let folderName = URL(fileURLWithPath: res.dir).lastPathComponent
         let shortPath = res.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         presentScreenshotFeedback(
-            entry: historyEntry, img: img, scale: scale, savedURL: res.url, statusPrefix: L("已保存"),
+            entry: historyEntry, img: img, scale: scale, savedURL: res.url, triggerKind: .fileOrRecording, statusPrefix: L("已保存"),
             fallbackMessage: L("✓ 已保存截图至「%@」", folderName),
             fallbackSubtitle: shortPath,
             fallbackActionTitle: L("在访达中显示"),
@@ -435,13 +436,18 @@ extension AppController {
                 ToastHUD.show(message: L("抓取独立窗口失败，请确认屏幕录制权限已开启"))
                 return
             }
-            self.recordHistoryAndRefresh(img: winImg, scale: scale)
+            let entry = self.recordHistoryAndRefresh(img: winImg, scale: scale)
             if pin {
                 self.pinManager.pin(cgImage: winImg, scaleFactor: scale, topLeftOnScreen: origin, screen: screen)
                 ToastHUD.show(message: L("已将纯净独立窗口贴到桌面"))
             } else {
                 ClipboardAndSave.copyToClipboard(cgImage: winImg, scaleFactor: scale)
-                ToastHUD.show(message: L("纯净独立窗口（含悬浮阴影）已复制到剪贴板"))
+                ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
+                self.presentScreenshotFeedback(
+                    entry: entry, img: winImg, scale: scale, triggerKind: .blindCapture,
+                    statusPrefix: L("独立窗已复制"),
+                    fallbackMessage: L("纯净独立窗口（含悬浮阴影）已复制到剪贴板")
+                )
             }
         }
     }
@@ -474,7 +480,7 @@ extension AppController {
             switch outcome {
             case .copiedFile(let url, let fmt):
                 self.shelfController.recordMediaFile(url)
-                if self.config.showQuickAccessOverlay {
+                if self.config.quickAccessMode.shouldShow(for: .fileOrRecording) {
                     self.quickAccessOverlay.presentMediaFile(url: url, format: fmt, statusPrefix: L("已复制"))
                 } else {
                     let kb = ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) / 1024
@@ -483,7 +489,7 @@ extension AppController {
             case .savedFile(let url, let fmt, let dir):
                 self.config.recordSaveDirectory(dir); self.config.save()
                 self.shelfController.recordMediaFile(url)
-                if self.config.showQuickAccessOverlay {
+                if self.config.quickAccessMode.shouldShow(for: .fileOrRecording) {
                     self.quickAccessOverlay.presentMediaFile(url: url, format: fmt, statusPrefix: L("已保存"))
                 } else {
                     ToastHUD.show(
@@ -518,8 +524,12 @@ extension AppController {
             switch outcome {
             case .copied(let img, let scale):
                 ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale)
+                ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
                 let entry = self.recordHistoryAndRefresh(img: img, scale: scale)
-                self.presentScreenshotFeedback(entry: entry, img: img, scale: scale, statusPrefix: L("长图已复制"), fallbackMessage: L("长截图已复制 · %@ × %@ px", img.width, img.height))
+                self.presentScreenshotFeedback(
+                    entry: entry, img: img, scale: scale, triggerKind: .interactiveCopy,
+                    statusPrefix: L("已复制"), fallbackMessage: "", silentWhenSkipped: true
+                )
             case .quickSaved(let img, let scale):
                 let entry = self.recordHistoryAndRefresh(img: img, scale: scale)
                 self.performQuickSave(img: img, scale: scale, historyEntry: entry)

@@ -179,6 +179,44 @@ public enum TopShelfTriggerMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// 速览预览卡触发来源分类
+public enum QuickAccessTriggerKind: Sendable {
+    /// 磁盘保存落盘文件或录屏输出（含复制/保存）
+    case fileOrRecording
+    /// 无选框一键盲抓（一键全屏、重截上次选区、纯净独立窗口）
+    case blindCapture
+    /// 用户亲手框选后的纯复制（区域截图复制、长截图复制）
+    case interactiveCopy
+}
+
+/// 右下角悬浮速览卡触发模式（兼容旧布尔键 `showQuickAccessOverlay` 自动迁移）
+public enum QuickAccessDisplayMode: String, CaseIterable, Codable, Sendable {
+    case off            = "off"
+    case saveAndCapture = "saveAndCapture"
+    case all            = "all"
+
+    public var title: String {
+        switch self {
+        case .off:            return L("关闭")
+        case .saveAndCapture: return L("保存与录屏")
+        case .all:            return L("全部截图")
+        }
+    }
+
+    public func shouldShow(for kind: QuickAccessTriggerKind) -> Bool {
+        switch self {
+        case .off:            return false
+        case .saveAndCapture: return kind != .interactiveCopy
+        case .all:            return true
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = QuickAccessDisplayMode(rawValue: raw) ?? .saveAndCapture
+    }
+}
+
 /// 顶部暂存架边缘命中与防误收安全区纯几何计算（AppKit 左下角原点坐标系，严格兼容 `pt.y == screenFrame.maxY` 顶边贴边）
 public enum ShelfTriggerGeometry {
     /// 含闭区间边界校验判断光标是否落入目标屏幕（避免 `CGRect.contains` 在 `pt.y == maxY` 顶边处返回 false）

@@ -233,7 +233,7 @@ MSnip also has the top Shelf, collage and merged PDF, table-to-Markdown, and LLM
 - **Capture current screen** (`⌥S`): captures the display under the cursor; the default action can copy, save or both.
 - **Single window** (`⇧↩`): drops the background and exports the window with its native transparent macOS shadow.
 - **Rounded corners and glow** (`B` / `G`): two knobs at the top-right of the selection adjust corner radius and outer glow by dragging or scrolling.
-- **Export**: PNG / JPG / HEIC / AVIF / BMP / TIFF, optional 1× saving on Retina displays, and file name templates such as `MSnip-{date}-{time}-{w}x{h}`. Saving or finishing a recording shows a clickable preview card; a plain copy stays quiet.
+- **Export**: PNG / JPG / HEIC / AVIF / BMP / TIFF, optional 1× saving on Retina displays, and file name templates such as `MSnip-{date}-{time}-{w}x{h}`. Saving, finishing a recording or a one-key full-screen capture shows a clickable preview card in the bottom-right corner, while a plain copy stays quiet by default; Settings › General can show it every time or turn it off.
 
 ### Annotation and redaction
 

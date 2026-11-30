@@ -231,6 +231,26 @@ func testV031Features() {
     let fullW = ShelfTriggerGeometry.dockPanelWidth(itemCount: 18, maxWidth: 1140)
     check(compactW < 400 && fullW == 1140, "实用暂存条应按条目数自适应宽窄并上限钳位，实际: \(compactW), \(fullW)")
 
+    // 13b) 右下角预览速览卡 3 档触发矩阵与解码容错
+    check(QuickAccessDisplayMode.allCases == [.off, .saveAndCapture, .all],
+          "右下角预览速览卡应包含 关闭 / 保存与录屏 / 全部截图 3 档")
+    check(!QuickAccessDisplayMode.off.shouldShow(for: .fileOrRecording)
+          && !QuickAccessDisplayMode.off.shouldShow(for: .blindCapture)
+          && !QuickAccessDisplayMode.off.shouldShow(for: .interactiveCopy),
+          "关闭模式应禁止一切场景弹出速览卡")
+    check(QuickAccessDisplayMode.saveAndCapture.shouldShow(for: .fileOrRecording)
+          && QuickAccessDisplayMode.saveAndCapture.shouldShow(for: .blindCapture)
+          && !QuickAccessDisplayMode.saveAndCapture.shouldShow(for: .interactiveCopy),
+          "保存与录屏模式应在保存/录屏与一键盲抓时弹出速览卡，常规框选复制保持静默")
+    check(QuickAccessDisplayMode.all.shouldShow(for: .fileOrRecording)
+          && QuickAccessDisplayMode.all.shouldShow(for: .blindCapture)
+          && QuickAccessDisplayMode.all.shouldShow(for: .interactiveCopy),
+          "全部截图模式应对所有截图/录屏场景弹出速览卡")
+    if let unknownQA = "\"futureMode\"".data(using: .utf8),
+       let decodedQA = try? JSONDecoder().decode(QuickAccessDisplayMode.self, from: unknownQA) {
+        check(decodedQA == .saveAndCapture, "未知速览卡模式值应安全回退至默认保存与录屏模式")
+    } else { check(false, "QuickAccessDisplayMode 宽松解码不应抛错") }
+
     // 14) 多图网格拼图、透明底与原生多页 PDF 合并导出
     let c1 = makeSolidTestImage(w: 200, h: 120, r: 0.9, g: 0.2, b: 0.2)
     let c2 = makeSolidTestImage(w: 200, h: 120, r: 0.2, g: 0.7, b: 0.3)

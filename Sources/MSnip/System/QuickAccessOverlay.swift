@@ -4,13 +4,13 @@ import Foundation
 import MSnipCore
 import QuartzCore
 
-/// 截后 / 录后左下角悬浮速览卡控制器：
+/// 截后 / 录后右下角悬浮速览卡控制器：
 /// - 仅持有一张 ≤ 480px 缩略图与历史条目 ID / 文件路径，绝不驻留 5K 原图；
 /// - 支持鼠标悬停暂停倒计时、直接拖拽 PNG/GIF/MP4 文件投递，以及一键二次标注 / 贴图 / OCR / 访达定位。
 @MainActor
 final class QuickAccessOverlayController {
     private enum Payload {
-        case screenshot(entryID: UUID, scale: CGFloat, savedURL: URL?)
+        case screenshot(entryID: UUID?, scale: CGFloat, savedURL: URL?)
         case mediaFile(url: URL, format: RecordingFormat)
     }
 
@@ -47,7 +47,7 @@ final class QuickAccessOverlayController {
     }
 
     func presentScreenshot(
-        entryID: UUID,
+        entryID: UUID?,
         sourceImage: CGImage,
         scale: CGFloat,
         savedURL: URL? = nil,
@@ -99,10 +99,11 @@ final class QuickAccessOverlayController {
         let screen = NSScreen.screens.first(where: { $0.frame.contains(probe) }) ?? NSScreen.main ?? NSScreen.screens.first
         let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let sz = QuickAccessCardView.panelSize
-        let target = NSRect(x: round(vf.minX + 14), y: round(vf.minY + 14), width: sz.width, height: sz.height)
+        // 屏幕右下角定位（与 macOS 原生截图缩略图习惯对齐，不遮挡左侧侧边栏/文件树）
+        let target = NSRect(x: round(vf.maxX - sz.width - 14), y: round(vf.minY + 14), width: sz.width, height: sz.height)
         activeTargetFrame = target
 
-        let panel = ToastPanel(frame: target.offsetBy(dx: -24, dy: 0), interactive: true)
+        let panel = ToastPanel(frame: target.offsetBy(dx: 24, dy: 0), interactive: true)
         panel.contentView = card
         panel.alphaValue = 0.0
         panel.orderFrontRegardless()
@@ -110,14 +111,13 @@ final class QuickAccessOverlayController {
             ctx.duration = 0.20
             ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.30, 1.0)
             panel.animator().setFrame(target, display: true)
-            panel.animator().alphaValue = Self.restingAlpha
+            panel.animator().alphaValue = 1.0
         }
         activePanel = panel
         activeCard = card
         scheduleAutoDismiss(seconds: Self.initialDwellSeconds, for: panel, card: card)
     }
 
-    private static let restingAlpha: CGFloat = 0.84
     private static let initialDwellSeconds: TimeInterval = 3.5
     private static let postHoverDwellSeconds: TimeInterval = 1.6
 
@@ -135,17 +135,10 @@ final class QuickAccessOverlayController {
         guard let panel = activePanel, let card = activeCard else { return }
         if isHovering || isDragging {
             dismissWork?.cancel(); dismissWork = nil
+            panel.alphaValue = 1.0
             panel.setFrame(activeTargetFrame, display: true)
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.14
-                panel.animator().alphaValue = 1.0
-            }
             card.resetProgressFull()
         } else {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                panel.animator().alphaValue = Self.restingAlpha
-            }
             scheduleAutoDismiss(seconds: Self.postHoverDwellSeconds, for: panel, card: card)
         }
     }
@@ -161,7 +154,7 @@ final class QuickAccessOverlayController {
                 NSAnimationContext.runAnimationGroup({ ctx in
                     ctx.duration = 0.20
                     current.animator().alphaValue = 0.0
-                    current.animator().setFrame(self.activeTargetFrame.offsetBy(dx: -16, dy: 0), display: true)
+                    current.animator().setFrame(self.activeTargetFrame.offsetBy(dx: 16, dy: 0), display: true)
                 }, completionHandler: { [weak self] in
                     MainActor.assumeIsolated {
                         guard let self, self.activePanel === panel, !self.isHovering, !self.isDragging else { return }
@@ -174,11 +167,19 @@ final class QuickAccessOverlayController {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
+    private func resolveScreenshotCGImage(entryID: UUID?, fallbackScale: CGFloat, savedURL: URL?) -> (CGImage, CGFloat)? {
+        if let id = entryID, let resolved = onResolveHistoryCGImage?(id) { return resolved }
+        if let savedURL, let cg = ImageOrientationLoader.loadOrientedCGImage(from: savedURL) {
+            return (cg, max(1.0, fallbackScale))
+        }
+        return nil
+    }
+
     private func handleThumbClick() {
         guard let payload = activePayload else { return }
         switch payload {
-        case .screenshot(let id, _, _):
-            guard let (img, scale) = onResolveHistoryCGImage?(id) else { return }
+        case .screenshot(let id, let fallbackScale, let savedURL):
+            guard let (img, scale) = resolveScreenshotCGImage(entryID: id, fallbackScale: fallbackScale, savedURL: savedURL) else { return }
             ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale)
             ToastHUD.show(message: L("✓ 已再次复制截图到剪贴板"))
         case .mediaFile(let url, let fmt):
@@ -192,7 +193,7 @@ final class QuickAccessOverlayController {
         switch payload {
         case .screenshot(let id, _, let savedURL):
             if let savedURL, FileManager.default.fileExists(atPath: savedURL.path) { return savedURL }
-            return onResolveHistoryFileURL?(id)
+            return id.flatMap { onResolveHistoryFileURL?($0) }
         case .mediaFile(let url, _):
             return FileManager.default.fileExists(atPath: url.path) ? url : nil
         }
@@ -206,7 +207,7 @@ final class QuickAccessOverlayController {
             if action == .saveOrReveal, let savedURL {
                 ClipboardAndSave.revealInFinder(savedURL); return
             }
-            guard let (img, scale) = onResolveHistoryCGImage?(id) else { NSSound.beep(); return }
+            guard let (img, scale) = resolveScreenshotCGImage(entryID: id, fallbackScale: fallbackScale, savedURL: savedURL) else { NSSound.beep(); return }
             let s = max(1.0, scale > 0 ? scale : fallbackScale)
             switch action {
             case .annotate:     onAnnotateImage?(img, s)
@@ -451,7 +452,7 @@ final class QuickAccessCardView: NSView, NSDraggingSource {
 
         ctx.saveGState()
         ctx.setShadow(offset: CGSize(width: 0, height: -5), blur: 14, color: NSColor.black.withAlphaComponent(isDark ? 0.42 : 0.16).cgColor)
-        ctx.setFillColor((isDark ? NSColor(srgbRed: 0.115, green: 0.125, blue: 0.155, alpha: 0.90) : NSColor(srgbRed: 0.985, green: 0.988, blue: 0.996, alpha: 0.92)).cgColor)
+        ctx.setFillColor((isDark ? NSColor(srgbRed: 0.115, green: 0.125, blue: 0.155, alpha: 1.0) : NSColor(srgbRed: 0.985, green: 0.988, blue: 0.996, alpha: 1.0)).cgColor)
         ctx.addPath(path); ctx.fillPath()
         ctx.restoreGState()
 
