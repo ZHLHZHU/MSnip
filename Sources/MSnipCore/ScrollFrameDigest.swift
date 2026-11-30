@@ -11,12 +11,10 @@ struct ScrollRowSig {
     var chroma: SIMD16<Int16>  // 16 个水平分区的平滑色度差
     var energy: SIMD16<Int16>  // 16 个水平分区内部水平边缘能量
 
-    @inline(__always)
     func fullDiff(to other: ScrollRowSig) -> Int32 {
         maskedDiff(to: other, activeMask: 0xFFFF, activeCount: 16, huberClamp: false)
     }
 
-    @inline(__always)
     func maskedDiff(to other: ScrollRowSig, activeMask: UInt16, activeCount: Int32, huberClamp: Bool = true) -> Int32 {
         var sum: Int32 = 0
         for i in 0..<16 where (activeMask & (1 << i)) != 0 {
@@ -30,7 +28,6 @@ struct ScrollRowSig {
         return (sum / denom) + dg
     }
 
-    @inline(__always)
     func changedBandCount(to other: ScrollRowSig, threshold: Int32 = 10) -> Int {
         var changed = 0
         for i in 0..<16 {

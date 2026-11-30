@@ -491,7 +491,7 @@ final class LatexPreviewWebView: NSView, WKNavigationDelegate {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required convenience init?(coder: NSCoder) { fatalError() }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isPageLoaded = true

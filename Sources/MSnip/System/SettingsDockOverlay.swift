@@ -82,7 +82,7 @@ private final class SettingsAccessoryCardView: NSView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required convenience init?(coder: NSCoder) { fatalError() }
 
     func setPane(_ pane: PermissionPane) {
         let reg: [NSAttributedString.Key: Any] = [

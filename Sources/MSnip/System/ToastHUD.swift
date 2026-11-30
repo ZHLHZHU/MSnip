@@ -277,7 +277,7 @@ private final class ToastCardView: NSView {
         CATransaction.commit()
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); recomputeRects() }
 

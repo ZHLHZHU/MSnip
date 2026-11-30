@@ -46,7 +46,7 @@ final class ShelfCardView: NSView, NSDraggingSource {
         addSubview(overlayView)
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
     func clearHover() { overlayView.setHover(active: false, btnTag: nil); toolTip = nil }
@@ -191,7 +191,7 @@ private final class ShelfCardOverlayView: NSView {
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     func setHover(active: Bool, btnTag: Int?) {
         guard hovered != active || hoveredBtn != btnTag else { return }
@@ -318,7 +318,7 @@ final class ShelfEdgeArrowButton: NSView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required convenience init?(coder: NSCoder) { fatalError() }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: isNavEnabled ? .pointingHand : .arrow)

@@ -581,7 +581,7 @@ final class RecordingAnnotationBarView: NSView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required convenience init?(coder: NSCoder) { fatalError() }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()

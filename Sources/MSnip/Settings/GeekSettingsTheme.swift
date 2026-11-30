@@ -89,7 +89,7 @@ final class GeekSurfaceView: GeekFlippedView {
         layer?.masksToBounds = masksToBounds
         syncLayerColors()
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -132,7 +132,7 @@ final class GeekCardView: NSView {
         layer?.masksToBounds = true
         syncLayerColors()
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -180,7 +180,7 @@ final class GeekToggleSwitch: NSView {
         self.isOn = isOn
         super.init(frame: NSRect(x: 0, y: 0, width: 38, height: 22))
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -549,7 +549,7 @@ final class GeekBrandTitleView: NSView {
         self.versionText = version
         super.init(frame: frame)
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     private var brandWidth: CGFloat { GeekTheme.measureTextWidth("MSnip", font: brandFont) }
     var versionPillRect: CGRect {

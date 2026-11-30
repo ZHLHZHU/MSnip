@@ -1,7 +1,6 @@
 import AppKit
 import CoreGraphics
 import CoreText
-import CryptoKit
 import Foundation
 import ImageIO
 import MSnipCore
@@ -110,19 +109,11 @@ enum CloudOCRService {
         guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_600_000) else { throw OCRError.apiError(L("图片编码失败")) }
 
         let token = try await fetchBaiduAccessToken(apiKey: ak, secretKey: sk)
-        guard let url = URL(string: "https://aip.baidubce.com/rest/2.0/ocr/v1/accurate_basic?access_token=\(formEncode(token))") else {
+        guard let url = URL(string: "https://aip.baidubce.com/rest/2.0/ocr/v1/accurate_basic?access_token=\(CloudRequestHelper.formEncode(token))") else {
             throw OCRError.badConfig(L("百度 OCR 地址无效"))
         }
-        var req = URLRequest(url: url, timeoutInterval: 25)
-        req.httpMethod = "POST"
-        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        req.httpBody = Data("image=\(formEncode(imgPayload.data.base64EncodedString()))".utf8)
-
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) { throw OCRError.apiError("HTTP \(http.statusCode)") }
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw OCRError.apiError(L("百度 OCR 响应解析失败"))
-        }
+        let req = CloudRequestHelper.makeFormPostRequest(url: url, pairs: [("image", imgPayload.data.base64EncodedString())], timeout: 25)
+        let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("百度 OCR 响应解析失败"), makeError: OCRError.apiError)
         if let code = obj["error_code"] as? Int, code == 110 || code == 111 { baiduTokens.invalidate(for: "\(ak):\(sk)") }
         if let errMsg = obj["error_msg"] as? String { throw OCRError.apiError(errMsg) }
         guard let arr = obj["words_result"] as? [[String: Any]] else { throw OCRError.emptyResult }
@@ -135,7 +126,7 @@ enum CloudOCRService {
         let cacheKey = "\(apiKey):\(secretKey)"
         if let cached = baiduTokens.get(for: cacheKey) { return cached }
 
-        let q = "grant_type=client_credentials&client_id=\(formEncode(apiKey))&client_secret=\(formEncode(secretKey))"
+        let q = "grant_type=client_credentials&client_id=\(CloudRequestHelper.formEncode(apiKey))&client_secret=\(CloudRequestHelper.formEncode(secretKey))"
         guard let url = URL(string: "https://aip.baidubce.com/oauth/2.0/token?\(q)") else { throw OCRError.badConfig(L("百度鉴权地址无效")) }
         var req = URLRequest(url: url, timeoutInterval: 15); req.httpMethod = "POST"
         let (data, _) = try await URLSession.shared.data(for: req)
@@ -151,45 +142,9 @@ enum CloudOCRService {
     // MARK: - 腾讯云 OCR (GeneralAccurateOCR · TC3-HMAC-SHA256)
 
     private static func callTencentOCR(image: CGImage, secretID: String, secretKey: String, region: String) async throws -> String {
-        let sid = secretID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let skey = secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !sid.isEmpty, !skey.isEmpty else { throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写腾讯云 SecretId 与 SecretKey")) }
-        guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 3_500_000) else { throw OCRError.apiError(L("图片编码失败")) }
-
-        let host = "ocr.tencentcloudapi.com", service = "ocr"
-        let reg = region.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "ap-guangzhou" : region.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ts = Int(Date().timeIntervalSince1970)
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX"); fmt.calendar = Calendar(identifier: .gregorian)
-        fmt.dateFormat = "yyyy-MM-dd"; fmt.timeZone = TimeZone(secondsFromGMT: 0)
-        let dateStr = fmt.string(from: Date(timeIntervalSince1970: TimeInterval(ts)))
-
-        let payloadData = try JSONSerialization.data(withJSONObject: ["ImageBase64": imgPayload.data.base64EncodedString()])
-        let canonicalHeaders = "content-type:application/json; charset=utf-8\nhost:\(host)\n"
-        let signedHeaders = "content-type;host"
-        let canonicalReq = "POST\n/\n\n\(canonicalHeaders)\n\(signedHeaders)\n\(sha256Hex(payloadData))"
-        let credScope = "\(dateStr)/\(service)/tc3_request"
-        let stringToSign = "TC3-HMAC-SHA256\n\(ts)\n\(credScope)\n\(sha256Hex(Data(canonicalReq.utf8)))"
-        let kDate = hmacSHA256(key: Data(("TC3" + skey).utf8), msg: Data(dateStr.utf8))
-        let kService = hmacSHA256(key: kDate, msg: Data(service.utf8))
-        let kSigning = hmacSHA256(key: kService, msg: Data("tc3_request".utf8))
-        let sig = hmacSHA256(key: kSigning, msg: Data(stringToSign.utf8)).map { String(format: "%02x", $0) }.joined()
-        let auth = "TC3-HMAC-SHA256 Credential=\(sid)/\(credScope), SignedHeaders=\(signedHeaders), Signature=\(sig)"
-
-        var req = URLRequest(url: URL(string: "https://\(host)")!, timeoutInterval: 25)
-        req.httpMethod = "POST"; req.httpBody = payloadData
-        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        req.setValue(host, forHTTPHeaderField: "Host")
-        req.setValue("GeneralAccurateOCR", forHTTPHeaderField: "X-TC-Action")
-        req.setValue("2018-11-19", forHTTPHeaderField: "X-TC-Version")
-        req.setValue("\(ts)", forHTTPHeaderField: "X-TC-Timestamp")
-        req.setValue(reg, forHTTPHeaderField: "X-TC-Region")
-        req.setValue(auth, forHTTPHeaderField: "Authorization")
-
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) { throw OCRError.apiError("HTTP \(http.statusCode)") }
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let resp = root["Response"] as? [String: Any] else { throw OCRError.apiError(L("腾讯 OCR 响应异常")) }
+        let req = try buildTencentOCRRequest(image: image, secretID: secretID, secretKey: secretKey, region: region)
+        let root = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("腾讯 OCR 响应异常"), makeError: OCRError.apiError)
+        guard let resp = root["Response"] as? [String: Any] else { throw OCRError.apiError(L("腾讯 OCR 响应异常")) }
         if let err = resp["Error"] as? [String: Any], let msg = err["Message"] as? String { throw OCRError.apiError(msg) }
         let dets = (resp["TextDetections"] as? [[String: Any]]) ?? []
         let lines = dets.compactMap { $0["DetectedText"] as? String }.filter { !$0.isEmpty }
@@ -197,31 +152,26 @@ enum CloudOCRService {
         return lines.joined(separator: "\n")
     }
 
+    private static func buildTencentOCRRequest(image: CGImage, secretID: String, secretKey: String, region: String) throws -> URLRequest {
+        let sid = secretID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let skey = secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sid.isEmpty, !skey.isEmpty else { throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写腾讯云 SecretId 与 SecretKey")) }
+        guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 3_500_000) else { throw OCRError.apiError(L("图片编码失败")) }
+        let trimmedReg = region.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try CloudRequestHelper.makeTencentTC3Request(
+            host: "ocr.tencentcloudapi.com", service: "ocr", action: "GeneralAccurateOCR", version: "2018-11-19",
+            region: trimmedReg.isEmpty ? "ap-guangzhou" : trimmedReg,
+            secretID: sid, secretKey: skey,
+            payload: ["ImageBase64": imgPayload.data.base64EncodedString()],
+            timeout: 25
+        )
+    }
+
     // MARK: - 有道智云 OCR (ocrapi · V3 SHA256 签名)
 
     private static func callYoudaoOCR(image: CGImage, appKey: String, appSecret: String) async throws -> String {
-        let ak = appKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sec = appSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !ak.isEmpty, !sec.isEmpty else { throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写有道智云应用 ID 与密钥")) }
-        guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_600_000) else { throw OCRError.apiError(L("图片编码失败")) }
-
-        let b64 = imgPayload.data.base64EncodedString()
-        let salt = UUID().uuidString, curtime = "\(Int(Date().timeIntervalSince1970))"
-        let input = b64.count <= 20 ? b64 : (String(b64.prefix(10)) + "\(b64.count)" + String(b64.suffix(10)))
-        let sign = sha256Hex(Data((ak + input + salt + curtime + sec).utf8))
-
-        let pairs: [(String, String)] = [
-            ("img", b64), ("langType", "auto"), ("detectType", "10012"), ("imageType", "1"),
-            ("appKey", ak), ("salt", salt), ("sign", sign), ("docType", "json"), ("signType", "v3"), ("curtime", curtime)
-        ]
-        var req = URLRequest(url: URL(string: "https://openapi.youdao.com/ocrapi")!, timeoutInterval: 25)
-        req.httpMethod = "POST"
-        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        req.httpBody = Data(pairs.map { "\($0.0)=\(formEncode($0.1))" }.joined(separator: "&").utf8)
-
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) { throw OCRError.apiError("HTTP \(http.statusCode)") }
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw OCRError.apiError(L("有道 OCR 响应异常")) }
+        let req = try buildYoudaoOCRRequest(image: image, appKey: appKey, appSecret: appSecret)
+        let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("有道 OCR 响应异常"), makeError: OCRError.apiError)
         if let code = obj["errorCode"] as? String, code != "0" { throw OCRError.apiError("errorCode \(code)") }
         let regions = ((obj["Result"] as? [String: Any])?["regions"] as? [[String: Any]]) ?? []
         let lines = regions.flatMap { ($0["lines"] as? [[String: Any]]) ?? [] }.compactMap { $0["text"] as? String }.filter { !$0.isEmpty }
@@ -229,27 +179,24 @@ enum CloudOCRService {
         return lines.joined(separator: "\n")
     }
 
+    private static func buildYoudaoOCRRequest(image: CGImage, appKey: String, appSecret: String) throws -> URLRequest {
+        let ak = appKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sec = appSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ak.isEmpty, !sec.isEmpty else { throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写有道智云应用 ID 与密钥")) }
+        guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_600_000) else { throw OCRError.apiError(L("图片编码失败")) }
+        let b64 = imgPayload.data.base64EncodedString()
+        return CloudRequestHelper.makeYoudaoV3Request(
+            url: URL(string: "https://openapi.youdao.com/ocrapi")!,
+            appKey: ak, appSecret: sec, signSource: b64,
+            extraPairs: [("img", b64), ("langType", "auto"), ("detectType", "10012"), ("imageType", "1"), ("docType", "json")],
+            timeout: 25
+        )
+    }
+
     // MARK: - 通用自定义 HTTP OCR 适配器（支持 PaddleOCR / RapidOCR / Umi-OCR / 阿里云 / 火山等任意接口）
 
     private static func callCustomHTTPOCR(image: CGImage, config: OCRRecognitionConfig) async throws -> String {
-        let ep = config.customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !ep.isEmpty, let url = URL(string: ep) else { throw OCRError.badConfig(L("请先填写有效的自定义 OCR 接口 URL")) }
-        guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_800_000) else { throw OCRError.apiError(L("图片编码失败")) }
-
-        let b64 = imgPayload.data.base64EncodedString()
-        let tpl = config.customBodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "{\"base64\": \"{{image_base64}}\"}"
-            : config.customBodyTemplate
-        let bodyStr = tpl
-            .replacingOccurrences(of: "{{image_data_uri}}", with: "data:\(imgPayload.mimeType);base64,\(b64)")
-            .replacingOccurrences(of: "{{image_base64}}", with: b64)
-
-        var req = URLRequest(url: url, timeoutInterval: 30)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        LLMTranslator.applyCustomHeaders(config.customHeadersJSON, to: &req)
-        req.httpBody = Data(bodyStr.utf8)
-
+        let req = try buildCustomHTTPOCRRequest(image: image, config: config)
         let (data, resp) = try await URLSession.shared.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             let snippet = LLMProtocolHelpers.utf8Snippet(data, maxBytes: 240)
@@ -262,14 +209,24 @@ enum CloudOCRService {
         return text
     }
 
-    private static let formAllowed: CharacterSet = {
-        var cs = CharacterSet.alphanumerics
-        cs.insert(charactersIn: "-._~")
-        return cs
-    }()
-    private static func formEncode(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: formAllowed) ?? s }
-    private static func sha256Hex(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
-    private static func hmacSHA256(key: Data, msg: Data) -> Data { Data(HMAC<SHA256>.authenticationCode(for: msg, using: SymmetricKey(data: key))) }
+    private static func buildCustomHTTPOCRRequest(image: CGImage, config: OCRRecognitionConfig) throws -> URLRequest {
+        let ep = config.customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ep.isEmpty, let url = URL(string: ep) else { throw OCRError.badConfig(L("请先填写有效的自定义 OCR 接口 URL")) }
+        guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_800_000) else { throw OCRError.apiError(L("图片编码失败")) }
+        let b64 = imgPayload.data.base64EncodedString()
+        let tpl = config.customBodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "{\"base64\": \"{{image_base64}}\"}"
+            : config.customBodyTemplate
+        let bodyStr = tpl
+            .replacingOccurrences(of: "{{image_data_uri}}", with: "data:\(imgPayload.mimeType);base64,\(b64)")
+            .replacingOccurrences(of: "{{image_base64}}", with: b64)
+        var req = URLRequest(url: url, timeoutInterval: 30)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        LLMTranslator.applyCustomHeaders(config.customHeadersJSON, to: &req)
+        req.httpBody = Data(bodyStr.utf8)
+        return req
+    }
 }
 
 // MARK: - 多模态大模型识字服务
@@ -367,129 +324,125 @@ enum VisionLLMOCRService {
         modelOverride: String,
         maxTokens: Int
     ) async throws -> String {
+        let req = try buildVisionRequest(
+            imageData: imageData, mimeType: mimeType, systemPrompt: systemPrompt, userPrompt: userPrompt,
+            profile: profile, modelOverride: modelOverride, maxTokens: maxTokens, stream: false, includeStore: true
+        )
+        do {
+            return try await performVisionRequest(req, kind: profile.kind)
+        } catch let VisionError.httpError(code, msg) where profile.kind == .openAIResponses
+            && code == 400 && (msg.lowercased().contains("stream") || msg.lowercased().contains("store")) {
+            let useStream = msg.lowercased().contains("stream")
+            let retryReq = try buildVisionRequest(
+                imageData: imageData, mimeType: mimeType, systemPrompt: systemPrompt, userPrompt: userPrompt,
+                profile: profile, modelOverride: modelOverride, maxTokens: maxTokens,
+                stream: useStream, includeStore: !msg.lowercased().contains("store")
+            )
+            if useStream {
+                return try await LLMTranslator.consumeSSEStream(request: retryReq, format: .openAIResponses, onChunk: nil)
+            }
+            return try await performVisionRequest(retryReq, kind: .openAIResponses)
+        }
+    }
+
+    private static func performVisionRequest(_ req: URLRequest, kind: TranslationProviderKind) async throws -> String {
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        try validateHTTP(resp, data: data)
+        let extracted: String? = switch kind {
+        case .openAICompatible: LLMProtocolHelpers.extractOpenAIResponseText(from: data)
+        case .openAIResponses: LLMProtocolHelpers.extractOpenAIResponsesText(from: data)
+        case .anthropicCompatible: LLMProtocolHelpers.extractAnthropicResponseText(from: data)
+        case .geminiNative: LLMProtocolHelpers.extractGeminiResponseText(from: data)
+        default: nil
+        }
+        if let text = extracted { return text }
+        if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw VisionError.httpError(200, err) }
+        throw VisionError.emptyResult
+    }
+
+    private static func buildVisionRequest(
+        imageData: Data, mimeType: String, systemPrompt: String, userPrompt: String,
+        profile: TranslationProviderProfile, modelOverride: String, maxTokens: Int,
+        stream: Bool, includeStore: Bool
+    ) throws -> URLRequest {
         let b64 = imageData.base64EncodedString()
         let customModel = modelOverride.trimmingCharacters(in: .whitespacesAndNewlines)
         let model = customModel.isEmpty ? profile.model.trimmingCharacters(in: .whitespacesAndNewlines) : customModel
         let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
+        let url: URL?
+        let authHeader: (String, String)?
+        let extraHeader: (String, String)?
+        let body: [String: Any]
         switch profile.kind {
         case .openAICompatible:
-            guard let url = LLMProtocolHelpers.resolveOpenAIChatURL(profile.endpoint) else {
-                throw VisionError.invalidEndpoint(profile.endpoint)
-            }
-            var req = URLRequest(url: url, timeoutInterval: 50); req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-            LLMTranslator.applyCustomHeaders(profile.customHeadersJSON, to: &req)
             let useModel = model.isEmpty ? "gpt-4o-mini" : model
-            let contentParts: [[String: Any]] = [
-                ["type": "text", "text": userPrompt],
-                ["type": "image_url", "image_url": ["url": "data:\(mimeType);base64,\(b64)"]]
-            ]
-            var body: [String: Any] = [
+            url = LLMProtocolHelpers.resolveOpenAIChatURL(profile.endpoint)
+            authHeader = key.isEmpty ? nil : ("Authorization", "Bearer \(key)")
+            extraHeader = nil
+            var b: [String: Any] = [
                 "model": useModel,
-                "messages": [["role": "system", "content": systemPrompt], ["role": "user", "content": contentParts]]
-            ]
-            if !LLMProtocolHelpers.modelRequiresDefaultTemperature(useModel) { body["temperature"] = 0.1 }
-            req.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (data, resp) = try await URLSession.shared.data(for: req); try validateHTTP(resp, data: data)
-            if let text = LLMProtocolHelpers.extractOpenAIResponseText(from: data) { return text }
-            if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw VisionError.httpError(200, err) }
-            throw VisionError.emptyResult
-
-        case .openAIResponses:
-            guard let url = LLMProtocolHelpers.resolveOpenAIResponsesURL(profile.endpoint) else {
-                throw VisionError.invalidEndpoint(profile.endpoint)
-            }
-            var req = URLRequest(url: url, timeoutInterval: 50); req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-            LLMTranslator.applyCustomHeaders(profile.customHeadersJSON, to: &req)
-            let useModel = model.isEmpty ? "gpt-5-mini" : model
-            let inputParts: [[String: Any]] = [
-                ["type": "input_text", "text": userPrompt],
-                ["type": "input_image", "image_url": "data:\(mimeType);base64,\(b64)"]
-            ]
-            func buildReq(stream: Bool, includeStore: Bool) throws -> URLRequest {
-                var r = req
-                var b: [String: Any] = [
-                    "model": useModel, "instructions": systemPrompt, "stream": stream,
-                    "input": [["type": "message", "role": "user", "content": inputParts]]
+                "messages": [
+                    ["role": "system", "content": systemPrompt],
+                    ["role": "user", "content": [
+                        ["type": "text", "text": userPrompt],
+                        ["type": "image_url", "image_url": ["url": "data:\(mimeType);base64,\(b64)"]]
+                    ]]
                 ]
-                if includeStore { b["store"] = false }
-                r.httpBody = try JSONSerialization.data(withJSONObject: b)
-                return r
-            }
-            do {
-                let (data, resp) = try await URLSession.shared.data(for: try buildReq(stream: false, includeStore: true))
-                try validateHTTP(resp, data: data)
-                if let text = LLMProtocolHelpers.extractOpenAIResponsesText(from: data) { return text }
-                if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw VisionError.httpError(200, err) }
-                throw VisionError.emptyResult
-            } catch let VisionError.httpError(code, msg) where code == 400 && (msg.lowercased().contains("stream") || msg.lowercased().contains("store")) {
-                let useStream = msg.lowercased().contains("stream")
-                let r = try buildReq(stream: useStream, includeStore: !msg.lowercased().contains("store"))
-                if useStream {
-                    return try await LLMTranslator.consumeSSEStream(
-                        request: r,
-                        format: .openAIResponses,
-                        onChunk: nil
-                    )
-                }
-                let (data, resp) = try await URLSession.shared.data(for: r); try validateHTTP(resp, data: data)
-                guard let text = LLMProtocolHelpers.extractOpenAIResponsesText(from: data) else { throw VisionError.emptyResult }
-                return text
-            }
-
+            ]
+            if !LLMProtocolHelpers.modelRequiresDefaultTemperature(useModel) { b["temperature"] = 0.1 }
+            body = b
+        case .openAIResponses:
+            let useModel = model.isEmpty ? "gpt-5-mini" : model
+            url = LLMProtocolHelpers.resolveOpenAIResponsesURL(profile.endpoint)
+            authHeader = key.isEmpty ? nil : ("Authorization", "Bearer \(key)")
+            extraHeader = nil
+            var b: [String: Any] = [
+                "model": useModel, "instructions": systemPrompt, "stream": stream,
+                "input": [["type": "message", "role": "user", "content": [
+                    ["type": "input_text", "text": userPrompt],
+                    ["type": "input_image", "image_url": "data:\(mimeType);base64,\(b64)"]
+                ]]]
+            ]
+            if includeStore { b["store"] = false }
+            body = b
         case .anthropicCompatible:
-            guard let url = LLMProtocolHelpers.resolveAnthropicMessagesURL(profile.endpoint) else {
-                throw VisionError.invalidEndpoint(profile.endpoint)
-            }
-            var req = URLRequest(url: url, timeoutInterval: 50); req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "x-api-key") }
-            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-            LLMTranslator.applyCustomHeaders(profile.customHeadersJSON, to: &req)
-            let body: [String: Any] = [
+            url = LLMProtocolHelpers.resolveAnthropicMessagesURL(profile.endpoint)
+            authHeader = key.isEmpty ? nil : ("x-api-key", key)
+            extraHeader = ("anthropic-version", "2023-06-01")
+            body = [
                 "model": model.isEmpty ? "claude-3-5-sonnet-latest" : model,
-                "max_tokens": maxTokens,
-                "system": systemPrompt,
+                "max_tokens": maxTokens, "system": systemPrompt,
                 "messages": [["role": "user", "content": [
                     ["type": "image", "source": ["type": "base64", "media_type": mimeType, "data": b64]],
                     ["type": "text", "text": userPrompt]
                 ]]]
             ]
-            req.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (data, resp) = try await URLSession.shared.data(for: req); try validateHTTP(resp, data: data)
-            if let text = LLMProtocolHelpers.extractAnthropicResponseText(from: data) { return text }
-            if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw VisionError.httpError(200, err) }
-            throw VisionError.emptyResult
-
         case .geminiNative:
             let useModel = model.isEmpty ? "gemini-2.5-flash" : model
-            guard let url = LLMProtocolHelpers.resolveGeminiGenerateURL(endpoint: profile.endpoint, model: useModel, stream: false) else {
-                throw VisionError.invalidEndpoint(profile.endpoint)
-            }
-            var req = URLRequest(url: url, timeoutInterval: 50); req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "x-goog-api-key") }
-            LLMTranslator.applyCustomHeaders(profile.customHeadersJSON, to: &req)
-            let body: [String: Any] = [
+            url = LLMProtocolHelpers.resolveGeminiGenerateURL(endpoint: profile.endpoint, model: useModel, stream: false)
+            authHeader = key.isEmpty ? nil : ("x-goog-api-key", key)
+            extraHeader = nil
+            body = [
                 "systemInstruction": ["parts": [["text": systemPrompt]]],
                 "contents": [["role": "user", "parts": [
                     ["text": userPrompt],
                     ["inline_data": ["mime_type": mimeType, "data": b64]]
                 ]]]
             ]
-            req.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (data, resp) = try await URLSession.shared.data(for: req); try validateHTTP(resp, data: data)
-            if let text = LLMProtocolHelpers.extractGeminiResponseText(from: data) { return text }
-            if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw VisionError.httpError(200, err) }
-            throw VisionError.emptyResult
-
         default:
             throw VisionError.missingProfile
         }
+
+        guard let resolvedURL = url else { throw VisionError.invalidEndpoint(profile.endpoint) }
+        var req = URLRequest(url: resolvedURL, timeoutInterval: 50)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let (h, v) = authHeader { req.setValue(v, forHTTPHeaderField: h) }
+        if let (h, v) = extraHeader { req.setValue(v, forHTTPHeaderField: h) }
+        LLMTranslator.applyCustomHeaders(profile.customHeadersJSON, to: &req)
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return req
     }
 
     static func encodeForUpload(image: CGImage, maxLongSide: Int, maxBytes: Int = 2_800_000) -> EncodedUploadImage? {

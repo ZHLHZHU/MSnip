@@ -198,87 +198,63 @@ public enum VisualDetector {
 
 // MARK: - 四边闭合视觉边缘探测算法
 
-/// `VisualDetector` 像素精确边缘射线扫描、全跨度峰值精修与自适应大圆角闭合校验
+/// `VisualDetector` 像素精确边缘射线扫描、全跨度峰值精修与自适应大圆角闭合校验（水平/垂直轴对称复用）
 extension VisualDetector {
     static func scanVerticalCandidates(
         fromX: Int, toX: Int, dir: Int, atY: Int, minY: Int, maxY: Int,
         gap: Int, sharp: Int, wide: Int, scale: CGFloat, sampler: PixelSampler
     ) -> [Int] {
-        var found: [Int] = []
-        var x = fromX + dir * max(2, sharp)
-        var lastX = fromX
-        let longOffsets = [-16, -8, 8, 16].map { Int((CGFloat($0) * scale).rounded()) }
-        let shortOffsets = [-7, -3, 3, 7].map { Int((CGFloat($0) * scale).rounded()) }
-
-        while (dir > 0 ? x < toX - sharp : x > toX + sharp) && found.count < 16 {
-            if abs(x - lastX) >= gap && edgeStrengthV(sampler, x: x, y: atY, sharp: sharp, wide: wide) >= 20 {
-                if passesVerticalLocalProbes(x: x, atY: atY, offsets: longOffsets, minY: minY, maxY: maxY, sharp: sharp, wide: wide, sampler: sampler)
-                    || passesVerticalLocalProbes(x: x, atY: atY, offsets: shortOffsets, minY: minY, maxY: maxY, sharp: sharp, wide: wide, sampler: sampler) {
-                    // 在完整 wide 跨度内精修真实最陡边界像素，杜绝柔边提前触发造成的 4pt 内缩偏移
-                    let exactX = refineVerticalPeak(around: x, atY: atY, minY: minY, maxY: maxY, radius: wide + 1, sampler: sampler)
-                    if found.last.map({ abs($0 - exactX) >= gap / 2 }) ?? true {
-                        found.append(exactX)
-                        lastX = exactX
-                        x = exactX + dir * gap
-                        continue
-                    }
-                }
-            }
-            x += dir
-        }
-        return found
+        scanCandidates(isHorizontal: false, fromMain: fromX, toMain: toX, dir: dir, atCross: atY, minCross: minY, maxCross: maxY, gap: gap, sharp: sharp, wide: wide, scale: scale, sampler: sampler)
     }
 
     static func scanHorizontalCandidates(
         fromY: Int, toY: Int, dir: Int, atX: Int, minX: Int, maxX: Int,
         gap: Int, sharp: Int, wide: Int, scale: CGFloat, sampler: PixelSampler
     ) -> [Int] {
-        var found: [Int] = []
-        var y = fromY + dir * max(2, sharp)
-        var lastY = fromY
-        let longOffsets = [-18, -9, 9, 18].map { Int((CGFloat($0) * scale).rounded()) }
-        let shortOffsets = [-8, -4, 4, 8].map { Int((CGFloat($0) * scale).rounded()) }
+        scanCandidates(isHorizontal: true, fromMain: fromY, toMain: toY, dir: dir, atCross: atX, minCross: minX, maxCross: maxX, gap: gap, sharp: sharp, wide: wide, scale: scale, sampler: sampler)
+    }
 
-        while (dir > 0 ? y < toY - sharp : y > toY + sharp) && found.count < 16 {
-            if abs(y - lastY) >= gap && edgeStrengthH(sampler, x: atX, y: y, sharp: sharp, wide: wide) >= 20 {
-                if passesHorizontalLocalProbes(y: y, atX: atX, offsets: longOffsets, minX: minX, maxX: maxX, sharp: sharp, wide: wide, sampler: sampler)
-                    || passesHorizontalLocalProbes(y: y, atX: atX, offsets: shortOffsets, minX: minX, maxX: maxX, sharp: sharp, wide: wide, sampler: sampler) {
-                    let exactY = refineHorizontalPeak(around: y, atX: atX, minX: minX, maxX: maxX, radius: wide + 1, sampler: sampler)
-                    if found.last.map({ abs($0 - exactY) >= gap / 2 }) ?? true {
-                        found.append(exactY)
-                        lastY = exactY
-                        y = exactY + dir * gap
+    @inline(never)
+    private static func scanCandidates(
+        isHorizontal: Bool, fromMain: Int, toMain: Int, dir: Int, atCross: Int, minCross: Int, maxCross: Int,
+        gap: Int, sharp: Int, wide: Int, scale: CGFloat, sampler: PixelSampler
+    ) -> [Int] {
+        var found: [Int] = []
+        var m = fromMain + dir * max(2, sharp)
+        var lastM = fromMain
+        let rawLong = isHorizontal ? [-18, -9, 9, 18] : [-16, -8, 8, 16]
+        let rawShort = isHorizontal ? [-8, -4, 4, 8] : [-7, -3, 3, 7]
+        let longOffsets = rawLong.map { Int((CGFloat($0) * scale).rounded()) }
+        let shortOffsets = rawShort.map { Int((CGFloat($0) * scale).rounded()) }
+
+        while (dir > 0 ? m < toMain - sharp : m > toMain + sharp) && found.count < 16 {
+            if abs(m - lastM) >= gap && edgeStrength(sampler, isHorizontal: isHorizontal, main: m, cross: atCross, sharp: sharp, wide: wide) >= 20 {
+                if passesLocalProbes(isHorizontal: isHorizontal, main: m, atCross: atCross, offsets: longOffsets, minCross: minCross, maxCross: maxCross, sharp: sharp, wide: wide, sampler: sampler)
+                    || passesLocalProbes(isHorizontal: isHorizontal, main: m, atCross: atCross, offsets: shortOffsets, minCross: minCross, maxCross: maxCross, sharp: sharp, wide: wide, sampler: sampler) {
+                    // 在完整 wide 跨度内精修真实最陡边界像素，杜绝柔边提前触发造成的 4pt 内缩偏移
+                    let exactM = refinePeak(isHorizontal: isHorizontal, around: m, atCross: atCross, minCross: minCross, maxCross: maxCross, radius: wide + 1, sampler: sampler)
+                    if found.last.map({ abs($0 - exactM) >= gap / 2 }) ?? true {
+                        found.append(exactM)
+                        lastM = exactM
+                        m = exactM + dir * gap
                         continue
                     }
                 }
             }
-            y += dir
+            m += dir
         }
         return found
     }
 
-    private static func passesVerticalLocalProbes(
-        x: Int, atY: Int, offsets: [Int], minY: Int, maxY: Int, sharp: Int, wide: Int, sampler: PixelSampler
+    private static func passesLocalProbes(
+        isHorizontal: Bool, main: Int, atCross: Int, offsets: [Int], minCross: Int, maxCross: Int, sharp: Int, wide: Int, sampler: PixelSampler
     ) -> Bool {
         var hits = 0, tested = 0
-        for dy in offsets {
-            let py = atY + dy
-            guard py > minY && py < maxY else { continue }
+        for d in offsets {
+            let c = atCross + d
+            guard c > minCross && c < maxCross else { continue }
             tested += 1
-            if edgeStrengthV(sampler, x: x, y: py, sharp: sharp, wide: wide) >= 18 { hits += 1 }
-        }
-        return tested >= 2 && hits * 4 >= tested * 3
-    }
-
-    private static func passesHorizontalLocalProbes(
-        y: Int, atX: Int, offsets: [Int], minX: Int, maxX: Int, sharp: Int, wide: Int, sampler: PixelSampler
-    ) -> Bool {
-        var hits = 0, tested = 0
-        for dx in offsets {
-            let px = atX + dx
-            guard px > minX && px < maxX else { continue }
-            tested += 1
-            if edgeStrengthH(sampler, x: px, y: y, sharp: sharp, wide: wide) >= 18 { hits += 1 }
+            if edgeStrength(sampler, isHorizontal: isHorizontal, main: main, cross: c, sharp: sharp, wide: wide) >= 18 { hits += 1 }
         }
         return tested >= 2 && hits * 4 >= tested * 3
     }
@@ -289,84 +265,66 @@ extension VisualDetector {
         y: Int, lx: Int, rx: Int, sharp: Int, wide: Int, scale: CGFloat, sampler: PixelSampler,
         leftIsLimit: Bool = false, rightIsLimit: Bool = false, minStrength: Int = 18
     ) -> Bool {
-        let w = rx - lx
-        let c1 = min(Int((5.0 * scale).rounded()), w / 8)
-        if checkHorizontalEdgeSpan(y: y, x0: lx + c1, x1: rx - c1, sharp: sharp, wide: wide, scale: scale, sampler: sampler, minStrength: minStrength) {
-            return true
-        }
-        let c2 = min(Int((22.0 * scale).rounded()), w / 4)
-        guard w >= Int((56.0 * scale).rounded()), c2 > c1 else { return false }
-        // 独立判定左右两角是否允许圆角内缩：贴靠窗口外框或竖边笔直穿过当前水平线的角绝不做 22pt 内缩，杜绝卡片边与窗口外框误拼出歪斜幽灵盒
-        let probeOut = max(4, Int((8.0 * scale).rounded()))
-        let outY1 = y - probeOut, outY2 = y + probeOut
-        let leftBlocked = leftIsLimit || (outY1 > 1 && outY2 < sampler.height - 2
-            && bestVerticalHitX(x: lx, y: outY1, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil
-            && bestVerticalHitX(x: lx, y: outY2, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil)
-        let rightBlocked = rightIsLimit || (outY1 > 1 && outY2 < sampler.height - 2
-            && bestVerticalHitX(x: rx, y: outY1, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil
-            && bestVerticalHitX(x: rx, y: outY2, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil)
-        if leftBlocked && rightBlocked { return false }
-        let x0 = lx + (leftBlocked ? c1 : c2)
-        let x1 = rx - (rightBlocked ? c1 : c2)
-        guard x1 - x0 >= Int((20.0 * scale).rounded()) else { return false }
-        return checkHorizontalEdgeSpan(y: y, x0: x0, x1: x1, sharp: sharp, wide: wide, scale: scale, sampler: sampler, minStrength: minStrength)
+        checkEdgeAdaptive(isHorizontal: true, main: y, start: lx, end: rx, sharp: sharp, wide: wide, scale: scale, sampler: sampler, startIsLimit: leftIsLimit, endIsLimit: rightIsLimit, minStrength: minStrength)
     }
 
     static func checkVerticalEdgeAdaptive(
         x: Int, ty: Int, by: Int, sharp: Int, wide: Int, scale: CGFloat, sampler: PixelSampler,
         topIsLimit: Bool = false, bottomIsLimit: Bool = false, minStrength: Int = 18
     ) -> Bool {
-        let h = by - ty
-        let c1 = min(Int((5.0 * scale).rounded()), h / 8)
-        if checkVerticalEdgeSpan(x: x, y0: ty + c1, y1: by - c1, sharp: sharp, wide: wide, scale: scale, sampler: sampler, minStrength: minStrength) {
+        checkEdgeAdaptive(isHorizontal: false, main: x, start: ty, end: by, sharp: sharp, wide: wide, scale: scale, sampler: sampler, startIsLimit: topIsLimit, endIsLimit: bottomIsLimit, minStrength: minStrength)
+    }
+
+    @inline(never)
+    private static func checkEdgeAdaptive(
+        isHorizontal: Bool, main: Int, start: Int, end: Int, sharp: Int, wide: Int, scale: CGFloat, sampler: PixelSampler,
+        startIsLimit: Bool, endIsLimit: Bool, minStrength: Int
+    ) -> Bool {
+        let span = end - start
+        let c1 = min(Int((5.0 * scale).rounded()), span / 8)
+        if checkEdgeSpan(isHorizontal: isHorizontal, main: main, start: start + c1, end: end - c1, sharp: sharp, wide: wide, scale: scale, sampler: sampler, minStrength: minStrength) {
             return true
         }
-        let c2 = min(Int((22.0 * scale).rounded()), h / 4)
-        guard h >= Int((56.0 * scale).rounded()), c2 > c1 else { return false }
+        let c2 = min(Int((22.0 * scale).rounded()), span / 4)
+        guard span >= Int((56.0 * scale).rounded()), c2 > c1 else { return false }
+        // 独立判定两角是否允许圆角内缩：贴靠窗口外框或垂直边笔直穿过当前线的角绝不做 22pt 内缩，杜绝卡片边与窗口外框误拼出歪斜幽灵盒
         let probeOut = max(4, Int((8.0 * scale).rounded()))
-        let outX1 = x - probeOut, outX2 = x + probeOut
-        let topBlocked = topIsLimit || (outX1 > 1 && outX2 < sampler.width - 2
-            && bestHorizontalHitY(x: outX1, y: ty, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil
-            && bestHorizontalHitY(x: outX2, y: ty, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil)
-        let bottomBlocked = bottomIsLimit || (outX1 > 1 && outX2 < sampler.width - 2
-            && bestHorizontalHitY(x: outX1, y: by, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil
-            && bestHorizontalHitY(x: outX2, y: by, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil)
-        if topBlocked && bottomBlocked { return false }
-        let y0 = ty + (topBlocked ? c1 : c2)
-        let y1 = by - (bottomBlocked ? c1 : c2)
-        guard y1 - y0 >= Int((16.0 * scale).rounded()) else { return false }
-        return checkVerticalEdgeSpan(x: x, y0: y0, y1: y1, sharp: sharp, wide: wide, scale: scale, sampler: sampler, minStrength: minStrength)
+        let out1 = main - probeOut, out2 = main + probeOut
+        let mainLimit = isHorizontal ? sampler.height : sampler.width
+        let inBounds = out1 > 1 && out2 < mainLimit - 2
+        let startBlocked = startIsLimit || (inBounds
+            && bestEdgeHit(isHorizontal: !isHorizontal, main: start, cross: out1, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil
+            && bestEdgeHit(isHorizontal: !isHorizontal, main: start, cross: out2, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil)
+        let endBlocked = endIsLimit || (inBounds
+            && bestEdgeHit(isHorizontal: !isHorizontal, main: end, cross: out1, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil
+            && bestEdgeHit(isHorizontal: !isHorizontal, main: end, cross: out2, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil)
+        if startBlocked && endBlocked { return false }
+        let cStart = start + (startBlocked ? c1 : c2)
+        let cEnd = end - (endBlocked ? c1 : c2)
+        guard cEnd - cStart >= Int(((isHorizontal ? 20.0 : 16.0) * scale).rounded()) else { return false }
+        return checkEdgeSpan(isHorizontal: isHorizontal, main: main, start: cStart, end: cEnd, sharp: sharp, wide: wide, scale: scale, sampler: sampler, minStrength: minStrength)
     }
 
-    @inline(__always)
-    private static func bestHorizontalHitY(x: Int, y: Int, sharp: Int, wide: Int, sampler: PixelSampler, minStrength: Int) -> Int? {
-        let s0 = edgeStrengthH(sampler, x: x, y: y, sharp: sharp, wide: wide)
-        let sm = edgeStrengthH(sampler, x: x, y: y - 1, sharp: sharp, wide: wide)
-        let sp = edgeStrengthH(sampler, x: x, y: y + 1, sharp: sharp, wide: wide)
-        var bestY = y, bestS = s0
-        if sm > bestS { bestS = sm; bestY = y - 1 }
-        if sp > bestS { bestS = sp; bestY = y + 1 }
-        return bestS >= minStrength ? bestY : nil
+    private static func bestEdgeHit(
+        isHorizontal: Bool, main: Int, cross: Int, sharp: Int, wide: Int, sampler: PixelSampler, minStrength: Int
+    ) -> Int? {
+        let s0 = edgeStrength(sampler, isHorizontal: isHorizontal, main: main, cross: cross, sharp: sharp, wide: wide)
+        let sm = edgeStrength(sampler, isHorizontal: isHorizontal, main: main - 1, cross: cross, sharp: sharp, wide: wide)
+        let sp = edgeStrength(sampler, isHorizontal: isHorizontal, main: main + 1, cross: cross, sharp: sharp, wide: wide)
+        var bestM = main, bestS = s0
+        if sm > bestS { bestS = sm; bestM = main - 1 }
+        if sp > bestS { bestS = sp; bestM = main + 1 }
+        return bestS >= minStrength ? bestM : nil
     }
 
-    @inline(__always)
-    private static func bestVerticalHitX(x: Int, y: Int, sharp: Int, wide: Int, sampler: PixelSampler, minStrength: Int) -> Int? {
-        let s0 = edgeStrengthV(sampler, x: x, y: y, sharp: sharp, wide: wide)
-        let sm = edgeStrengthV(sampler, x: x - 1, y: y, sharp: sharp, wide: wide)
-        let sp = edgeStrengthV(sampler, x: x + 1, y: y, sharp: sharp, wide: wide)
-        var bestX = x, bestS = s0
-        if sm > bestS { bestS = sm; bestX = x - 1 }
-        if sp > bestS { bestS = sp; bestX = x + 1 }
-        return bestS >= minStrength ? bestX : nil
-    }
-
-    private static func checkHorizontalEdgeSpan(
-        y: Int, x0: Int, x1: Int, sharp: Int, wide: Int, scale: CGFloat, sampler: PixelSampler, minStrength: Int
+    @inline(never)
+    private static func checkEdgeSpan(
+        isHorizontal: Bool, main: Int, start: Int, end: Int, sharp: Int, wide: Int, scale: CGFloat, sampler: PixelSampler, minStrength: Int
     ) -> Bool {
-        let span = x1 - x0
+        let span = end - start
         guard span > 0,
-              bestHorizontalHitY(x: x0, y: y, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil,
-              bestHorizontalHitY(x: x1, y: y, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil else { return false }
+              bestEdgeHit(isHorizontal: isHorizontal, main: main, cross: start, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil,
+              bestEdgeHit(isHorizontal: isHorizontal, main: main, cross: end, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil else { return false }
 
         let stepPx = max(4, Int((6.0 * scale).rounded()))
         let samples = max(14, min(28, span / stepPx + 1))
@@ -374,12 +332,12 @@ extension VisualDetector {
 
         var misses = 0, consecMisses = 0, hits = 0
         var posStep = 0, negStep = 0, posStroke = 0, negStroke = 0
-        var upSmooth = 0, downSmooth = 0
-        var prevUp: (Int, Int, Int)?, prevDown: (Int, Int, Int)?
+        var negSideSmooth = 0, posSideSmooth = 0
+        var prevNeg: (Int, Int, Int)?, prevPos: (Int, Int, Int)?
 
         for i in 0..<samples {
-            let x = x0 + (span * i) / (samples - 1)
-            guard let yy = bestHorizontalHitY(x: x, y: y, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) else {
+            let c = start + (span * i) / (samples - 1)
+            guard let mm = bestEdgeHit(isHorizontal: isHorizontal, main: main, cross: c, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) else {
                 misses += 1
                 consecMisses += 1
                 if consecMisses >= 2 || misses > maxMisses { return false }
@@ -388,13 +346,13 @@ extension VisualDetector {
             consecMisses = 0
             hits += 1
 
-            let up = sampler.sampleRGB(px: x, py: yy - wide)
-            let mid = sampler.sampleRGB(px: x, py: yy)
-            let down = sampler.sampleRGB(px: x, py: yy + wide)
-            let a = sampler.sampleRGB(px: x, py: yy - sharp)
-            let b = sampler.sampleRGB(px: x, py: yy + sharp)
+            let neg = sampleAxis(sampler, isHorizontal: isHorizontal, main: mm - wide, cross: c)
+            let mid = sampleAxis(sampler, isHorizontal: isHorizontal, main: mm, cross: c)
+            let pos = sampleAxis(sampler, isHorizontal: isHorizontal, main: mm + wide, cross: c)
+            let a = sampleAxis(sampler, isHorizontal: isHorizontal, main: mm - sharp, cross: c)
+            let b = sampleAxis(sampler, isHorizontal: isHorizontal, main: mm + sharp, cross: c)
 
-            let stepDelta = (down.0 + down.1 + down.2) - (up.0 + up.1 + up.2)
+            let stepDelta = (pos.0 + pos.1 + pos.2) - (neg.0 + neg.1 + neg.2)
             if stepDelta >= 12 { posStep += 1 }
             else if stepDelta <= -12 { negStep += 1 }
 
@@ -402,120 +360,54 @@ extension VisualDetector {
             if strokeDelta >= 20 { posStroke += 1 }
             else if strokeDelta <= -20 { negStroke += 1 }
 
-            if let pu = prevUp, rgbDiff(up, pu) <= 32 { upSmooth += 1 }
-            if let pd = prevDown, rgbDiff(down, pd) <= 32 { downSmooth += 1 }
-            prevUp = up; prevDown = down
+            if let pn = prevNeg, rgbDiff(neg, pn) <= 32 { negSideSmooth += 1 }
+            if let pp = prevPos, rgbDiff(pos, pp) <= 32 { posSideSmooth += 1 }
+            prevNeg = neg; prevPos = pos
         }
 
         guard hits >= 4 else { return false }
         let pairs = max(1, hits - 1)
         let consistentStep = max(posStep, negStep) * 100 >= hits * 70
         let consistentStroke = max(posStroke, negStroke) * 100 >= hits * 70
-        let smoothSide = max(upSmooth, downSmooth) * 100 >= pairs * 72
+        let smoothSide = max(negSideSmooth, posSideSmooth) * 100 >= pairs * 72
         return consistentStep || consistentStroke || smoothSide
     }
 
-    private static func checkVerticalEdgeSpan(
-        x: Int, y0: Int, y1: Int, sharp: Int, wide: Int, scale: CGFloat, sampler: PixelSampler, minStrength: Int
-    ) -> Bool {
-        let span = y1 - y0
-        guard span > 0,
-              bestVerticalHitX(x: x, y: y0, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil,
-              bestVerticalHitX(x: x, y: y1, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) != nil else { return false }
-
-        let stepPx = max(4, Int((6.0 * scale).rounded()))
-        let samples = max(14, min(28, span / stepPx + 1))
-        let maxMisses = max(1, samples / 14)
-
-        var misses = 0, consecMisses = 0, hits = 0
-        var posStep = 0, negStep = 0, posStroke = 0, negStroke = 0
-        var leftSmooth = 0, rightSmooth = 0
-        var prevLeft: (Int, Int, Int)?, prevRight: (Int, Int, Int)?
-
-        for i in 0..<samples {
-            let y = y0 + (span * i) / (samples - 1)
-            guard let xx = bestVerticalHitX(x: x, y: y, sharp: sharp, wide: wide, sampler: sampler, minStrength: minStrength) else {
-                misses += 1
-                consecMisses += 1
-                if consecMisses >= 2 || misses > maxMisses { return false }
-                continue
-            }
-            consecMisses = 0
-            hits += 1
-
-            let left = sampler.sampleRGB(px: xx - wide, py: y)
-            let mid = sampler.sampleRGB(px: xx, py: y)
-            let right = sampler.sampleRGB(px: xx + wide, py: y)
-            let a = sampler.sampleRGB(px: xx - sharp, py: y)
-            let b = sampler.sampleRGB(px: xx + sharp, py: y)
-
-            let stepDelta = (right.0 + right.1 + right.2) - (left.0 + left.1 + left.2)
-            if stepDelta >= 12 { posStep += 1 }
-            else if stepDelta <= -12 { negStep += 1 }
-
-            let strokeDelta = 2 * (mid.0 + mid.1 + mid.2) - (a.0 + a.1 + a.2) - (b.0 + b.1 + b.2)
-            if strokeDelta >= 20 { posStroke += 1 }
-            else if strokeDelta <= -20 { negStroke += 1 }
-
-            if let pl = prevLeft, rgbDiff(left, pl) <= 32 { leftSmooth += 1 }
-            if let pr = prevRight, rgbDiff(right, pr) <= 32 { rightSmooth += 1 }
-            prevLeft = left; prevRight = right
-        }
-
-        guard hits >= 4 else { return false }
-        let pairs = max(1, hits - 1)
-        let consistentStep = max(posStep, negStep) * 100 >= hits * 70
-        let consistentStroke = max(posStroke, negStroke) * 100 >= hits * 70
-        let smoothSide = max(leftSmooth, rightSmooth) * 100 >= pairs * 72
-        return consistentStep || consistentStroke || smoothSide
-    }
-
-    private static func refineVerticalPeak(around cx: Int, atY y: Int, minY: Int, maxY: Int, radius: Int, sampler: PixelSampler) -> Int {
-        let ys = [max(minY + 1, y - 3), y, min(maxY - 1, y + 3)]
-        var bestX = cx, bestScore = -1
-        for x in (cx - radius)...(cx + radius) {
+    private static func refinePeak(
+        isHorizontal: Bool, around center: Int, atCross cross: Int, minCross: Int, maxCross: Int, radius: Int, sampler: PixelSampler
+    ) -> Int {
+        let cs = [max(minCross + 1, cross - 3), cross, min(maxCross - 1, cross + 3)]
+        var bestM = center, bestScore = -1
+        for m in (center - radius)...(center + radius) {
             var score = 0
-            for py in ys {
-                score += rgbDiff(sampler.sampleRGB(px: x - 1, py: py), sampler.sampleRGB(px: x + 1, py: py)) * 2
-                    + rgbDiff(sampler.sampleRGB(px: x - 1, py: py), sampler.sampleRGB(px: x, py: py))
+            for c in cs {
+                let prev = sampleAxis(sampler, isHorizontal: isHorizontal, main: m - 1, cross: c)
+                let cur = sampleAxis(sampler, isHorizontal: isHorizontal, main: m, cross: c)
+                let next = sampleAxis(sampler, isHorizontal: isHorizontal, main: m + 1, cross: c)
+                score += rgbDiff(prev, next) * 2 + rgbDiff(prev, cur)
             }
-            if score > bestScore { bestScore = score; bestX = x }
+            if score > bestScore { bestScore = score; bestM = m }
         }
-        return bestX
+        return bestM
     }
 
-    private static func refineHorizontalPeak(around cy: Int, atX x: Int, minX: Int, maxX: Int, radius: Int, sampler: PixelSampler) -> Int {
-        let xs = [max(minX + 1, x - 3), x, min(maxX - 1, x + 3)]
-        var bestY = cy, bestScore = -1
-        for y in (cy - radius)...(cy + radius) {
-            var score = 0
-            for px in xs {
-                score += rgbDiff(sampler.sampleRGB(px: px, py: y - 1), sampler.sampleRGB(px: px, py: y + 1)) * 2
-                    + rgbDiff(sampler.sampleRGB(px: px, py: y - 1), sampler.sampleRGB(px: px, py: y))
-            }
-            if score > bestScore { bestScore = score; bestY = y }
-        }
-        return bestY
-    }
-
-    @inline(__always)
-    private static func edgeStrengthV(_ sampler: PixelSampler, x: Int, y: Int, sharp: Int, wide: Int) -> Int {
-        let a = sampler.sampleRGB(px: x - sharp, py: y)
-        let m = sampler.sampleRGB(px: x, py: y)
-        let b = sampler.sampleRGB(px: x + sharp, py: y)
+    private static func edgeStrength(
+        _ sampler: PixelSampler, isHorizontal: Bool, main: Int, cross: Int, sharp: Int, wide: Int
+    ) -> Int {
+        let a = sampleAxis(sampler, isHorizontal: isHorizontal, main: main - sharp, cross: cross)
+        let m = sampleAxis(sampler, isHorizontal: isHorizontal, main: main, cross: cross)
+        let b = sampleAxis(sampler, isHorizontal: isHorizontal, main: main + sharp, cross: cross)
         let sharpDiff = max(rgbDiff(a, b), max(rgbDiff(a, m), rgbDiff(m, b)))
-        let wideDiff = rgbDiff(sampler.sampleRGB(px: x - wide, py: y), sampler.sampleRGB(px: x + wide, py: y))
+        let wideDiff = rgbDiff(
+            sampleAxis(sampler, isHorizontal: isHorizontal, main: main - wide, cross: cross),
+            sampleAxis(sampler, isHorizontal: isHorizontal, main: main + wide, cross: cross)
+        )
         return max(sharpDiff, wideDiff)
     }
 
     @inline(__always)
-    private static func edgeStrengthH(_ sampler: PixelSampler, x: Int, y: Int, sharp: Int, wide: Int) -> Int {
-        let a = sampler.sampleRGB(px: x, py: y - sharp)
-        let m = sampler.sampleRGB(px: x, py: y)
-        let b = sampler.sampleRGB(px: x, py: y + sharp)
-        let sharpDiff = max(rgbDiff(a, b), max(rgbDiff(a, m), rgbDiff(m, b)))
-        let wideDiff = rgbDiff(sampler.sampleRGB(px: x, py: y - wide), sampler.sampleRGB(px: x, py: y + wide))
-        return max(sharpDiff, wideDiff)
+    private static func sampleAxis(_ sampler: PixelSampler, isHorizontal: Bool, main: Int, cross: Int) -> (Int, Int, Int) {
+        isHorizontal ? sampler.sampleRGB(px: cross, py: main) : sampler.sampleRGB(px: main, py: cross)
     }
 
     @inline(__always)

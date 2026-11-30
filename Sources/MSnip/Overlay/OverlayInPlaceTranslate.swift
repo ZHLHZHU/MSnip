@@ -285,56 +285,35 @@ private enum InPlaceTranslateRenderer {
                 : CGColor(srgbRed: 0.08, green: 0.10, blue: 0.14, alpha: 1.0)
 
             let step = max(4, (lineHPx * 0.3).rounded())
+            func neededHeight(width: CGFloat, refHeight: CGFloat, pointSize: CGFloat, centered: Bool) -> CGFloat {
+                let ins = TranslationPatchLayout.adaptiveTextInsets(for: CGSize(width: width, height: refHeight), scale: sc, isSingleBlock: isSingleBlock)
+                return paragraphHeight(text: text, pointSize: pointSize, baseLineHeight: lineHPx, scale: sc, width: width - ins.dx * 2, centered: centered) + ins.dy * 2
+            }
             if isSingleBlock {
                 // 单段/单行译文：先向选区内四周纯底色空白舒展；若背景有渐变/边框导致仍放不下舒适字号，则顺着选区可用空间继续借位
                 var expanded = TranslationPatchLayout.expandIntoBlankCanvas(
-                    flipped(rect),
-                    within: safeBounds,
-                    step: step,
+                    flipped(rect), within: safeBounds, step: step,
                     isBlank: { isPlain(sampler: sampler, region: $0, like: bgRGB) }
                 )
-                let singleRange = TranslationPatchLayout.adaptiveFontRange(boxSize: expanded.size, baseLineHeight: lineHPx, scale: sc, isSingleBlock: true)
-                let singleInsets = TranslationPatchLayout.adaptiveTextInsets(for: expanded.size, scale: sc, isSingleBlock: true)
-                let needH = paragraphHeight(
-                    text: text, pointSize: singleRange.preferredPt, baseLineHeight: lineHPx, scale: sc,
-                    width: expanded.width - singleInsets.dx * 2, centered: isSingleShort
-                ) + singleInsets.dy * 2
-                if needH > expanded.height + 0.5 {
+                let prefPt = TranslationPatchLayout.adaptiveFontRange(boxSize: expanded.size, baseLineHeight: lineHPx, scale: sc, isSingleBlock: true).preferredPt
+                if neededHeight(width: expanded.width, refHeight: expanded.height, pointSize: prefPt, centered: isSingleShort) > expanded.height + 0.5 {
+                    let refH = expanded.height
                     expanded = TranslationPatchLayout.grow(
-                        expanded,
-                        within: safeBounds,
-                        avoiding: [],
-                        step: step,
-                        isBlank: { _ in true },
-                        heightNeeded: { w in
-                            let ins = TranslationPatchLayout.adaptiveTextInsets(for: CGSize(width: w, height: expanded.height), scale: sc, isSingleBlock: true)
-                            return paragraphHeight(
-                                text: text, pointSize: singleRange.preferredPt, baseLineHeight: lineHPx, scale: sc,
-                                width: w - ins.dx * 2, centered: isSingleShort
-                            ) + ins.dy * 2
-                        }
+                        expanded, within: safeBounds, avoiding: [], step: step, isBlank: { _ in true },
+                        heightNeeded: { neededHeight(width: $0, refHeight: refH, pointSize: prefPt, centered: isSingleShort) }
                     )
                 }
                 rect = flipped(expanded)
             } else {
                 // 多段页面：按舒适字号探测，放不下时依次向右、向下、向左、向上扩进纯底色空白处，绝不压住相邻段落或图片
-                let range = TranslationPatchLayout.adaptiveFontRange(boxSize: rect.size, baseLineHeight: lineHPx, scale: sc, isSingleBlock: false)
+                let prefPt = TranslationPatchLayout.adaptiveFontRange(boxSize: rect.size, baseLineHeight: lineHPx, scale: sc, isSingleBlock: false).preferredPt
                 let others = sourceRects.indices.filter { $0 != i }.map { flipped(sourceRects[$0]) } + placed
-                let grown = TranslationPatchLayout.grow(
-                    flipped(rect),
-                    within: safeBounds,
-                    avoiding: others,
-                    step: step,
+                let refH = rect.height
+                rect = flipped(TranslationPatchLayout.grow(
+                    flipped(rect), within: safeBounds, avoiding: others, step: step,
                     isBlank: { isPlain(sampler: sampler, region: $0, like: bgRGB) },
-                    heightNeeded: { width in
-                        let ins = TranslationPatchLayout.adaptiveTextInsets(for: CGSize(width: width, height: rect.height), scale: sc, isSingleBlock: false)
-                        return paragraphHeight(
-                            text: text, pointSize: range.preferredPt, baseLineHeight: lineHPx, scale: sc,
-                            width: width - ins.dx * 2, centered: false
-                        ) + ins.dy * 2
-                    }
-                )
-                rect = flipped(grown)
+                    heightNeeded: { neededHeight(width: $0, refHeight: refH, pointSize: prefPt, centered: false) }
+                ))
             }
             placed.append(flipped(rect))
 

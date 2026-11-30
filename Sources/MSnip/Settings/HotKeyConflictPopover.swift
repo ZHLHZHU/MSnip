@@ -579,7 +579,7 @@ private final class ProbeStageIconView: NSView {
         layer?.borderWidth = 1.0
         layer?.borderColor = tint.withAlphaComponent(0.35).cgColor
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
         GeekTheme.drawSymbol(symbol, pointSize: 15.0, weight: .semibold, in: bounds, alpha: 0.96, tint: tint)
     }

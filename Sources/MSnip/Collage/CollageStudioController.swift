@@ -217,16 +217,19 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         func addSection(_ text: String) -> NSTextField {
             let l = NSTextField(labelWithString: text); l.font = .systemFont(ofSize: 11.5, weight: .semibold); iBody.addSubview(l); return l
         }
+        func addSeg(_ items: [String], symbols: [String]? = nil, sel: Int = 0, tip: String? = nil, onSelect: @escaping (Int) -> Void) -> GeekSegmentControl {
+            let s = GeekSegmentControl(items: items, symbols: symbols, selectedIndex: sel)
+            s.toolTip = tip; s.onSelect = onSelect; iBody.addSubview(s); return s
+        }
         let lyHdr = addSection(L("布局"))
-        let lSeg = GeekSegmentControl(items: [L("横向"), L("纵向"), L("网格")], symbols: ["rectangle.split.2x1", "rectangle.split.1x2", "square.grid.2x2"], selectedIndex: 0)
-        lSeg.onSelect = { [weak self] idx in
+        let lSeg = addSeg([L("横向"), L("纵向"), L("网格")], symbols: ["rectangle.split.2x1", "rectangle.split.1x2", "square.grid.2x2"]) { [weak self] idx in
             guard let self, CollageLayoutMode.allCases.indices.contains(idx) else { return }
             self.options.layout = CollageLayoutMode.allCases[idx]; self.layoutUI(); self.invalidateCollageEditsAndRender()
         }
-        iBody.addSubview(lSeg)
-        let cSeg = GeekSegmentControl(items: [L("2 列"), L("3 列"), L("4 列")], selectedIndex: 0)
-        cSeg.onSelect = { [weak self] idx in self?.options.gridColumns = idx + 2; self?.invalidateCollageEditsAndRender() }
-        iBody.addSubview(cSeg); let d1 = addDiv(in: iBody)
+        let cSeg = addSeg([L("2 列"), L("3 列"), L("4 列")]) { [weak self] idx in
+            self?.options.gridColumns = idx + 2; self?.invalidateCollageEditsAndRender()
+        }
+        let d1 = addDiv(in: iBody)
 
         let stSec = addSection(L("样式"))
         let pBar = CollageInlinePresetBar(items: Self.presets.map(\.title) + [L("自定义")], selectedIndex: 1)
@@ -263,53 +266,49 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         iBody.addSubview(shPill); let d2 = addDiv(in: iBody)
 
         let alLbl = addLbl(in: iBody, L("对齐"))
-        let alSeg = GeekSegmentControl(items: [L("齐平"), L("居中"), L("顶齐")], selectedIndex: 0)
-        alSeg.onSelect = { [weak self] idx in self?.options.scaleAlignment = CollageScaleAlignment(rawValue: idx) ?? .uniformFill; self?.invalidateCollageEditsAndRender() }
-        iBody.addSubview(alSeg)
+        let alSeg = addSeg([L("齐平"), L("居中"), L("顶齐")]) { [weak self] idx in
+            self?.options.scaleAlignment = CollageScaleAlignment(rawValue: idx) ?? .uniformFill; self?.invalidateCollageEditsAndRender()
+        }
 
         let asLbl = addLbl(in: iBody, L("画幅"))
-        let asSeg = GeekSegmentControl(items: [L("自动"), "16:9", "4:3", "1:1"], selectedIndex: 0)
-        asSeg.onSelect = { [weak self] idx in self?.options.aspectPreset = CollageAspectPreset(rawValue: idx) ?? .auto; self?.invalidateCollageEditsAndRender() }
-        iBody.addSubview(asSeg); let d3 = addDiv(in: iBody)
+        let asSeg = addSeg([L("自动"), "16:9", "4:3", "1:1"]) { [weak self] idx in
+            self?.options.aspectPreset = CollageAspectPreset(rawValue: idx) ?? .auto; self?.invalidateCollageEditsAndRender()
+        }
+        let d3 = addDiv(in: iBody)
 
         let lbSec = addSection(L("角标与水印"))
         let bLbl = addLbl(in: iBody, L("角标"))
-        let bSeg = GeekSegmentControl(items: [L("无"), L("序号"), L("对比")], selectedIndex: 0)
-        bSeg.onSelect = { [weak self] idx in self?.options.badge = CollageBadgeStyle(rawValue: idx) ?? .none; self?.invalidateCollageEditsAndRender() }
-        iBody.addSubview(bSeg)
+        let bSeg = addSeg([L("无"), L("序号"), L("对比")]) { [weak self] idx in
+            self?.options.badge = CollageBadgeStyle(rawValue: idx) ?? .none; self?.invalidateCollageEditsAndRender()
+        }
         let ppLbl = addLbl(in: iBody, L("纸张"))
-        let ppSeg = GeekSegmentControl(items: [L("原图大小"), "A4", "Letter"], selectedIndex: 0)
-        ppSeg.toolTip = L("原图大小：每页跟随图片大小；A4 / Letter：固定纸张，图片等比放入并居中，适合打印和提交")
-        ppSeg.onSelect = { [weak self] idx in
+        let ppSeg = addSeg(
+            [L("原图大小"), "A4", "Letter"],
+            tip: L("原图大小：每页跟随图片大小；A4 / Letter：固定纸张，图片等比放入并居中，适合打印和提交")
+        ) { [weak self] idx in
             guard let self else { return }
             let paper = CollagePDFPaper(rawValue: idx) ?? .original
             self.options.pdfPaper = paper == .original ? nil : paper
             self.layoutUI(); self.schedulePreviewRender()
         }
-        iBody.addSubview(ppSeg)
         let orLbl = addLbl(in: iBody, L("方向"))
-        let orSeg = GeekSegmentControl(items: [L("自动"), L("竖版"), L("横版")], selectedIndex: 0)
-        orSeg.toolTip = L("自动：横图用横版纸、竖图用竖版纸")
-        orSeg.onSelect = { [weak self] idx in
+        let orSeg = addSeg([L("自动"), L("竖版"), L("横版")], tip: L("自动：横图用横版纸、竖图用竖版纸")) { [weak self] idx in
             guard let self else { return }
             let o = CollagePDFOrientation(rawValue: idx) ?? .auto
             self.options.pdfOrientation = o == .auto ? nil : o
             self.schedulePreviewRender()
         }
-        iBody.addSubview(orSeg)
-        let pnSeg = GeekSegmentControl(items: [L("无"), "1/N", L("第N页")], selectedIndex: options.pdfPageNumber.rawValue)
-        pnSeg.onSelect = { [weak self] idx in self?.options.pdfPageNumber = CollagePDFPageNumberStyle(rawValue: idx) ?? .none; self?.schedulePreviewRender() }
-        iBody.addSubview(pnSeg)
+        let pnSeg = addSeg([L("无"), "1/N", L("第N页")], sel: options.pdfPageNumber.rawValue) { [weak self] idx in
+            self?.options.pdfPageNumber = CollagePDFPageNumberStyle(rawValue: idx) ?? .none; self?.schedulePreviewRender()
+        }
 
         let wLbl = addLbl(in: iBody, L("水印"))
-        let wSeg = GeekSegmentControl(items: [L("关"), L("角落"), L("平铺")], selectedIndex: 0)
-        wSeg.onSelect = { [weak self] idx in
+        let wSeg = addSeg([L("关"), L("角落"), L("平铺")]) { [weak self] idx in
             guard let self else { return }
             self.options.watermark = CollageWatermarkStyle(rawValue: idx) ?? .none
             self.layoutUI(); self.invalidateCollageEditsAndRender()
             if self.options.watermark != .none, let f = self.watermarkField, f.stringValue.isEmpty { self.window?.makeFirstResponder(f) }
         }
-        iBody.addSubview(wSeg)
 
         let wmField = NSTextField(frame: .zero); wmField.delegate = self; wmField.setAccessibilityLabel(L("水印"))
         let wmBox = GeekInputBox(frame: NSRect(x: 0, y: 0, width: 206, height: 25), field: wmField, placeholder: L("水印文字（留空默认 MSnip）"), mono: false)

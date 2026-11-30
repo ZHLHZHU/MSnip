@@ -48,7 +48,7 @@ final class CollageInlineEditorView: NSView {
         buildUI()
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     private func buildUI() {
         let tLbl = NSTextField(labelWithString: "")

@@ -120,7 +120,7 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
         scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.horizontalScrollElasticity = .none
 
         let tv = ClickableProviderTableView(frame: NSRect(origin: .zero, size: scroll.contentSize))
-        if #available(macOS 11.0, *) { tv.style = .plain }
+        tv.style = .plain
         tv.headerView = nil; tv.backgroundColor = .clear
         tv.intercellSpacing = NSSize(width: 0, height: 2)
         tv.selectionHighlightStyle = .none
@@ -305,7 +305,7 @@ private final class ProviderPickerHeaderView: NSView {
     let title: String
     override var isFlipped: Bool { true }
     init(title: String) { self.title = title; super.init(frame: .zero) }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
         GeekTheme.drawText(title, in: CGRect(x: 12, y: 4, width: max(40, bounds.width - 24), height: bounds.height - 4), font: .systemFont(ofSize: 11.0, weight: .semibold), color: GeekTheme.inkMuted)
     }
@@ -328,7 +328,7 @@ private final class ProviderPickerRowView: NSView {
         self.toolTip = "\(title)\n\(subtitle)"
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }

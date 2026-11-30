@@ -379,7 +379,7 @@ extension TranslationSettingsWindow {
         let scroll = NSScrollView(frame: listCard.bounds.insetBy(dx: 4, dy: 6))
         configureVerticalScroll(scroll)
         let tv = NSTableView(frame: NSRect(origin: .zero, size: scroll.contentSize))
-        if #available(macOS 11.0, *) { tv.style = .plain }
+        tv.style = .plain
         tv.intercellSpacing = NSSize(width: 0, height: 2)
         tv.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("PCol"))

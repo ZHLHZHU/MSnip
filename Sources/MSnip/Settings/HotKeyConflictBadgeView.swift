@@ -18,7 +18,7 @@ final class GeekShortcutIconBadge: NSView {
         layer?.borderWidth = 1.0
         syncLayer()
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -179,7 +179,7 @@ final class PopoverStatusDot: NSView {
     let color: NSColor
     override var isFlipped: Bool { true }
     init(color: NSColor, frame: NSRect) { self.color = color; super.init(frame: frame) }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         MSnipUITheme.drawStatusDot(ctx: ctx, center: CGPoint(x: bounds.midX, y: bounds.midY), color: color, halo: color != GeekTheme.inkMuted)
@@ -190,7 +190,7 @@ final class PopoverKeyCapView: NSView {
     let text: String; let highlight: NSColor?
     override var isFlipped: Bool { true }
     init(text: String, highlight: NSColor?, frame: NSRect) { self.text = text; self.highlight = highlight; super.init(frame: frame) }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let p = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)

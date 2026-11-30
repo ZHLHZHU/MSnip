@@ -326,7 +326,7 @@ private final class ShelfClotheslineView: NSView {
     override func mouseExited(with event: NSEvent) { onPointerExited?() }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required convenience init?(coder: NSCoder) { fatalError() }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         isDragTargeted = true; return .copy

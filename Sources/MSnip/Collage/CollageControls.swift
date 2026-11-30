@@ -30,7 +30,7 @@ final class CollageFineSliderRow: NSView {
         self.toolTip = L("拖动微调%@，双击恢复默认 (%@%@)", title, self.defaultVal, unit)
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     private var trackRect: CGRect {
         CGRect(x: titleColumnWidth, y: GeekTheme.snap(bounds.midY - 2.0), width: max(40, bounds.width - titleColumnWidth - 40), height: 4.0)
@@ -120,7 +120,7 @@ final class CollageInlinePresetBar: NSView {
         let widest = items.map { GeekTheme.measureTextWidth($0, font: font) + 12 }.max() ?? 0
         return ceil(widest * CGFloat(items.count) + 4 * CGFloat(max(0, items.count - 1)))
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
     override func updateTrackingAreas() {
@@ -179,7 +179,7 @@ final class CollageMiniTogglePill: NSView {
     var fittingWidth: CGFloat {
         ceil(GeekTheme.measureTextWidth(title, font: .systemFont(ofSize: 10.6, weight: .semibold))) + 7 + 5.5 + 4 + 8
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -478,7 +478,7 @@ private final class CollageSwatchPopoverGrid: NSView {
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
     init(frame: NSRect, allowsTransparent: Bool) { self.allowsTransparent = allowsTransparent; super.init(frame: frame) }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     private var row1Items: [CollageColorPickerPopover.Selection] {
         var list = CollageColorPickerPopover.quickSolids.map { CollageColorPickerPopover.Selection.solid($0.color) }

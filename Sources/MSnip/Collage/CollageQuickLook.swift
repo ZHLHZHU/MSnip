@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// 快速查看只能显示文件，所以先在后台把图片写成临时 PNG（按 Retina 倍率写入 DPI，在「预览」里显示为实际大小）；
 /// 面板关闭或拼图窗口关闭时立即删除，不在磁盘上留下截图。面板由拼图窗口接管（见文件末尾的 `CollageStudioWindow` 扩展）
 @MainActor
-final class CollageQuickLook: NSObject, @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate {
+final class CollageQuickLook: NSObject, @preconcurrency QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     struct Entry {
         let title: String
         let cgImage: CGImage

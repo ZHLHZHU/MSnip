@@ -25,7 +25,7 @@ final class GeekSegmentControl: NSView {
         self.monoFont = mono
         super.init(frame: .zero)
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
     override func updateTrackingAreas() {
@@ -164,7 +164,7 @@ final class GeekButton: NSView {
         self.title = title; self.symbolName = symbol; self.style = style; self.mono = mono
         super.init(frame: .zero)
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: isEnabled ? .pointingHand : .arrow) }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -295,7 +295,7 @@ final class GeekDropdownPill: NSView {
         let txt = customDisplayTitle ?? (items.indices.contains(selectedIndex) ? items[selectedIndex] : nil)
         toolTip = txt
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -391,7 +391,7 @@ final class ProviderRowCellView: NSTableCellView {
         self.toolTip = fullTooltip ?? title
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }
@@ -455,7 +455,7 @@ final class GeekInputBox: NSView, NSViewToolTipOwner {
         addSubview(field)
         refreshTooltipRect()
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     private func layoutField() {
         let fh = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 400, height: 40)).height ?? 18)
@@ -636,7 +636,7 @@ final class GeekProgressSlider: NSView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required convenience init?(coder: NSCoder) { fatalError() }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 

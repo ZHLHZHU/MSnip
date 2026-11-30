@@ -100,7 +100,7 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
         scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.horizontalScrollElasticity = .none
 
         let tv = ClickableLangTableView(frame: NSRect(origin: .zero, size: scroll.contentSize))
-        if #available(macOS 11.0, *) { tv.style = .plain }
+        tv.style = .plain
         tv.headerView = nil
         tv.backgroundColor = .clear
         tv.intercellSpacing = NSSize(width: 0, height: 1)
@@ -214,7 +214,7 @@ private final class PickerSymbolIcon: NSView {
     let symbol: String; let tint: NSColor
     override var isFlipped: Bool { true }
     init(symbol: String, tint: NSColor) { self.symbol = symbol; self.tint = tint; super.init(frame: .zero) }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
         GeekTheme.drawSymbol(symbol, pointSize: 12.5, weight: .semibold, in: bounds, alpha: 0.9, tint: tint)
     }
@@ -224,7 +224,7 @@ private final class LangHeaderView: NSView {
     let title: String; let dark: Bool
     override var isFlipped: Bool { true }
     init(title: String, dark: Bool) { self.title = title; self.dark = dark; super.init(frame: .zero) }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
         let fg = dark ? GeekTheme.inkMuted : MSnipUITheme.inkMuted
         GeekTheme.drawText(title, in: CGRect(x: 16, y: 2, width: max(40, bounds.width - 32), height: bounds.height - 2), font: .systemFont(ofSize: 11.0, weight: .semibold), color: fg)
@@ -250,7 +250,7 @@ private final class LangRowView: NSView {
         self.toolTip = subtitle.map { "\($0.isEmpty ? title : "\(title) · \($0)")" } ?? title
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
     }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }

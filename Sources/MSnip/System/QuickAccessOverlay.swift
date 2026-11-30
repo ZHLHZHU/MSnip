@@ -299,7 +299,7 @@ final class QuickAccessCardView: NSView, NSDraggingSource {
         setupProgressLayers()
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     func updateThumbnail(_ cg: CGImage?) {
         self.thumbnail = cg

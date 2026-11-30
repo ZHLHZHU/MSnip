@@ -26,9 +26,8 @@ final class GeneralModeControls {
 /// 设置窗口「通用」标签页（基础设置、识字与翻译面板模式、导出格式与钥匙串密钥加密、系统权限状态）
 extension TranslationSettingsWindow {
     func buildGeneralPage(in page: GeekFlippedView) {
-        let cardX: CGFloat = 28, cardW = page.bounds.width - 56, insetX: CGFloat = 16, headerX = cardX + insetX
-        let rowH: CGFloat = 44, segH: CGFloat = 28, segY: CGFloat = 8, switchH: CGFloat = 22, switchY: CGFloat = 11
-        let switchX = cardW - insetX - 38, headerToCard: CGFloat = 24, sectionGap: CGFloat = 20
+        let cardX: CGFloat = 28, cardW = page.bounds.width - 56, insetX: CGFloat = 16
+        let rowH: CGFloat = 44, segH: CGFloat = 28, segY: CGFloat = 8, sectionGap: CGFloat = 20
 
         let scroll = NSScrollView(frame: page.bounds)
         configureVerticalScroll(scroll)
@@ -38,32 +37,20 @@ extension TranslationSettingsWindow {
         var y: CGFloat = 18
 
         // 1) 基础（5 行：外观模式、界面语言、开机自启、快捷键提示、保存位置）
-        addSectionHeader(L("基础"), x: headerX, y: y, in: content)
-        let baseCard = GeekCardView(frame: NSRect(x: cardX, y: y + headerToCard, width: cardW, height: rowH * 5))
-        content.addSubview(baseCard)
+        let baseCard = makeSettingsCard(title: L("基础"), rows: 5, y: y, cardX: cardX, cardW: cardW, in: content)
 
-        addRowLabel(L("外观模式"), y: 0, height: rowH, in: baseCard)
-        let appSeg = GeekSegmentControl(
-            items: AppAppearanceMode.allCases.map(\.title),
-            symbols: ["circle.lefthalf.filled", "sun.max", "moon"],
-            selectedIndex: 2
-        )
-        appSeg.toolTip = L("切换全应用窗口、悬浮通知与暂存架的外观主题（也可点击右上角一键切换）")
-        appSeg.frame = NSRect(x: cardW - insetX - 276, y: segY, width: 276, height: segH)
-        appSeg.onSelect = { [weak self] idx in
+        modeControls.appearanceSegment = addSegmentRow(
+            L("外观模式"), row: 0, width: 276, items: AppAppearanceMode.allCases.map(\.title),
+            symbols: ["circle.lefthalf.filled", "sun.max", "moon"], selectedIndex: 2,
+            tip: L("切换全应用窗口、悬浮通知与暂存架的外观主题（也可点击右上角一键切换）"), in: baseCard
+        ) { [weak self] idx in
             guard AppAppearanceMode.allCases.indices.contains(idx) else { return }
             self?.applyAppearanceMode(AppAppearanceMode.allCases[idx], persist: true)
         }
-        modeControls.appearanceSegment = appSeg
-        baseCard.addSubview(appSeg)
-
-        baseCard.addHairline(atY: rowH)
-        let langTip = L("切换 MSnip 的界面语言（重启后生效）；「跟随系统」时按 macOS 首选语言自动选择")
-        addRowLabel(L("界面语言"), y: rowH, height: rowH, in: baseCard, toolTip: langTip)
-        let langSeg = GeekSegmentControl(items: MSnipInterfaceLanguage.allCases.map(\.nativeName), selectedIndex: 0)
-        langSeg.toolTip = langTip
-        langSeg.frame = NSRect(x: cardW - insetX - 276, y: rowH + segY, width: 276, height: segH)
-        langSeg.onSelect = { idx in
+        modeControls.languageSegment = addSegmentRow(
+            L("界面语言"), row: 1, width: 276, items: MSnipInterfaceLanguage.allCases.map(\.nativeName),
+            tip: L("切换 MSnip 的界面语言（重启后生效）；「跟随系统」时按 macOS 首选语言自动选择"), in: baseCard
+        ) { idx in
             let all = MSnipInterfaceLanguage.allCases
             guard all.indices.contains(idx), all[idx] != MSnipInterfaceLanguage.current() else { return }
             MSnipInterfaceLanguage.apply(all[idx])
@@ -71,22 +58,8 @@ extension TranslationSettingsWindow {
                 MSnipRelauncher.relaunch()
             }
         }
-        modeControls.languageSegment = langSeg
-        baseCard.addSubview(langSeg)
-
-        baseCard.addHairline(atY: rowH * 2)
-        addRowLabel(L("开机自动启动"), y: rowH * 2, height: rowH, in: baseCard)
-        loginSwitch = GeekToggleSwitch()
-        loginSwitch.frame = NSRect(x: switchX, y: rowH * 2 + switchY, width: 38, height: switchH)
-        loginSwitch.onToggle = { on in _ = LaunchAtLoginManager.setEnabled(on) }
-        baseCard.addSubview(loginSwitch)
-
-        baseCard.addHairline(atY: rowH * 3)
-        addRowLabel(L("截图时显示快捷键提示"), y: rowH * 3, height: rowH, in: baseCard)
-        tipsSwitch = GeekToggleSwitch()
-        tipsSwitch.frame = NSRect(x: switchX, y: rowH * 3 + switchY, width: 38, height: switchH)
-        tipsSwitch.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.showShortcutTips = on } }
-        baseCard.addSubview(tipsSwitch)
+        loginSwitch = addSwitchRow(L("开机自动启动"), row: 2, in: baseCard) { on in _ = LaunchAtLoginManager.setEnabled(on) }
+        tipsSwitch = addSwitchRow(L("截图时显示快捷键提示"), row: 3, in: baseCard) { [weak self] on in self?.onAppConfigMutated? { $0.showShortcutTips = on } }
 
         baseCard.addHairline(atY: rowH * 4)
         addRowLabel(L("截图保存位置"), y: rowH * 4, height: rowH, in: baseCard)
@@ -115,9 +88,7 @@ extension TranslationSettingsWindow {
 
         // 2) 格式与安全（6 行；识字、公式与翻译偏好已统一收口至「识字与翻译」标签页）
         y = baseCard.frame.maxY + sectionGap
-        addSectionHeader(L("格式与安全"), x: headerX, y: y, in: content)
-        let fmtCard = GeekCardView(frame: NSRect(x: cardX, y: y + headerToCard, width: cardW, height: rowH * 6))
-        content.addSubview(fmtCard)
+        let fmtCard = makeSettingsCard(title: L("格式与安全"), rows: 6, y: y, cardX: cardX, cardW: cardW, in: content)
 
         addRowLabel(L("截图保存格式"), y: 0, height: rowH, in: fmtCard)
         let supportedFmts = CaptureExportFormat.supportedFormats
@@ -132,61 +103,35 @@ extension TranslationSettingsWindow {
         modeControls.exportFmtPill = expPill
         fmtCard.addSubview(expPill)
 
-        fmtCard.addHairline(atY: rowH)
-        let scaleTip = L("仅对保存的图片文件生效：在 Retina 高分屏（2×）上自动缩为 1× 标准尺寸，避免发文档或网页时大一倍并减小体积；普通 1080p 屏与剪贴板原图不受影响")
-        addRowLabel(L("高分屏保存缩为标准尺寸"), y: rowH, height: rowH, in: fmtCard, toolTip: scaleTip)
-        let scale1xSw = GeekToggleSwitch(isOn: false)
-        scale1xSw.toolTip = scaleTip
-        scale1xSw.frame = NSRect(x: switchX, y: rowH + switchY, width: 38, height: switchH)
-        scale1xSw.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.exportAt1xScale = on } }
-        modeControls.export1xSwitch = scale1xSw
-        fmtCard.addSubview(scale1xSw)
-
-        fmtCard.addHairline(atY: rowH * 2)
-        let termTip = L("开启后，独立终端自动粘贴临时 PNG 路径，访达自动粘贴文件；主流编辑器内置终端按 ⌘V 自动适配路径，切回 AI 聊天框/Markdown/微信/浏览器自动保持纯净图像（编辑器自动感应需开启辅助功能；截图时也可按 ⇧⌘C 或 ⌥↩ 强制带路径复制）")
-        addRowLabel(L("终端、编辑器与访达粘贴适配"), y: rowH * 2, height: rowH, in: fmtCard, toolTip: termTip)
-        let termSw = GeekToggleSwitch(isOn: true)
-        termSw.toolTip = termTip
-        termSw.frame = NSRect(x: switchX, y: rowH * 2 + switchY, width: 38, height: switchH)
-        termSw.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.terminalPasteAdaptEnabled = on } }
-        modeControls.terminalAdaptSwitch = termSw
-        fmtCard.addSubview(termSw)
-
-        fmtCard.addHairline(atY: rowH * 3)
-        addRowLabel(L("取色复制格式"), y: rowH * 3, height: rowH, in: fmtCard)
-        colorFmtSegment = GeekSegmentControl(items: ColorCopyFormat.allCases.map(\.rawValue), selectedIndex: 0, mono: true)
-        colorFmtSegment.frame = NSRect(x: cardW - insetX - 276, y: rowH * 3 + segY, width: 276, height: segH)
-        colorFmtSegment.onSelect = { [weak self] idx in
+        modeControls.export1xSwitch = addSwitchRow(
+            L("高分屏保存缩为标准尺寸"), row: 1,
+            tip: L("仅对保存的图片文件生效：在 Retina 高分屏（2×）上自动缩为 1× 标准尺寸，避免发文档或网页时大一倍并减小体积；普通 1080p 屏与剪贴板原图不受影响"),
+            in: fmtCard
+        ) { [weak self] on in self?.onAppConfigMutated? { $0.exportAt1xScale = on } }
+        modeControls.terminalAdaptSwitch = addSwitchRow(
+            L("终端、编辑器与访达粘贴适配"), row: 2, isOn: true,
+            tip: L("开启后，独立终端自动粘贴临时 PNG 路径，访达自动粘贴文件；主流编辑器内置终端按 ⌘V 自动适配路径，切回 AI 聊天框/Markdown/微信/浏览器自动保持纯净图像（编辑器自动感应需开启辅助功能；截图时也可按 ⇧⌘C 或 ⌥↩ 强制带路径复制）"),
+            in: fmtCard
+        ) { [weak self] on in self?.onAppConfigMutated? { $0.terminalPasteAdaptEnabled = on } }
+        colorFmtSegment = addSegmentRow(
+            L("取色复制格式"), row: 3, width: 276, items: ColorCopyFormat.allCases.map(\.rawValue), mono: true, in: fmtCard
+        ) { [weak self] idx in
             guard ColorCopyFormat.allCases.indices.contains(idx) else { return }
             self?.onAppConfigMutated? { $0.colorCopyFormat = ColorCopyFormat.allCases[idx] }
         }
-        fmtCard.addSubview(colorFmtSegment)
-
-        fmtCard.addHairline(atY: rowH * 4)
-        addRowLabel(L("录屏导出格式"), y: rowH * 4, height: rowH, in: fmtCard)
-        recFmtSegment = GeekSegmentControl(items: ["GIF", "MP4"], selectedIndex: 0, mono: true)
-        recFmtSegment.frame = NSRect(x: cardW - insetX - 136, y: rowH * 4 + segY, width: 136, height: segH)
-        recFmtSegment.onSelect = { [weak self] idx in
+        recFmtSegment = addSegmentRow(
+            L("录屏导出格式"), row: 4, width: 136, items: ["GIF", "MP4"], mono: true, in: fmtCard
+        ) { [weak self] idx in
             self?.onAppConfigMutated? { $0.preferredRecordingFormat = (idx == 1) ? .mp4 : .gif }
         }
-        fmtCard.addSubview(recFmtSegment)
-
-        fmtCard.addHairline(atY: rowH * 5)
         let kcTip = CredentialVault.hasStableCodeSignature()
             ? L("将翻译与公式 API 密钥存入 macOS 登录钥匙串，本地 JSON 自动脱敏留空")
             : L("将密钥转存至系统钥匙串（提示：建议先运行 scripts/setup-cert.sh 配置固定证书以免升级弹窗）")
-        addRowLabel(L("钥匙串加密存储 API 密钥"), y: rowH * 5, height: rowH, in: fmtCard, toolTip: kcTip)
-        keychainSwitch = GeekToggleSwitch()
-        keychainSwitch.toolTip = kcTip
-        keychainSwitch.frame = NSRect(x: switchX, y: rowH * 5 + switchY, width: 38, height: switchH)
-        keychainSwitch.onToggle = { [weak self] on in self?.changeCredentialStorage(to: on) }
-        fmtCard.addSubview(keychainSwitch)
+        keychainSwitch = addSwitchRow(L("钥匙串加密存储 API 密钥"), row: 5, tip: kcTip, in: fmtCard) { [weak self] on in self?.changeCredentialStorage(to: on) }
 
         // 4) 系统权限（2 行）
         y = fmtCard.frame.maxY + sectionGap
-        addSectionHeader(L("系统权限"), x: headerX, y: y, in: content)
-        let permCard = GeekCardView(frame: NSRect(x: cardX, y: y + headerToCard, width: cardW, height: rowH * 2))
-        content.addSubview(permCard)
+        let permCard = makeSettingsCard(title: L("系统权限"), rows: 2, y: y, cardX: cardX, cardW: cardW, in: content)
 
         screenPermRow = GeekDotLabel(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: rowH))
         permCard.addSubview(screenPermRow)
@@ -269,6 +214,44 @@ extension TranslationSettingsWindow {
         lbl.toolTip = toolTip
         GeekTheme.placeCentered(lbl, x: 16, width: lbl.frame.width + 6, centerY: y + height * 0.5)
         card.addSubview(lbl)
+    }
+
+    func makeSettingsCard(title: String, rows: Int, y: CGFloat, cardX: CGFloat, cardW: CGFloat, in content: NSView) -> GeekCardView {
+        addSectionHeader(title, x: cardX + 16, y: y, in: content)
+        let card = GeekCardView(frame: NSRect(x: cardX, y: y + 24, width: cardW, height: 44 * CGFloat(rows)))
+        content.addSubview(card)
+        return card
+    }
+
+    func addSwitchRow(
+        _ title: String, row: Int, isOn: Bool = false, tip: String? = nil, in card: GeekCardView,
+        onToggle: @escaping (Bool) -> Void
+    ) -> GeekToggleSwitch {
+        let y = 44 * CGFloat(row)
+        if row > 0 { card.addHairline(atY: y) }
+        addRowLabel(title, y: y, height: 44, in: card, toolTip: tip)
+        let sw = GeekToggleSwitch(isOn: isOn)
+        sw.toolTip = tip
+        sw.frame = NSRect(x: card.bounds.width - 16 - 38, y: y + 11, width: 38, height: 22)
+        sw.onToggle = onToggle
+        card.addSubview(sw)
+        return sw
+    }
+
+    func addSegmentRow(
+        _ title: String, row: Int, width: CGFloat, items: [String], symbols: [String]? = nil,
+        selectedIndex: Int = 0, mono: Bool = false, tip: String? = nil, in card: GeekCardView,
+        onSelect: @escaping (Int) -> Void
+    ) -> GeekSegmentControl {
+        let y = 44 * CGFloat(row)
+        if row > 0 { card.addHairline(atY: y) }
+        addRowLabel(title, y: y, height: 44, in: card, toolTip: tip)
+        let seg = GeekSegmentControl(items: items, symbols: symbols, selectedIndex: selectedIndex, mono: mono)
+        seg.toolTip = tip
+        seg.frame = NSRect(x: card.bounds.width - 16 - width, y: y + 8, width: width, height: 28)
+        seg.onSelect = onSelect
+        card.addSubview(seg)
+        return seg
     }
 
     func changeCredentialStorage(to keychain: Bool) {
@@ -463,55 +446,38 @@ final class InlineGeekFieldDelegate: NSObject, NSTextFieldDelegate {
 /// 设置「通用」页扩展：录屏参数卡片 + 导出美化/命名/音效卡片 + 配置迁移与诊断卡片
 extension TranslationSettingsWindow {
     func appendRecordingAndBackupCards(in content: GeekFlippedView, startY: CGFloat, cardX: CGFloat, cardW: CGFloat) -> CGFloat {
-        let insetX: CGFloat = 16, headerX = cardX + insetX
-        let rowH: CGFloat = 44, segH: CGFloat = 28, segY: CGFloat = 8, switchH: CGFloat = 22, switchY: CGFloat = 11
-        let switchX = cardW - insetX - 38, headerToCard: CGFloat = 24, sectionGap: CGFloat = 20
+        let insetX: CGFloat = 16, rowH: CGFloat = 44, segH: CGFloat = 28, segY: CGFloat = 8, sectionGap: CGFloat = 20
 
         modeControls.extra.fieldDelegates.removeAll()
         let afterCaptureModesY = appendCaptureModesCard(in: content, startY: startY, cardX: cardX, cardW: cardW)
         let recStartY = afterCaptureModesY + sectionGap
 
         // 1) 录屏参数（5 行）
-        addSectionHeader(L("录屏参数"), x: headerX, y: recStartY, in: content)
-        let recCard = GeekCardView(frame: NSRect(x: cardX, y: recStartY + headerToCard, width: cardW, height: rowH * 5))
-        content.addSubview(recCard)
+        let recCard = makeSettingsCard(title: L("录屏参数"), rows: 5, y: recStartY, cardX: cardX, cardW: cardW, in: content)
 
-        let gifTip = L("轻巧：10fps · 最长边 ≤720px｜标准：12fps · 最长边 ≤960px（默认）｜高清：15fps · 最长边 ≤1280px")
-        addRowLabel(L("GIF 清晰度与帧率"), y: 0, height: rowH, in: recCard, toolTip: gifTip)
-        let gifSeg = GeekSegmentControl(items: [L("轻巧·720px"), L("标准·960px"), L("高清·1280px")], selectedIndex: 1, mono: true)
-        gifSeg.toolTip = gifTip
-        gifSeg.frame = NSRect(x: cardW - insetX - 312, y: segY, width: 312, height: segH)
-        gifSeg.onSelect = { [weak self] idx in
+        modeControls.gifPresetSegment = addSegmentRow(
+            L("GIF 清晰度与帧率"), row: 0, width: 312,
+            items: [L("轻巧·720px"), L("标准·960px"), L("高清·1280px")], selectedIndex: 1, mono: true,
+            tip: L("轻巧：10fps · 最长边 ≤720px｜标准：12fps · 最长边 ≤960px（默认）｜高清：15fps · 最长边 ≤1280px"), in: recCard
+        ) { [weak self] idx in
             let presets: [(Int, Int)] = [(10, 720), (12, 960), (15, 1280)]
             guard presets.indices.contains(idx) else { return }
             self?.onAppConfigMutated? { $0.recordingOptions.gifFPS = presets[idx].0; $0.recordingOptions.gifMaxLongSide = presets[idx].1 }
         }
-        modeControls.gifPresetSegment = gifSeg
-        recCard.addSubview(gifSeg)
-
-        recCard.addHairline(atY: rowH)
-        let resTip = L("标准：最长边 ≤1280px（适合聊天秒发）｜高清：最长边 ≤1920px（默认推荐）｜原画：Retina 1:1 原生像素")
-        addRowLabel(L("MP4 清晰度"), y: rowH, height: rowH, in: recCard, toolTip: resTip)
-        let resSeg = GeekSegmentControl(items: MP4ResolutionPreset.allCases.map(\.title), selectedIndex: 1)
-        resSeg.toolTip = resTip
-        resSeg.frame = NSRect(x: cardW - insetX - 228, y: rowH + segY, width: 228, height: segH)
-        resSeg.onSelect = { [weak self] idx in
+        modeControls.mp4ResSegment = addSegmentRow(
+            L("MP4 清晰度"), row: 1, width: 228, items: MP4ResolutionPreset.allCases.map(\.title), selectedIndex: 1,
+            tip: L("标准：最长边 ≤1280px（适合聊天秒发）｜高清：最长边 ≤1920px（默认推荐）｜原画：Retina 1:1 原生像素"), in: recCard
+        ) { [weak self] idx in
             let list = MP4ResolutionPreset.allCases
             guard list.indices.contains(idx) else { return }
             self?.onAppConfigMutated? { $0.recordingOptions.mp4Resolution = list[idx] }
         }
-        modeControls.mp4ResSegment = resSeg
-        recCard.addSubview(resSeg)
-
-        recCard.addHairline(atY: rowH * 2)
         let maxScreenHz = NSScreen.screens.map(\.maximumFramesPerSecond).max() ?? 60
         let nativeBadge = min(120, max(60, maxScreenHz))
-        let fpsTip = L("「原刷」自动读取当前显示器刷新率（当前屏最高 %@fps；原画超 2560px 时自动稳帧 60fps 防硬件掉帧），码率随帧率自适应拉升", nativeBadge)
-        addRowLabel(L("MP4 录制帧率"), y: rowH * 2, height: rowH, in: recCard, toolTip: fpsTip)
-        let mp4Seg = GeekSegmentControl(items: ["30 fps", "60 fps", L("原刷(%@)", nativeBadge)], selectedIndex: 0, mono: true)
-        mp4Seg.toolTip = fpsTip
-        mp4Seg.frame = NSRect(x: cardW - insetX - 276, y: rowH * 2 + segY, width: 276, height: segH)
-        mp4Seg.onSelect = { [weak self] idx in
+        modeControls.mp4FpsSegment = addSegmentRow(
+            L("MP4 录制帧率"), row: 2, width: 276, items: ["30 fps", "60 fps", L("原刷(%@)", nativeBadge)], mono: true,
+            tip: L("「原刷」自动读取当前显示器刷新率（当前屏最高 %@fps；原画超 2560px 时自动稳帧 60fps 防硬件掉帧），码率随帧率自适应拉升", nativeBadge), in: recCard
+        ) { [weak self] idx in
             let modes = MP4FrameRateMode.allCases
             guard modes.indices.contains(idx) else { return }
             let picked = modes[idx]
@@ -520,32 +486,17 @@ extension TranslationSettingsWindow {
                 $0.recordingOptions.mp4FPS = (picked == .fps30) ? 30 : (picked == .fps60 ? 60 : nativeBadge)
             }
         }
-        modeControls.mp4FpsSegment = mp4Seg
-        recCard.addSubview(mp4Seg)
-
-        recCard.addHairline(atY: rowH * 3)
-        addRowLabel(L("录屏显示鼠标光标"), y: rowH * 3, height: rowH, in: recCard)
-        let cursorSw = GeekToggleSwitch(isOn: true)
-        cursorSw.frame = NSRect(x: switchX, y: rowH * 3 + switchY, width: 38, height: switchH)
-        cursorSw.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.recordingOptions.showsCursor = on } }
-        modeControls.recordCursorSwitch = cursorSw
-        recCard.addSubview(cursorSw)
-
-        recCard.addHairline(atY: rowH * 4)
-        let audioTip = L("仅对 MP4 生效（ScreenCaptureKit 原生内录系统声音，自动排除 MSnip 自身提示音）")
-        addRowLabel(L("MP4 录制系统音频"), y: rowH * 4, height: rowH, in: recCard, toolTip: audioTip)
-        let audioSw = GeekToggleSwitch(isOn: false)
-        audioSw.toolTip = audioTip
-        audioSw.frame = NSRect(x: switchX, y: rowH * 4 + switchY, width: 38, height: switchH)
-        audioSw.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.recordingOptions.captureSystemAudio = on } }
-        modeControls.recordAudioSwitch = audioSw
-        recCard.addSubview(audioSw)
+        modeControls.recordCursorSwitch = addSwitchRow(L("录屏显示鼠标光标"), row: 3, isOn: true, in: recCard) { [weak self] on in
+            self?.onAppConfigMutated? { $0.recordingOptions.showsCursor = on }
+        }
+        modeControls.recordAudioSwitch = addSwitchRow(
+            L("MP4 录制系统音频"), row: 4,
+            tip: L("仅对 MP4 生效（ScreenCaptureKit 原生内录系统声音，自动排除 MSnip 自身提示音）"), in: recCard
+        ) { [weak self] on in self?.onAppConfigMutated? { $0.recordingOptions.captureSystemAudio = on } }
 
         // 2) 命名、贴图与反馈（5 行，右侧 224pt 统一圆角控件列对齐 + 文件名实时预览）
         let yMid = recCard.frame.maxY + sectionGap
-        addSectionHeader(L("命名、贴图与反馈"), x: headerX, y: yMid, in: content)
-        let extCard = GeekCardView(frame: NSRect(x: cardX, y: yMid + headerToCard, width: cardW, height: rowH * 5))
-        content.addSubview(extCard)
+        let extCard = makeSettingsCard(title: L("命名、贴图与反馈"), rows: 5, y: yMid, cardX: cardX, cardW: cardW, in: content)
 
         let rightColW: CGFloat = 276
         let rightColX = cardW - insetX - rightColW
@@ -590,50 +541,30 @@ extension TranslationSettingsWindow {
         modeControls.extra.pinGlowSlider = glowSlider
         extCard.addSubview(glowSlider)
 
-        extCard.addHairline(atY: rowH * 2)
-        let shelfTip = L("悬停展开（推荐）：贴顶停留 0.55 秒或拖文件到顶边下拉，截图静默收录不自动弹窗打扰；快捷键切换：仅热键或右键菜单呼出；常驻显示：紧凑悬浮条常驻顶部")
-        addRowLabel(L("顶部暂存架显示方式"), y: rowH * 2, height: rowH, in: extCard, toolTip: shelfTip)
-        let shelfSeg = GeekSegmentControl(items: TopShelfTriggerMode.allCases.map(\.title), selectedIndex: 0)
-        shelfSeg.toolTip = shelfTip
-        shelfSeg.frame = NSRect(x: rightColX, y: rowH * 2 + segY, width: rightColW, height: segH)
-        shelfSeg.onSelect = { [weak self] idx in
+        modeControls.extra.shelfTriggerSeg = addSegmentRow(
+            L("顶部暂存架显示方式"), row: 2, width: rightColW, items: TopShelfTriggerMode.allCases.map(\.title),
+            tip: L("悬停展开（推荐）：贴顶停留 0.55 秒或拖文件到顶边下拉，截图静默收录不自动弹窗打扰；快捷键切换：仅热键或右键菜单呼出；常驻显示：紧凑悬浮条常驻顶部"), in: extCard
+        ) { [weak self] idx in
             let all = TopShelfTriggerMode.allCases
             guard all.indices.contains(idx) else { return }
             self?.onAppConfigMutated? { $0.topShelfTriggerMode = all[idx]; $0.topShelfHoverEnabled = (all[idx] != .manualOnly) }
         }
-        modeControls.extra.shelfTriggerSeg = shelfSeg
-        extCard.addSubview(shelfSeg)
-
-        extCard.addHairline(atY: rowH * 3)
-        let qaTip = L("关闭：不弹预览卡；保存与录屏（推荐）：保存文件、录屏完成或一键全屏/重截后在屏幕右下角显示 3.5 秒速览卡，普通框选复制静默无打扰；全部截图：连普通框选与长图复制也弹出速览卡")
-        addRowLabel(L("右下角预览速览卡"), y: rowH * 3, height: rowH, in: extCard, toolTip: qaTip)
-        let qaSeg = GeekSegmentControl(items: QuickAccessDisplayMode.allCases.map(\.title), selectedIndex: 1)
-        qaSeg.toolTip = qaTip
-        qaSeg.frame = NSRect(x: rightColX, y: rowH * 3 + segY, width: rightColW, height: segH)
-        qaSeg.onSelect = { [weak self] idx in
+        modeControls.extra.quickAccessModeSeg = addSegmentRow(
+            L("右下角预览速览卡"), row: 3, width: rightColW, items: QuickAccessDisplayMode.allCases.map(\.title), selectedIndex: 1,
+            tip: L("关闭：不弹预览卡；保存与录屏（推荐）：保存文件、录屏完成或一键全屏/重截后在屏幕右下角显示 3.5 秒速览卡，普通框选复制静默无打扰；全部截图：连普通框选与长图复制也弹出速览卡"), in: extCard
+        ) { [weak self] idx in
             let all = QuickAccessDisplayMode.allCases
             guard all.indices.contains(idx) else { return }
             self?.onAppConfigMutated? { $0.quickAccessMode = all[idx]; $0.showQuickAccessOverlay = (all[idx] != .off) }
         }
-        modeControls.extra.quickAccessModeSeg = qaSeg
-        extCard.addSubview(qaSeg)
-
-        extCard.addHairline(atY: rowH * 4)
-        addRowLabel(L("复制与保存轻提示音"), y: rowH * 4, height: rowH, in: extCard)
-        let sndSw = GeekToggleSwitch(isOn: false)
-        sndSw.frame = NSRect(x: switchX, y: rowH * 4 + switchY, width: 38, height: switchH)
-        sndSw.onToggle = { [weak self] on in
+        modeControls.extra.soundSwitch = addSwitchRow(L("复制与保存轻提示音"), row: 4, in: extCard) { [weak self] on in
             self?.onAppConfigMutated? { $0.soundFeedbackEnabled = on }
             if on { ClipboardAndSave.playFeedbackSound(enabled: true) }
         }
-        modeControls.extra.soundSwitch = sndSw
-        extCard.addSubview(sndSw)
 
         // 3) 配置与诊断（2 行）
         let y2 = extCard.frame.maxY + sectionGap
-        addSectionHeader(L("配置与诊断"), x: headerX, y: y2, in: content)
-        let bakCard = GeekCardView(frame: NSRect(x: cardX, y: y2 + headerToCard, width: cardW, height: rowH * 2))
-        content.addSubview(bakCard)
+        let bakCard = makeSettingsCard(title: L("配置与诊断"), rows: 2, y: y2, cardX: cardX, cardW: cardW, in: content)
 
         let bakTip = L("导入/导出常规偏好、保存格式与快捷键配置（自动排除全部 API Key 保证密钥安全）")
         addRowLabel(L("备份与迁移配置"), y: 0, height: rowH, in: bakCard, toolTip: bakTip)

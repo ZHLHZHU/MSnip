@@ -120,28 +120,36 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
 
     /// 供 `NLLanguageRecognizer` 使用的语种探测预处理：拆分驼峰标识符（如 `CollageQuickLook` → `Collage Quick Look`）并将反引号/下划线等代码分隔符转为空格，避免英文代码片段被误判为荷兰语/德语等未安装语种
     public static func normalizedForLanguageDetection(_ text: String) -> String {
-        var out = ""
-        out.reserveCapacity(text.count + 16)
-        let chars = Array(text)
-        let codeDelims: Set<Character> = ["`", "_", "-", "/", ".", "(", ")", "[", "]", "{", "}", "=", ":", ";", "<", ">"]
+        var out = String.UnicodeScalarView()
+        let scalars = text.unicodeScalars
+        var prev: UnicodeScalar?
         var prevWasSpace = true
-        for i in chars.indices {
-            let ch = chars[i]
-            if codeDelims.contains(ch) || ch.isWhitespace {
+        var idx = scalars.startIndex
+        while idx < scalars.endIndex {
+            let s = scalars[idx]
+            let nextIdx = scalars.index(after: idx)
+            let isDelim: Bool = switch s.value {
+            case 0x28, 0x29, 0x2D, 0x2E, 0x2F, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x5B, 0x5D, 0x5F, 0x60, 0x7B, 0x7D: true
+            default: s.properties.isWhitespace
+            }
+            if isDelim {
                 if !prevWasSpace { out.append(" "); prevWasSpace = true }
-                continue
-            }
-            if i > 0, ch.isASCII && ch.isUppercase {
-                let prev = chars[i - 1]
-                let nextIsLower = (i + 1 < chars.count) && chars[i + 1].isASCII && chars[i + 1].isLowercase
-                if (prev.isASCII && prev.isLowercase) || (prev.isASCII && prev.isUppercase && nextIsLower) {
-                    if !prevWasSpace { out.append(" ") }
+            } else {
+                if let p = prev, (0x41...0x5A).contains(s.value) {
+                    let prevLower = (0x61...0x7A).contains(p.value)
+                    let prevUpper = (0x41...0x5A).contains(p.value)
+                    let nextLower = nextIdx < scalars.endIndex && (0x61...0x7A).contains(scalars[nextIdx].value)
+                    if (prevLower || (prevUpper && nextLower)) && !prevWasSpace {
+                        out.append(" ")
+                    }
                 }
+                out.append(s)
+                prevWasSpace = false
             }
-            out.append(ch)
-            prevWasSpace = false
+            prev = s
+            idx = nextIdx
         }
-        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(out).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// 判断文本是否只含 ASCII 拉丁字母（无 CJK、西里尔、阿拉伯或法/德/西重音符号）；用于离线翻译遇到未安装的欧语误判时安全回落至已安装的英文模型

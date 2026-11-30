@@ -208,7 +208,7 @@ final class LightDropdownPill: NSView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required convenience init?(coder: NSCoder) { fatalError() }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 

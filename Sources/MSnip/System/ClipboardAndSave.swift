@@ -324,12 +324,9 @@ enum MediaThumbnailLoader {
         inFlight[flightKey] = [completion]
         let fileURL = url.standardizedFileURL
         Task.detached(priority: .utility) {
-            let cg = await extractFirstFrame(url: fileURL, maxPixelSize: use.maxPixel)
-            let img: NSImage? = cg.map {
-                let detached = ImageTransform.detachedCopy($0)
-                return NSImage(cgImage: detached, size: NSSize(width: CGFloat(detached.width) * 0.5, height: CGFloat(detached.height) * 0.5))
-            }
+            let detached = await extractFirstFrame(url: fileURL, maxPixelSize: use.maxPixel).map { ImageTransform.detachedCopy($0) }
             await MainActor.run {
+                let img = detached.map { NSImage(cgImage: $0, size: NSSize(width: CGFloat($0.width) * 0.5, height: CGFloat($0.height) * 0.5)) }
                 if let img {
                     failedAt.removeValue(forKey: path)
                     if use == .shelfCard { store(img, forKey: path) }

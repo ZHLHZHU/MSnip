@@ -51,7 +51,7 @@ final class CollagePreviewCanvasView: NSView {
         self.toolTip = L("点击预览图可打开全尺寸高清大图（滚轮缩放 · 拖拽平移）")
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -384,7 +384,7 @@ private final class CollageFilmstripCardView: NSView {
         self.toolTip = L("%@ · %@×%@\n单击看大图 · 左下 ✎ 编辑/裁剪 · 拖拽换序 · 右键更多", item.title, item.cgImage.width, item.cgImage.height)
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     private var removeRect: CGRect { CGRect(x: bounds.width - 17, y: 3, width: 14, height: 14) }
     private var editRect: CGRect { CGRect(x: 3, y: bounds.height - 17, width: 15, height: 14) }

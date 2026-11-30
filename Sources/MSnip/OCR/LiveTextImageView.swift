@@ -77,7 +77,7 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required convenience init?(coder: NSCoder) { fatalError() }
 
     deinit {
         analysisTask?.cancel()
