@@ -47,7 +47,7 @@ All in one menu bar app. Captures stay on your Mac by default; source-available 
 These clips were recorded in MSnip using sample field notes, maps, code and configuration files.
 
 [Translate in place](#translate-in-place) · [Math to LaTeX](#math-to-latex) · [One-click redaction](#one-click-redaction) · [Table OCR](#table-ocr) · [Scrolling capture](#scrolling-capture)<br/>
-[Open the Shelf from the menu bar](#open-the-shelf-from-the-menu-bar) · [Select items on the Shelf](#top-shelf) · [Image collage](#image-collage) · [Record and trim](#record-and-trim) · [Draw while recording](#draw-while-recording)
+[Find recent screenshots in the menu bar](#find-recent-screenshots-in-the-menu-bar) · [Select items on the Shelf](#top-shelf) · [Image collage](#image-collage) · [Record and trim](#record-and-trim) · [Draw while recording](#draw-while-recording)
 
 ### Translate in place
 
@@ -80,12 +80,13 @@ Press `⌥E`, select the list and scroll down. The preview on the right grows as
 ![The Chinese field log scrolls to station 18 as the preview grows, followed by the exported image and close-ups of its first and last rows](docs/showcase/scrolling-capture.webp)
 
 <a name="menu-bar"></a>
+<a name="open-the-shelf-from-the-menu-bar"></a>
 
-### Open the Shelf from the menu bar
+### Find recent screenshots in the menu bar
 
-Click the small **MSnip camera icon** on the right side of your Mac’s menu bar, then choose **Top Shelf**. The Shelf slides down with recent screenshots and files you’ve dragged in. Here it holds three maps you can select for a collage.
+Click the **MSnip icon** on the right side of your Mac’s menu bar to find the screenshot, OCR, recording and collage commands. Hover over **Recent Screenshots** to see a thumbnail, capture time and pixel dimensions for each shot. Click an entry to copy that screenshot to the clipboard.
 
-![The pointer clicks the highlighted MSnip icon, chooses Top Shelf and reveals three map cards along the top edge](docs/showcase/menu-bar-en.webp)
+![The pointer clicks the MSnip icon to open the full menu, then rests on Recent Screenshots (3) to reveal three map thumbnails with capture times and dimensions](docs/showcase/menu-bar-en.webp)
 
 ### Top Shelf
 

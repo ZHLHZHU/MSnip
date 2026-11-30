@@ -12,13 +12,13 @@ Hover over the TypeScript error to snap to its bounds. Mark the failing expressi
 
 ## 从菜单栏到沿岸图册 · From the menu bar to a coastal atlas
 
-在 MSnip 1.2.0 中实录。三张虚构的沿岸地图既是暂存架和拼图的素材，也是区域录屏中点击切换的图页。最后一列可以打开成品。
+在 MSnip 1.2.0 中实录。「最近截图」、暂存架、拼图和区域录屏里用的都是同一组三张虚构的沿岸地图。最后一列可以打开成品。
 
-Recorded in MSnip 1.2.0. The same three fictional maps appear on the Shelf, in the collage and as tabs you can click while recording.
+Recorded in MSnip 1.2.0. The three fictional maps in Recent Screenshots also appear on the Shelf, in the collage and as tabs you can click while recording.
 
 | 操作 / Workflow | 中文界面 | English UI | 成品 / Result |
 | --- | --- | --- | --- |
-| 单击麦截图标 → 点「顶部暂存架」→ 三张地图滑出 / Click MSnip, choose Top Shelf and reveal three map cards | [菜单栏](menu-bar.webp) | [Menu bar](menu-bar-en.webp) | — |
+| 单击麦截图标展开完整菜单，悬停「最近截图」查看三张缩略图 / Open the MSnip menu and hover over Recent Screenshots to see all three thumbnails | [菜单栏与最近截图](menu-bar.webp) | [Menu bar and recent screenshots](menu-bar-en.webp) | — |
 | 鼠标碰顶，按 ⌘ 点选三张图 / Open the Shelf from the top edge and ⌘-click three maps in order | [暂存架](top-shelf.webp) | [Top Shelf](top-shelf-en.webp) | — |
 | 从横排切到网格并保存 / Switch from a row to a grid and save | [多图拼接](collage.webp) | [Image collage](collage-en.webp) | [中文 PNG](outputs/coast-atlas.png) · [English PNG](outputs/coast-atlas-en.png) |
 | 框选、切换图页、裁剪首尾 / Record two tab changes and trim both ends | [区域录屏](record-and-trim.webp) | [Record and trim](record-and-trim-en.webp) | [中文 MP4](outputs/coast-atlas.mp4?raw=true) · [English MP4](outputs/coast-atlas-en.mp4?raw=true) |
