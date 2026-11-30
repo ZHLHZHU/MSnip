@@ -1,14 +1,17 @@
 cask "msnip" do
-  version "0.9.4"
-  sha256 "2efab079d3f3f634cba01cdba6533126055578c09706821c27b8c1bdc55df238"
+  arch arm: "arm64", intel: "x86_64"
 
-  url "https://github.com/xy-tuoren/MSnip/releases/download/v#{version}/MSnip-v#{version}-macOS.zip"
+  version "1.0.0"
+  sha256 arm:   "dabeefbf2f555ae938363d78e77fca5057045ff119a262089a7e153a7aaab4d4",
+         intel: "fb3f7fbe2597e5fb50bd59fb66471101467e48124b70c7d9fa00bf8c70a916c7"
+
+  url "https://github.com/xy-tuoren/MSnip/releases/download/v#{version}/MSnip-v#{version}-macOS-#{arch}.zip"
   name "MSnip"
   name "麦截"
   desc "Screenshot, annotation, pinning, recording, OCR and translation tool"
   homepage "https://github.com/xy-tuoren/MSnip"
 
-  depends_on macos: :monterey
+  depends_on macos: :sonoma
 
   app "MSnip.app"
 
