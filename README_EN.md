@@ -96,7 +96,7 @@ Rest the pointer at the top edge of the screen to open the Shelf. Hold `⌘` and
 
 ### Image collage
 
-Click the Shelf’s collage button to see the three maps in a row. Choose **Grid** for a two-column preview, then click **Save** to export the PNG. The same window can also put each image on its own PDF page. [View the finished atlas (PNG)](docs/showcase/outputs/coast-atlas-en.png)
+Click the Shelf’s collage button to see the three maps in a row. Choose **Grid** for a two-column preview, then click **Save** to export the PNG. Choose **PDF Pages** to export a single PDF with one screenshot per page. [View the finished atlas (PNG)](docs/showcase/outputs/coast-atlas-en.png)
 
 ![The three coastal maps switch from a horizontal strip to a two-column grid in the collage window before saving](docs/showcase/collage-en.webp)
 
@@ -113,15 +113,6 @@ To try it yourself, unzip the test page, open the HTML file in a browser and cho
 Click the pen on the recording toolbar. Hold `⇧` as you draw to keep the stroke on screen. Watch the circle around `#345BC4` in the live recording and again in the exported MP4.
 
 ![The recording pen circles the Indigo hex code, then the exported MP4 plays back the same stroke](docs/showcase/recording-ink-en.webp)
-
-<details>
-<summary>Watch the full North Ridge tour here (35 seconds)</summary>
-
-![Annotate the trail map, copy a table, stitch a log and collage the maps, then record and trim the color test card](docs/showcase/north-ridge-tour.webp)
-
-[Download the North Ridge MP4](docs/showcase/tour.mp4?raw=true)
-
-</details>
 
 <p align="center">
   <img src="docs/msnip-settings-en.png" alt="MSnip settings, General tab: appearance, language, launch at login, save location and update checks" width="760"/>

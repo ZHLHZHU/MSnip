@@ -98,7 +98,7 @@
 
 ### 多图拼接
 
-点暂存架上的「拼图 (3)」，三张图按刚才的顺序横向排开。切到「网格」就能预览两列布局，再点「保存」导出 PNG。要给人逐页翻看，也可以在同一窗口切到「多页 PDF」。[查看拼好的图册（PNG）](docs/showcase/outputs/coast-atlas.png)
+点暂存架上的「拼图 (3)」，三张图按刚才的顺序横向排开。切到「网格」就能预览两列布局，再点「保存」导出 PNG。切到「多页 PDF」，可以把三张截图合并成一份 PDF，每张占一页。[查看拼好的图册（PNG）](docs/showcase/outputs/coast-atlas.png)
 
 ![拼图窗口将三张沿岸地图从横排切到双列网格，然后点保存](docs/showcase/collage.webp)
 
@@ -115,15 +115,6 @@
 点录制控制栏上的画笔，按住 `⇧` 拖动，笔迹就会留在画面上。图中圈出的是靛蓝的色值 `#345BC4`。后半段回放导出的 MP4，可以看到相同的笔迹。
 
 ![用麦截画笔圈住靛蓝的色值，接着回放导出的视频，同一笔画保留在画面中](docs/showcase/recording-ink.webp)
-
-<details>
-<summary>在本页看完整实录 · 北岭步道（35 秒）</summary>
-
-![标注步道图、识别巡检表、滚动拼接、用暂存架拼图，最后用测试色卡演示录屏裁剪](docs/showcase/north-ridge-tour.webp)
-
-[下载北岭步道 MP4](docs/showcase/tour.mp4?raw=true)
-
-</details>
 
 <p align="center">
   <img src="docs/msnip-settings.png" alt="MSnip 设置窗口的通用页：外观模式、界面语言、开机启动、截图保存位置与自动检查更新" width="760"/>
