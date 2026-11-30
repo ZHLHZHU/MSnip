@@ -158,9 +158,9 @@ extension ShelfPanelController {
                 if isImg {
                     thumb = ShelfStore.loadCardThumbnail(fileURL: u)
                 } else if isVid {
-                    thumb = MediaThumbnailLoader.cachedThumbnail(for: u)
+                    thumb = MediaThumbnailLoader.cachedShelfThumbnail(for: u)
                     if thumb == nil {
-                        MediaThumbnailLoader.loadThumbnail(for: u) { [weak self] img in
+                        MediaThumbnailLoader.loadThumbnail(for: u, use: .shelfCard) { [weak self] img in
                             if img != nil { self?.refreshIfVisible() }
                         }
                     }

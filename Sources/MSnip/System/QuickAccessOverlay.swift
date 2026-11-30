@@ -64,14 +64,11 @@ final class QuickAccessOverlayController {
         let sizeText = kb >= 1024 ? String(format: "%.1f MB", Double(kb) / 1024.0) : "\(kb) KB"
         let badge = "\(format.badgeTitle) \(statusPrefix) · \(sizeText)"
         let payload = Payload.mediaFile(url: url, format: format)
-        let cached = MediaThumbnailLoader.cachedThumbnail(for: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        showCard(thumbnail: cached, badge: badge, isMediaFile: true, hasSavedURL: true, payload: payload)
-        if cached == nil {
-            MediaThumbnailLoader.loadThumbnail(for: url) { [weak self] img in
-                guard let self, case .mediaFile(let curURL, _) = self.activePayload, curURL == url,
-                      let cg = img?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-                self.activeCard?.updateThumbnail(cg)
-            }
+        showCard(thumbnail: nil, badge: badge, isMediaFile: true, hasSavedURL: true, payload: payload)
+        MediaThumbnailLoader.loadThumbnail(for: url, use: .quickCard) { [weak self] img in
+            guard let self, case .mediaFile(let curURL, _) = self.activePayload, curURL == url,
+                  let cg = img?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+            self.activeCard?.updateThumbnail(cg)
         }
     }
 

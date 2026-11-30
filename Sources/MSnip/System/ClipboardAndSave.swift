@@ -280,60 +280,63 @@ enum ClipboardAndSave {
 
 // MARK: - 录屏媒体异步微缩略图加载器
 
-/// 视频（MP4/MOV）与动图/静图异步离主线程首帧缩略图加载器（有界正/负缓存，零阻塞主线程，杜绝坏文件死循环）
+/// 视频（MP4/MOV）与动图/静图异步离主线程首帧缩略图加载器（有界正/负缓存，零阻塞主线程，杜绝坏文件死循环）。
+/// 按用途分两种尺寸：暂存架卡片用 224 像素并缓存（与图片卡片同尺寸，每张约 0.1–0.2 MB）；
+/// 速览卡用 480 像素、只交给当前卡片不进缓存，卡片关闭即释放
 @MainActor
 enum MediaThumbnailLoader {
+    enum Use {
+        case shelfCard, quickCard
+        var maxPixel: Int { self == .shelfCard ? 224 : 480 }
+    }
+
+    /// 与暂存架最多 16 项一致：卡片全部命中缓存，不会因淘汰反复重新加载
     private static let maxCached = 16
     private static let maxFailed = 32
     private static let retryCooldown: TimeInterval = 30.0
-    private static let decodeMaxPixel = 480
 
     private static var cache: [String: NSImage] = [:]
     private static var cacheOrder: [String] = []
     private static var failedAt: [String: TimeInterval] = [:]
     private static var inFlight: [String: [@MainActor (NSImage?) -> Void]] = [:]
 
-    static func cachedThumbnail(for url: URL) -> NSImage? {
+    /// 只有暂存架卡片的缩略图进缓存
+    static func cachedShelfThumbnail(for url: URL) -> NSImage? {
         cache[url.standardizedFileURL.path]
-    }
-
-    static func invalidate(url: URL) {
-        let key = url.standardizedFileURL.path
-        cache.removeValue(forKey: key)
-        cacheOrder.removeAll { $0 == key }
-        failedAt.removeValue(forKey: key)
     }
 
     static func loadThumbnail(
         for url: URL,
+        use: Use,
         completion: @escaping @MainActor (NSImage?) -> Void
     ) {
-        let key = url.standardizedFileURL.path
-        if let hit = cache[key] { completion(hit); return }
+        let path = url.standardizedFileURL.path
+        if use == .shelfCard, let hit = cache[path] { completion(hit); return }
         let now = ProcessInfo.processInfo.systemUptime
-        if let failTime = failedAt[key], now - failTime < retryCooldown {
+        if let failTime = failedAt[path], now - failTime < retryCooldown {
             completion(nil); return
         }
-        if inFlight[key] != nil {
-            inFlight[key]?.append(completion)
+        let flightKey = "\(path)#\(use.maxPixel)"
+        if inFlight[flightKey] != nil {
+            inFlight[flightKey]?.append(completion)
             return
         }
-        inFlight[key] = [completion]
+        inFlight[flightKey] = [completion]
         let fileURL = url.standardizedFileURL
         Task.detached(priority: .utility) {
-            let cg = await extractFirstFrame(url: fileURL, maxPixelSize: decodeMaxPixel)
+            let cg = await extractFirstFrame(url: fileURL, maxPixelSize: use.maxPixel)
             let img: NSImage? = cg.map {
                 let detached = ImageTransform.detachedCopy($0)
                 return NSImage(cgImage: detached, size: NSSize(width: CGFloat(detached.width) * 0.5, height: CGFloat(detached.height) * 0.5))
             }
             await MainActor.run {
                 if let img {
-                    failedAt.removeValue(forKey: key)
-                    store(img, forKey: key)
+                    failedAt.removeValue(forKey: path)
+                    if use == .shelfCard { store(img, forKey: path) }
                 } else {
-                    recordFailure(forKey: key)
+                    recordFailure(forKey: path)
                 }
-                let callbacks = inFlight.removeValue(forKey: key) ?? []
+                let callbacks = inFlight.removeValue(forKey: flightKey) ?? []
                 callbacks.forEach { $0(img) }
             }
         }
