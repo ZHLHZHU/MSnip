@@ -83,6 +83,40 @@ public struct RecordingLiveAnnotation: Equatable, Sendable {
         let fadeStart = fadeDuration - fadeTail
         return age > fadeStart ? CGFloat(max(0, (fadeDuration - age) / fadeTail)) : 1.0
     }
+
+    /// 清理已过期的渐隐标注，并同步剔除撤销栈中的过期快照与相邻空操作重复步
+    public static func pruneExpiredHistory(
+        annotations: inout [RecordingLiveAnnotation],
+        undoStack: inout [[RecordingLiveAnnotation]],
+        at timestamp: TimeInterval,
+        fadeDuration: TimeInterval
+    ) -> (annotationsChanged: Bool, undoChanged: Bool) {
+        let prevCount = annotations.count
+        let prevUndoDepth = undoStack.count
+        annotations.removeAll { !$0.isVisible(at: timestamp, fadeDuration: fadeDuration) }
+        if !undoStack.isEmpty {
+            for i in undoStack.indices {
+                undoStack[i].removeAll { !$0.isVisible(at: timestamp, fadeDuration: fadeDuration) }
+            }
+            var compacted: [[RecordingLiveAnnotation]] = []
+            compacted.reserveCapacity(undoStack.count)
+            for snap in undoStack {
+                if let last = compacted.last, sameIDs(last, snap) { continue }
+                compacted.append(snap)
+            }
+            while let last = compacted.last, sameIDs(last, annotations) {
+                compacted.removeLast()
+            }
+            undoStack = compacted
+        }
+        return (annotations.count != prevCount, undoStack.count != prevUndoDepth)
+    }
+
+    private static func sameIDs(_ a: [RecordingLiveAnnotation], _ b: [RecordingLiveAnnotation]) -> Bool {
+        guard a.count == b.count else { return false }
+        for i in a.indices where a[i].id != b[i].id { return false }
+        return true
+    }
 }
 
 /// 纯 CoreGraphics + CoreText 录屏标注渲染器（零 AppKit 上下文依赖，安全运行于主线程预览与后台视频编码线程）
@@ -113,14 +147,16 @@ public enum RecordingAnnotationRenderer {
         }
         if !spotlightCutouts.isEmpty {
             let maxAlpha = spotlightCutouts.map(\.alpha).max() ?? 1.0
+            let outer = CGRect(x: -2, y: -2, width: w + 4, height: h + 4)
             ctx.saveGState()
-            ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.48 * maxAlpha))
-            ctx.addRect(CGRect(x: -2, y: -2, width: w + 4, height: h + 4))
             for item in spotlightCutouts {
                 let cr = min(8.0 * s, min(item.rect.width, item.rect.height) * 0.2)
+                ctx.addRect(outer)
                 ctx.addPath(CGPath(roundedRect: item.rect, cornerWidth: cr, cornerHeight: cr, transform: nil))
+                ctx.clip(using: .evenOdd)
             }
-            ctx.fillPath(using: .evenOdd)
+            ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.48 * maxAlpha))
+            ctx.fill(outer)
             ctx.restoreGState()
         }
 

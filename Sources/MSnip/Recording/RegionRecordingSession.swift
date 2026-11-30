@@ -53,9 +53,7 @@ final class RegionRecordingSession {
     var paused = false
     var closed = false
 
-    private var pauseFlagBox: RecordingFlagBox?
-    private var timeOffsetBox: RecordingTimeBox?
-    private var segStartBox: RecordingTimeBox?
+    private var clockBox: RecordingClockBox?
 
     func start(
         screen: NSScreen,
@@ -90,8 +88,8 @@ final class RegionRecordingSession {
         )
         let bWin = Self.makePanel(frame: bFrame, ignoresMouse: true, contentView: borderView)
         let dWin = Self.makeDrawPanel(frame: screenRect, contentView: drawOverlayView)
-        let cWin = Self.makePanel(frame: controlBar.frame, ignoresMouse: false, contentView: controlBar)
-        let aWin = Self.makePanel(frame: annotationBar.frame, ignoresMouse: false, contentView: annotationBar)
+        let cWin = Self.makePanel(frame: controlBar.frame, ignoresMouse: false, aboveCanvas: true, contentView: controlBar)
+        let aWin = Self.makePanel(frame: annotationBar.frame, ignoresMouse: false, aboveCanvas: true, contentView: annotationBar)
         self.borderWindow = bWin; self.drawWindow = dWin; self.controlWindow = cWin; self.annotationBarWindow = aWin
         setupDrawOverlayCallbacks()
         repositionControlWindow(around: screenRect, on: screen)
@@ -157,19 +155,14 @@ final class RegionRecordingSession {
         borderView.statusText = L("正在录制 %@%@ · 框内可直接点击操作", fmt.badgeTitle, fpsTag)
         repositionControlWindow(around: Self.toAppKitScreenRect(localTopLeft: localCaptureRect, on: screen), on: screen)
 
-        let pausedBox = RecordingFlagBox()
-        let timeOffsetBox = RecordingTimeBox(accumulatedActiveTime)
-        let segStartBox = RecordingTimeBox(now)
-        self.pauseFlagBox = pausedBox
-        self.timeOffsetBox = timeOffsetBox
-        self.segStartBox = segStartBox
+        let clock = RecordingClockBox(offset: accumulatedActiveTime, segStart: now)
+        self.clockBox = clock
 
         let compositor = self.overlayCompositor
         var mp4FrameCallback: (@Sendable (CVPixelBuffer) -> Void)?
         if fmt == .mp4 {
             mp4FrameCallback = { pb in
-                guard !pausedBox.value else { return }
-                let virtualTime = timeOffsetBox.value + max(0, CACurrentMediaTime() - segStartBox.value)
+                guard let virtualTime = clock.sampleTimeIfActive(marksVideoFrame: true) else { return }
                 enc.appendCapturedPixelBuffer(pb, at: virtualTime, compositor: compositor)
             }
         }
@@ -177,8 +170,7 @@ final class RegionRecordingSession {
         var audioCB: (@Sendable (CMSampleBuffer) -> Void)?
         if wantAudio {
             audioCB = { sb in
-                guard !pausedBox.value else { return }
-                let virtualTime = timeOffsetBox.value + max(0, CACurrentMediaTime() - segStartBox.value)
+                guard let virtualTime = clock.sampleTimeIfActive(marksVideoFrame: false) else { return }
                 enc.appendAudioSampleBuffer(sb, at: virtualTime)
             }
         }
@@ -190,8 +182,7 @@ final class RegionRecordingSession {
             maxLongSide: fmt == .mp4 ? recordingOptions.mp4Resolution.maxLongSide : nil,
             capturesAudio: wantAudio,
             onFrameBackground: { frame in
-                guard !pausedBox.value else { return }
-                let virtualTime = timeOffsetBox.value + max(0, CACurrentMediaTime() - segStartBox.value)
+                guard let virtualTime = clock.sampleTimeIfActive(marksVideoFrame: true) else { return }
                 enc.appendFrame(compositor.compositeIfNeeded(onto: frame, at: virtualTime), at: virtualTime)
             },
             onPixelBufferBackground: mp4FrameCallback,
@@ -221,8 +212,7 @@ final class RegionRecordingSession {
             accumulatedActiveTime = currentActiveDuration()
             segmentStartMediaTime = nil
             paused = true
-            pauseFlagBox?.value = true
-            timeOffsetBox?.value = accumulatedActiveTime
+            clockBox?.pause(accumulated: accumulatedActiveTime)
             controlBar.isPaused = true
             borderView.statusStyle = .warning
             borderView.statusText = L("录制已暂停 · 点击继续或完成导出")
@@ -230,8 +220,7 @@ final class RegionRecordingSession {
             let now = CACurrentMediaTime()
             segmentStartMediaTime = now
             paused = false
-            segStartBox?.value = now
-            pauseFlagBox?.value = false
+            clockBox?.resume(at: now)
             controlBar.isPaused = false
             borderView.statusStyle = .recording
             if controlBar.isDrawingActive {
@@ -247,6 +236,10 @@ final class RegionRecordingSession {
     private func onTick() {
         let dur = currentActiveDuration()
         controlBar.elapsedSeconds = dur
+        if !paused, overlayCompositor.pollTransientHUD(at: dur) {
+            clockBox?.markOverlayDirty()
+            requestOverlayReplay()
+        }
         if dur >= controlBar.format.maxDurationSeconds {
             finalizeRecording(saveMode: .copy)
         }
@@ -254,54 +247,50 @@ final class RegionRecordingSession {
 
     func finalizeRecording(saveMode: RecordingSaveMode) {
         guard let enc = encoder, !controlBar.isEncoding else { return }
-        drawOverlayView.commitOrCancelTextBeforeExit()
+        drawOverlayView.prepareForExitDrawingMode()
         if controlBar.isDrawingActive {
             controlBar.isDrawingActive = false
+            drawOverlayView.keepPanelKeyWhenIdle = false
             drawWindow?.ignoresMouseEvents = true
+            drawWindow?.allowKey = false
+            drawWindow?.resignKey()
             annotationBarWindow?.orderOut(nil)
         }
         let finalDur = max(0.15, currentActiveDuration())
+        let flushOverlay = clockBox?.takeNeedsFinalFlush() ?? false
+        if flushOverlay { enc.allowImmediateNextFrame() }
         tickTimer?.invalidate(); tickTimer = nil
-        streamSampler.stop()
         controlBar.isEncoding = true
         borderView.statusStyle = .stitching
         borderView.statusText = L("正在封装 %@…", controlBar.format.badgeTitle)
 
-        if enc.capturedFrameCount == 0, let fallback = initialFrame {
-            enc.appendFrame(fallback, at: 0.0)
-        }
+        let fallback = initialFrame
         let fmt = controlBar.format
-        Task { @MainActor [weak self] in
-            let url = await enc.finish(finalTimestamp: finalDur)
-            let stats = enc.mp4FrameStatistics
-            let counts = fmt == .mp4 ? "received=\(stats.received) written=\(stats.written) backpressure=\(stats.backpressureDrops) failed=\(stats.failures)" : "frames=\(enc.capturedFrameCount)"
-            MSnipLog.info(.recording, "Recording finish \(fmt.rawValue) duration=\(String(format: "%.1f", finalDur))s \(counts) mode=\(saveMode)")
-            guard let self, !self.closed else { return }
-            guard let url else {
-                MSnipLog.error(.recording, "Recording produced no output file (\(fmt.rawValue), frames=\(enc.capturedFrameCount))")
-                ToastHUD.show(message: L("录制时间过短或未采集到有效画面"))
-                self.finishSession(.cancelled)
-                return
-            }
-            switch saveMode {
-            case .trim:
-                self.presentTrimSheet(videoURL: url, format: fmt)
-                return
-            case .quickSave:
-                if let saved = self.quickSaveMedia(tempURL: url, format: fmt) {
-                    self.finishSession(.savedFile(saved.url, fmt, saved.dir))
+        streamSampler.stop(replayLastFrame: flushOverlay) { [weak self] in
+            Task { @MainActor [weak self] in
+                if enc.capturedFrameCount == 0, let fallback {
+                    enc.appendFrame(fallback, at: 0.0)
+                }
+                let url = await enc.finish(finalTimestamp: finalDur)
+                let stats = enc.mp4FrameStatistics
+                let counts = fmt == .mp4 ? "received=\(stats.received) written=\(stats.written) backpressure=\(stats.backpressureDrops) failed=\(stats.failures)" : "frames=\(enc.capturedFrameCount)"
+                MSnipLog.info(.recording, "Recording finish \(fmt.rawValue) duration=\(String(format: "%.1f", finalDur))s \(counts) mode=\(saveMode)")
+                guard let self, !self.closed else { return }
+                guard let url else {
+                    MSnipLog.error(.recording, "Recording produced no output file (\(fmt.rawValue), frames=\(enc.capturedFrameCount))")
+                    ToastHUD.show(message: L("录制时间过短或未采集到有效画面"))
+                    self.finishSession(.cancelled)
                     return
                 }
-            case .saveAs:
-                if let saved = self.promptSaveMedia(tempURL: url, format: fmt) {
-                    self.finishSession(.savedFile(saved.url, fmt, saved.dir))
-                    return
+                switch saveMode {
+                case .trim:      self.presentTrimSheet(videoURL: url, format: fmt); return
+                case .quickSave: if let s = self.quickSaveMedia(tempURL: url, format: fmt) { self.finishSession(.savedFile(s.url, fmt, s.dir)); return }
+                case .saveAs:    if let s = self.promptSaveMedia(tempURL: url, format: fmt) { self.finishSession(.savedFile(s.url, fmt, s.dir)); return }
+                case .copy:      break
                 }
-            case .copy:
-                break
+                ClipboardAndSave.copyMediaFileToClipboard(fileURL: url)
+                self.finishSession(.copiedFile(url, fmt))
             }
-            ClipboardAndSave.copyMediaFileToClipboard(fileURL: url)
-            self.finishSession(.copiedFile(url, fmt))
         }
     }
 
@@ -398,12 +387,24 @@ extension RegionRecordingSession {
         onComplete?(outcome)
     }
 
+    private func requestOverlayReplay() {
+        guard controlBar.isRecording, !controlBar.isEncoding, !paused else { return }
+        let minAge = controlBar.format == .gif ? max(0.055, 1.0 / Double(recordingOptions.clampedGifFPS)) : 1.0 / 32.0
+        streamSampler.requestReplay(minAge: minAge)
+    }
+
     func setupDrawOverlayCallbacks() {
         drawOverlayView.timeProvider = { [weak self] in
             self?.currentActiveDuration() ?? CACurrentMediaTime()
         }
         drawOverlayView.onAnnotationsChanged = { [weak self] items in
-            self?.overlayCompositor.setAnnotations(items)
+            guard let self else { return }
+            self.overlayCompositor.setAnnotations(items)
+            self.clockBox?.markOverlayDirty()
+            self.requestOverlayReplay()
+        }
+        drawOverlayView.onActiveFadeTick = { [weak self] in
+            self?.requestOverlayReplay()
         }
         drawOverlayView.onStateChanged = { [weak self] in
             self?.syncAnnotationBarState()
@@ -411,20 +412,17 @@ extension RegionRecordingSession {
         annotationBar.onAction = { [weak self] action in
             guard let self else { return }
             switch action {
-            case .selectTool(let tool):
-                self.drawOverlayView.activeTool = tool
-            case .toggleAutoFade:
-                self.drawOverlayView.autoFade.toggle()
-            case .selectStrokeWidth(let w):
-                self.drawOverlayView.lineWidth = w
-            case .selectColor(let idx):
-                self.drawOverlayView.colorIndex = idx
-            case .undo:
-                self.drawOverlayView.undo()
-            case .redo:
-                self.drawOverlayView.redo()
-            case .clearAll:
-                self.drawOverlayView.clearAll(notify: true)
+            case .selectTool(let tool):     self.drawOverlayView.activeTool = tool
+            case .toggleAutoFade:           self.drawOverlayView.autoFade.toggle()
+            case .selectStrokeWidth(let w): self.drawOverlayView.lineWidth = w
+            case .selectColor(let idx):     self.drawOverlayView.colorIndex = idx
+            case .undo:                     self.drawOverlayView.undo()
+            case .redo:                     self.drawOverlayView.redo()
+            case .clearAll:                 self.drawOverlayView.clearAll(notify: true)
+            }
+            if self.controlBar.isDrawingActive, !self.drawOverlayView.isEditingText,
+               let dWin = self.drawWindow, !dWin.isKeyWindow {
+                dWin.makeKey()
             }
             self.refreshDrawingStatusTextIfActive()
         }
@@ -452,13 +450,19 @@ extension RegionRecordingSession {
 
     func toggleLiveDrawingMode() {
         let next = !controlBar.isDrawingActive
-        if !next { drawOverlayView.commitOrCancelTextBeforeExit() }
+        if !next { drawOverlayView.prepareForExitDrawingMode() }
         controlBar.isDrawingActive = next
+        drawOverlayView.keepPanelKeyWhenIdle = next
         drawWindow?.ignoresMouseEvents = !next
+        drawWindow?.allowKey = next
         if next {
             syncAnnotationBarState()
             refreshDrawingStatusTextIfActive()
+            drawWindow?.makeFirstResponder(drawOverlayView)
+            drawWindow?.makeKey()
         } else {
+            drawWindow?.makeFirstResponder(nil)
+            drawWindow?.resignKey()
             annotationBarWindow?.orderOut(nil)
             borderView.statusText = paused
                 ? L("录制已暂停 · 点击继续或完成导出")
@@ -596,7 +600,7 @@ extension RegionRecordingSession {
             if ev.keyCode == 53 {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    if self.drawOverlayView.isEditingText { return }
+                    if self.drawOverlayView.isEditingText { self.drawOverlayView.cancelInlineText(); return }
                     if self.controlBar.isDrawingActive { self.toggleLiveDrawingMode() }
                     else { self.cancel() }
                 }
@@ -605,8 +609,11 @@ extension RegionRecordingSession {
             let badge = Self.formatSafeShortcutBadge(event: ev)
             guard let badge else { return }
             Task { @MainActor [weak self] in
-                guard let self, self.controlBar.isRecording, !self.paused, !self.drawOverlayView.isEditingText else { return }
+                guard let self, self.controlBar.isRecording, !self.paused,
+                      !self.controlBar.isDrawingActive, !self.drawOverlayView.isEditingText else { return }
                 self.overlayCompositor.recordKeyBadge(badge, at: self.currentActiveDuration())
+                self.clockBox?.markOverlayDirty()
+                self.requestOverlayReplay()
             }
         }
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] ev in
@@ -626,6 +633,8 @@ extension RegionRecordingSession {
                     isRightClick: isRight,
                     at: self.currentActiveDuration()
                 )
+                self.clockBox?.markOverlayDirty()
+                self.requestOverlayReplay()
             }
         }
     }
@@ -715,13 +724,21 @@ extension RegionRecordingSession {
         let barX = min(max(vis.minX + 8, ctrlVisible.maxX - barW), vis.maxX - barW - 8)
         let belowCtrlY = ctrlVisible.minY - barH - 6
         let aboveCtrlY = ctrlVisible.maxY + 6
+        let abovePillY = screenRect.maxY + 36
         let barY: CGFloat
-        if belowCtrlY >= vis.minY + 6 {
-            barY = belowCtrlY
+        if ctrlVisible.maxY <= screenRect.minY + 1 {
+            if belowCtrlY >= vis.minY + 6 {
+                barY = belowCtrlY
+            } else if abovePillY + barH <= vis.maxY - 6 {
+                barY = abovePillY
+            } else {
+                barY = max(vis.minY + 6, min(screenRect.minY + 10, vis.maxY - barH - 6))
+            }
         } else if aboveCtrlY + barH <= vis.maxY - 6 {
             barY = aboveCtrlY
         } else {
-            barY = max(vis.minY + 6, min(screenRect.minY + 10, vis.maxY - barH - 6))
+            let avoidsPill = belowCtrlY + barH >= screenRect.maxY - 2 ? min(belowCtrlY, screenRect.maxY - barH - 10) : belowCtrlY
+            barY = max(vis.minY + 6, avoidsPill)
         }
         aWin.setFrame(NSRect(origin: NSPoint(x: round(barX - pad), y: round(barY - pad)), size: sz), display: true)
     }
@@ -733,6 +750,7 @@ extension RegionRecordingSession {
     static func makeDrawPanel(frame: NSRect, contentView: NSView) -> RecordingDrawPanel {
         let p = RecordingDrawPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.animationBehavior = .none; p.isFloatingPanel = true; p.level = .screenSaver
+        p.becomesKeyOnlyIfNeeded = false
         p.hidesOnDeactivate = false; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
         p.ignoresMouseEvents = true; p.acceptsMouseMovedEvents = true
@@ -740,9 +758,10 @@ extension RegionRecordingSession {
         return p
     }
 
-    static func makePanel(frame: NSRect, ignoresMouse: Bool, contentView: NSView) -> NSPanel {
+    static func makePanel(frame: NSRect, ignoresMouse: Bool, aboveCanvas: Bool = false, contentView: NSView) -> NSPanel {
         let p = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        p.animationBehavior = .none; p.isFloatingPanel = true; p.level = .screenSaver
+        p.animationBehavior = .none; p.isFloatingPanel = true
+        p.level = aboveCanvas ? NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1) : .screenSaver
         p.hidesOnDeactivate = false; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
         p.ignoresMouseEvents = ignoresMouse; p.acceptsMouseMovedEvents = !ignoresMouse
@@ -751,21 +770,21 @@ extension RegionRecordingSession {
     }
 }
 
-private final class RecordingFlagBox: @unchecked Sendable {
+private final class RecordingClockBox: @unchecked Sendable {
     private let lock = NSLock()
-    private var _v = false
-    var value: Bool {
-        get { lock.lock(); defer { lock.unlock() }; return _v }
-        set { lock.lock(); _v = newValue; lock.unlock() }
-    }
-}
-
-private final class RecordingTimeBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _v: TimeInterval
-    init(_ v: TimeInterval) { _v = v }
-    var value: TimeInterval {
-        get { lock.lock(); defer { lock.unlock() }; return _v }
-        set { lock.lock(); _v = newValue; lock.unlock() }
+    private var paused = false
+    private var offset: TimeInterval
+    private var segStart: TimeInterval
+    private var sawFrameAfterOverlayChange = true
+    init(offset: TimeInterval, segStart: TimeInterval) { self.offset = offset; self.segStart = segStart }
+    func pause(accumulated: TimeInterval) { lock.lock(); paused = true; offset = accumulated; lock.unlock() }
+    func resume(at now: TimeInterval) { lock.lock(); segStart = now; paused = false; lock.unlock() }
+    func markOverlayDirty() { lock.lock(); sawFrameAfterOverlayChange = false; lock.unlock() }
+    func takeNeedsFinalFlush() -> Bool { lock.lock(); defer { lock.unlock() }; return !paused && !sawFrameAfterOverlayChange }
+    func sampleTimeIfActive(marksVideoFrame: Bool) -> TimeInterval? {
+        lock.lock(); defer { lock.unlock() }
+        guard !paused else { return nil }
+        if marksVideoFrame { sawFrameAfterOverlayChange = true }
+        return offset + max(0, CACurrentMediaTime() - segStart)
     }
 }

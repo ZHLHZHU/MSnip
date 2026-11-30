@@ -4,7 +4,7 @@ import Foundation
 import MSnipCore
 import QuartzCore
 
-/// 录屏标注画布面板：常规绘制不抢占被录制应用的焦点，仅在输入行内文字标签时临时允许成为 Key Window
+/// 录屏标注画布面板：通过 `.nonactivatingPanel` 在标注模式下接收快捷键与文字输入，不激活 MSnip 也不抢占被录制应用的激活态
 final class RecordingDrawPanel: NSPanel {
     var allowKey = false
     override var canBecomeKey: Bool { allowKey }
@@ -53,7 +53,8 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
     var timeProvider: (() -> TimeInterval)?
     var onAnnotationsChanged: (([RecordingLiveAnnotation]) -> Void)?
     var onStateChanged: (() -> Void)?
-    var onTextEditingChanged: ((Bool) -> Void)?
+    var onActiveFadeTick: (() -> Void)?
+    var keepPanelKeyWhenIdle = false
 
     private(set) var annotations: [RecordingLiveAnnotation] = []
     private var undoStack: [[RecordingLiveAnnotation]] = []
@@ -78,6 +79,7 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
     }
 
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     deinit { fadeTimer?.invalidate() }
@@ -106,7 +108,16 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
 
     func undo() {
         cancelInlineText()
-        guard let prev = undoStack.popLast() else { return }
+        _ = RecordingLiveAnnotation.pruneExpiredHistory(
+            annotations: &annotations,
+            undoStack: &undoStack,
+            at: nowTime(),
+            fadeDuration: RecordingOverlayCompositor.laserStrokeDuration
+        )
+        guard let prev = undoStack.popLast() else {
+            onStateChanged?()
+            return
+        }
         redoStack.append(annotations)
         if redoStack.count > Self.maxHistorySteps { redoStack.removeFirst() }
         annotations = prev
@@ -140,14 +151,21 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
         }
         if notify { pushUndoSnapshot() }
         annotations.removeAll()
-        stopFadeTimerIfIdle()
+        if hasPendingAutoFade { ensureFadeTimer() } else { stopFadeTimerIfIdle() }
         needsDisplay = true
         if notify { onAnnotationsChanged?([]) }
         onStateChanged?()
     }
 
-    func commitOrCancelTextBeforeExit() {
+    func prepareForExitDrawingMode() {
         commitInlineText(discardIfEmpty: true)
+        if draft != nil {
+            draft = nil
+            dragStartPoint = nil
+            onAnnotationsChanged?(annotations)
+            onStateChanged?()
+            needsDisplay = true
+        }
     }
 
     // MARK: - 鼠标绘制与文字输入交互
@@ -163,6 +181,9 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
         }
         if inlineTextField != nil {
             commitInlineText(discardIfEmpty: true)
+        }
+        if let panel = window as? RecordingDrawPanel, keepPanelKeyWhenIdle, !panel.isKeyWindow {
+            panel.makeKey()
         }
 
         let norm = normalized(p)
@@ -294,11 +315,10 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
         inlineTextField = tf
         inlineTextAnchorNorm = normalized(CGPoint(x: tf.frame.minX, y: tf.frame.minY))
         styleInlineTextField()
-        onTextEditingChanged?(true)
         if let panel = window as? RecordingDrawPanel {
             panel.allowKey = true
-            NSApp.activate(ignoringOtherApps: true)
-            panel.makeKeyAndOrderFront(nil)
+            panel.orderFrontRegardless()
+            panel.makeKey()
             panel.makeFirstResponder(tf)
         }
     }
@@ -341,14 +361,24 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
     }
 
     private func teardownInlineTextField() {
-        inlineTextField?.removeFromSuperview()
+        guard let tf = inlineTextField else { return }
         inlineTextField = nil
         inlineTextAnchorNorm = nil
+        tf.delegate = nil
+        tf.removeFromSuperview()
         if let panel = window as? RecordingDrawPanel {
-            panel.makeFirstResponder(nil)
-            panel.allowKey = false
+            panel.allowKey = keepPanelKeyWhenIdle
+            if keepPanelKeyWhenIdle {
+                panel.makeFirstResponder(self)
+                if !panel.isKeyWindow { panel.makeKey() }
+            } else {
+                panel.makeFirstResponder(nil)
+            }
         }
-        onTextEditingChanged?(false)
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        commitInlineText(discardIfEmpty: true)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -378,8 +408,12 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
         redoStack.removeAll()
     }
 
+    private var hasPendingAutoFade: Bool {
+        annotations.contains(where: \.isAutoFade) || undoStack.contains(where: { $0.contains(where: \.isAutoFade) })
+    }
+
     private func syncAfterMutation() {
-        if annotations.contains(where: \.isAutoFade) { ensureFadeTimer() }
+        if hasPendingAutoFade { ensureFadeTimer() }
         else { stopFadeTimerIfIdle() }
         onAnnotationsChanged?(annotations)
         onStateChanged?()
@@ -421,18 +455,26 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
 
     private func tickFade() {
         let now = nowTime()
-        let before = annotations.count
-        annotations.removeAll { !$0.isVisible(at: now, fadeDuration: RecordingOverlayCompositor.laserStrokeDuration) }
-        if annotations.count != before {
+        let hadVisibleFade = annotations.contains(where: \.isAutoFade)
+        let diff = RecordingLiveAnnotation.pruneExpiredHistory(
+            annotations: &annotations,
+            undoStack: &undoStack,
+            at: now,
+            fadeDuration: RecordingOverlayCompositor.laserStrokeDuration
+        )
+        if diff.annotationsChanged {
             onAnnotationsChanged?(draft.map { annotations + [$0] } ?? annotations)
             onStateChanged?()
+        } else {
+            if diff.undoChanged { onStateChanged?() }
+            if hadVisibleFade { onActiveFadeTick?() }
         }
         needsDisplay = true
         stopFadeTimerIfIdle()
     }
 
     private func stopFadeTimerIfIdle() {
-        if !annotations.contains(where: \.isAutoFade) {
+        if !hasPendingAutoFade {
             fadeTimer?.invalidate()
             fadeTimer = nil
         }

@@ -136,6 +136,75 @@ func testWindowCapsuleAndRecordingHUD() {
     check(insidePx.0 > 215 && outsidePx.0 < 140, "聚光灯应压暗框外区域并保持聚焦区原亮，实际 inside=\(insidePx) outside=\(outsidePx)")
     check(!spotComp.hasActiveVisuals(at: 6.0), "渐隐聚光灯超过 2.6s 后应自动过期并恢复零拷贝")
 
+    // 验证多块重叠聚光灯：交集区域必须保持并集照亮（不得被 even-odd 奇偶规则反相压暗）
+    spotComp.setAnnotations([
+        RecordingLiveAnnotation(
+            kind: .spotlight(CGRect(x: 0.15, y: 0.15, width: 0.45, height: 0.7)),
+            color: RGBAColor.presets[0], lineWidth: 3, isAutoFade: false, updatedAt: 3.0
+        ),
+        RecordingLiveAnnotation(
+            kind: .spotlight(CGRect(x: 0.40, y: 0.15, width: 0.45, height: 0.7)),
+            color: RGBAColor.presets[1], lineWidth: 3, isAutoFade: false, updatedAt: 3.0
+        )
+    ])
+    let overlapSpotOut = spotComp.compositeIfNeeded(onto: brightImg, at: 3.2)
+    let overlapSampler = PixelSampler(cgImage: overlapSpotOut)
+    let leftOnlyPx = overlapSampler.sampleRGB(px: 50, py: 50)
+    let overlapCenterPx = overlapSampler.sampleRGB(px: 100, py: 50)
+    let rightOnlyPx = overlapSampler.sampleRGB(px: 150, py: 50)
+    let farOutPx = overlapSampler.sampleRGB(px: 6, py: 50)
+    check(
+        leftOnlyPx.0 > 215 && overlapCenterPx.0 > 215 && rightOnlyPx.0 > 215 && farOutPx.0 < 140,
+        "两块重叠聚光灯的各自区域与交集中心均应保持高亮，框外压暗，实际 left=\(leftOnlyPx) overlap=\(overlapCenterPx) right=\(rightOnlyPx) out=\(farOutPx)"
+    )
+
+    // 验证渐隐标注过期后的撤销栈同步裁剪（消除空操作 ⌘Z 与悬空 canUndo）
+    let permStroke = RecordingLiveAnnotation(
+        kind: .rect(CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2)),
+        color: RGBAColor.presets[0], lineWidth: 3, isAutoFade: false, updatedAt: 1.0
+    )
+    let fadeStroke1 = RecordingLiveAnnotation(
+        kind: .pen([CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.4, y: 0.4)]),
+        color: RGBAColor.presets[1], lineWidth: 3, isAutoFade: true, updatedAt: 1.5
+    )
+    let fadeStroke2 = RecordingLiveAnnotation(
+        kind: .arrow(from: CGPoint(x: 0.3, y: 0.3), to: CGPoint(x: 0.6, y: 0.6)),
+        color: RGBAColor.presets[2], lineWidth: 3, isAutoFade: true, updatedAt: 2.0
+    )
+    var activeAnns = [permStroke, fadeStroke1, fadeStroke2]
+    var undoSnaps: [[RecordingLiveAnnotation]] = [[], [permStroke], [permStroke, fadeStroke1]]
+    let pruneDiff = RecordingLiveAnnotation.pruneExpiredHistory(
+        annotations: &activeAnns, undoStack: &undoSnaps, at: 6.0, fadeDuration: 2.6
+    )
+    check(pruneDiff.annotationsChanged && pruneDiff.undoChanged, "渐隐笔迹过期时应同时报告画布与撤销栈变化")
+    check(activeAnns == [permStroke] && undoSnaps == [[]], "过期渐隐笔迹剔除后撤销栈应只保留一步直达常驻标注前状态，实际深度=\(undoSnaps.count)")
+
+    var onlyFadeAnns = [fadeStroke1, fadeStroke2]
+    var onlyFadeUndo: [[RecordingLiveAnnotation]] = [[], [fadeStroke1]]
+    _ = RecordingLiveAnnotation.pruneExpiredHistory(
+        annotations: &onlyFadeAnns, undoStack: &onlyFadeUndo, at: 6.0, fadeDuration: 2.6
+    )
+    check(onlyFadeAnns.isEmpty && onlyFadeUndo.isEmpty, "仅绘制渐隐笔迹且全部自然消退后撤销栈应自动归零")
+
+    // 验证静止画面下交互角标 pollTransientHUD 生命周期与 GIF 尾帧强制刷新
+    let hudPollComp = RecordingOverlayCompositor(isEnabled: true)
+    check(!hudPollComp.pollTransientHUD(at: 1.0), "无交互事件时 pollTransientHUD 应为 false")
+    hudPollComp.recordKeyBadge("⌘K", at: 2.0)
+    check(hudPollComp.pollTransientHUD(at: 2.5), "快捷键角标显示期内 pollTransientHUD 应返回 true")
+    check(hudPollComp.pollTransientHUD(at: 3.5), "快捷键角标刚过期首拍应返回 true 以刷新擦除残影")
+    check(!hudPollComp.pollTransientHUD(at: 3.7), "擦除残影后后续轮询应恢复 false 零开销")
+
+    let tmpGIFURL = FileManager.default.temporaryDirectory.appendingPathComponent("msnip-flush-test-\(UUID().uuidString).gif")
+    defer { try? FileManager.default.removeItem(at: tmpGIFURL) }
+    let gifEnc = MediaClipEncoder(format: .gif, outputURL: tmpGIFURL)
+    gifEnc.appendFrame(brightImg, at: 1.000)
+    gifEnc.appendFrame(darkBg, at: 1.005)
+    check(gifEnc.capturedFrameCount == 1, "常规 5ms 间隔帧应受 GIF 帧率节流保护")
+    gifEnc.allowImmediateNextFrame()
+    gifEnc.appendFrame(darkBg, at: 1.010)
+    check(gifEnc.capturedFrameCount == 2, "allowImmediateNextFrame 应放行清屏后立即结束录制的尾帧")
+    gifEnc.cancel()
+
     // 验证拖拽草稿态（isDraft = true）在鼠标按住期间不会提前过期
     let draftLaser = RecordingLiveAnnotation(
         kind: .pen([CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.8, y: 0.8)]),

@@ -59,9 +59,11 @@ public final class MediaClipEncoder: @unchecked Sendable {
     private var lastAudioPTS: CMTime = .invalid
     private var lastCGFrame: CGImage?
     private var gifFrameCount = 0
+    private var forceNextGIF = false
     private var mp4Stats = MP4FrameStatistics()
     public var capturedFrameCount: Int { lock.withLock { format == .gif ? gifFrameCount : mp4Stats.written } }
     public var mp4FrameStatistics: MP4FrameStatistics { lock.withLock { mp4Stats } }
+    public func allowImmediateNextFrame() { lock.withLock { forceNextGIF = true } }
 
     public init(
         format: RecordingFormat,
@@ -157,7 +159,8 @@ public final class MediaClipEncoder: @unchecked Sendable {
         switch format {
         case .gif:
             guard gifSpooler.frameCount < maxGIFFrames else { return }
-            if let prev = gifSpooler.lastFrameTime, (elapsed - prev) < gifMinInterval { return }
+            let bypass = forceNextGIF; forceNextGIF = false
+            if !bypass, let prev = gifSpooler.lastFrameTime, (elapsed - prev) < gifMinInterval { return }
             if gifSpooler.append(cgImage, elapsed: elapsed) { gifFrameCount = gifSpooler.frameCount }
 
         case .mp4:

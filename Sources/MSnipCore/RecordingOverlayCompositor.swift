@@ -143,6 +143,25 @@ public final class RecordingOverlayCompositor: @unchecked Sendable {
         return false
     }
 
+    /// 检查点击波纹或快捷键角标是否正在动画或刚刚过期消退（用于静止画面录屏定时刷新并清除残影）
+    public func pollTransientHUD(at timestamp: TimeInterval) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard _isEnabled else { return false }
+        let beforeRipples = ripples.count
+        ripples.removeAll { timestamp - $0.timestamp > Self.rippleDuration }
+        var changedOrActive = (ripples.count != beforeRipples) || !ripples.isEmpty
+        if let b = latestKeyBadge {
+            if timestamp - b.timestamp > Self.keyBadgeDuration {
+                latestKeyBadge = nil
+                changedOrActive = true
+            } else if timestamp >= b.timestamp {
+                changedOrActive = true
+            }
+        }
+        return changedOrActive
+    }
+
     struct Overlay {
         let ripples: [ClickRipple]
         let badge: KeyBadge?

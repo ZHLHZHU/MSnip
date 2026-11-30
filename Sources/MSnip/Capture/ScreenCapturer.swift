@@ -410,7 +410,7 @@ final class RegionStreamSampler {
                     cfg.height = outH
                     cfg.pixelFormat = kCVPixelFormatType_32BGRA
                     cfg.colorSpaceName = CGColorSpace.sRGB
-                    cfg.queueDepth = fps > 60 ? 8 : 5
+                    cfg.queueDepth = fps > 60 ? 8 : 6
                 }
                 cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(5, fps)))
                 cfg.showsCursor = showsCursor
@@ -423,6 +423,8 @@ final class RegionStreamSampler {
                 }
 
                 let proxy = StreamOutputProxy(
+                    captureQueue: self.captureQueue,
+                    cachesLastFrame: !losslessBGRA,
                     onFrame: onFrameBackground,
                     onPixelBuffer: onPixelBufferBackground,
                     onAudioSample: wantAudio ? onAudioSampleBackground : nil
@@ -440,6 +442,7 @@ final class RegionStreamSampler {
                 try await stream.startCapture()
 
                 if self.stopped || self.sessionGen != myGen {
+                    self.captureQueue.async { proxy.stopAndClear() }
                     try? await stream.stopCapture()
                     return
                 }
@@ -454,27 +457,49 @@ final class RegionStreamSampler {
         }
     }
 
-    /// 回调排在已投递的视频帧之后，运行在串行采集队列，不阻塞主线程。
-    func stop(afterPendingVideoFrames work: (@Sendable () -> Void)? = nil) {
+    /// 当底层被录窗口完全静止（`SCStream` 处于 `.idle` 不出新帧）而 MSnip 标注层发生变化时，按最小间隔合并重放最近一帧画面
+    func requestReplay(minAge: TimeInterval = 0.03) {
+        guard !stopped, let proxy = outputProxy as? StreamOutputProxy else { return }
+        captureQueue.async { proxy.requestReplay(minAge: minAge) }
+    }
+
+    /// 回调排在已投递的视频帧之后，运行在串行采集队列，不阻塞主线程；会话停止立即释放缓存帧。
+    func stop(replayLastFrame: Bool = false, afterPendingVideoFrames work: (@Sendable () -> Void)? = nil) {
         stopped = true
         let stream = activeStream
+        let proxy = outputProxy as? StreamOutputProxy
         activeStream = nil
         outputProxy = nil
+        captureQueue.async {
+            if replayLastFrame { proxy?.flushImmediate() }
+            proxy?.stopAndClear()
+            work?()
+        }
         if let stream { Task { try? await stream.stopCapture() } }
-        if let work { captureQueue.async(execute: work) }
     }
 }
 
 private final class StreamOutputProxy: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    private let captureQueue: DispatchQueue
+    private let cachesLastFrame: Bool
     private let onFrame: @Sendable (CGImage) -> Void
     private let onPixelBuffer: (@Sendable (CVPixelBuffer) -> Void)?
     private let onAudioSample: (@Sendable (CMSampleBuffer) -> Void)?
+    private var lastPixelBuffer: CVPixelBuffer?
+    private var lastEmitMediaTime: TimeInterval = 0
+    private var replayToken: UInt64 = 1
+    private var scheduledToken: UInt64 = 0
+    private var isStopped = false
 
     init(
+        captureQueue: DispatchQueue,
+        cachesLastFrame: Bool,
         onFrame: @escaping @Sendable (CGImage) -> Void,
         onPixelBuffer: (@Sendable (CVPixelBuffer) -> Void)?,
         onAudioSample: (@Sendable (CMSampleBuffer) -> Void)?
     ) {
+        self.captureQueue = captureQueue
+        self.cachesLastFrame = cachesLastFrame
         self.onFrame = onFrame
         self.onPixelBuffer = onPixelBuffer
         self.onAudioSample = onAudioSample
@@ -491,7 +516,7 @@ private final class StreamOutputProxy: NSObject, SCStreamOutput, SCStreamDelegat
             onAudioSample?(sampleBuffer)
             return
         }
-        guard outputType == .screen else { return }
+        guard outputType == .screen, !isStopped else { return }
 
         if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
            let statusRaw = attachments.first?[.status] as? Int,
@@ -501,6 +526,48 @@ private final class StreamOutputProxy: NSObject, SCStreamOutput, SCStreamDelegat
         }
 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        if cachesLastFrame {
+            lastPixelBuffer = pixelBuffer
+            lastEmitMediaTime = CACurrentMediaTime()
+            replayToken &+= 1
+        }
+        emit(pixelBuffer)
+    }
+
+    func requestReplay(minAge: TimeInterval) {
+        guard !isStopped, let pb = lastPixelBuffer else { return }
+        let now = CACurrentMediaTime()
+        let wait = minAge - (now - lastEmitMediaTime)
+        if wait <= 0 {
+            replayToken &+= 1
+            lastEmitMediaTime = now
+            emit(pb)
+        } else if scheduledToken != replayToken {
+            let expected = replayToken
+            scheduledToken = expected
+            captureQueue.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self, !self.isStopped, self.replayToken == expected, let latest = self.lastPixelBuffer else { return }
+                self.replayToken &+= 1
+                self.lastEmitMediaTime = CACurrentMediaTime()
+                self.emit(latest)
+            }
+        }
+    }
+
+    func flushImmediate() {
+        guard !isStopped, let pb = lastPixelBuffer else { return }
+        replayToken &+= 1
+        lastEmitMediaTime = CACurrentMediaTime()
+        emit(pb)
+    }
+
+    func stopAndClear() {
+        isStopped = true
+        replayToken &+= 1
+        lastPixelBuffer = nil
+    }
+
+    private func emit(_ pixelBuffer: CVPixelBuffer) {
         if let onPixelBuffer {
             onPixelBuffer(pixelBuffer)
             return
