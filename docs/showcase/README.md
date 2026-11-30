@@ -12,16 +12,29 @@ Hover over the TypeScript error to snap to its bounds. Mark the failing expressi
 
 ## 从菜单栏到沿岸图册 · From the menu bar to a coastal atlas
 
-在 MSnip 1.2.0 中实录。「最近截图」、暂存架、拼图和区域录屏里用的都是同一组三张虚构的沿岸地图。最后一列可以打开成品。
+在 MSnip 1.2.0 中实录。「最近截图」、暂存架和拼图里用的是同一组三张虚构的沿岸地图。最后一列可以打开成品。
 
-Recorded in MSnip 1.2.0. The three fictional maps in Recent Screenshots also appear on the Shelf, in the collage and as tabs you can click while recording.
+Recorded in MSnip 1.2.0. Follow the same three fictional maps from Recent Screenshots to the Shelf and into a collage.
 
 | 操作 / Workflow | 中文界面 | English UI | 成品 / Result |
 | --- | --- | --- | --- |
 | 单击麦截图标展开完整菜单，悬停「最近截图」查看三张缩略图 / Open the MSnip menu and hover over Recent Screenshots to see all three thumbnails | [菜单栏与最近截图](menu-bar.webp) | [Menu bar and recent screenshots](menu-bar-en.webp) | — |
 | 鼠标碰顶，按 ⌘ 点选三张图 / Open the Shelf from the top edge and ⌘-click three maps in order | [暂存架](top-shelf.webp) | [Top Shelf](top-shelf-en.webp) | — |
 | 从横排切到网格并保存 / Switch from a row to a grid and save | [多图拼接](collage.webp) | [Image collage](collage-en.webp) | [中文 PNG](outputs/coast-atlas.png) · [English PNG](outputs/coast-atlas-en.png) |
-| 框选、切换图页、裁剪首尾 / Record two tab changes and trim both ends | [区域录屏](record-and-trim.webp) | [Record and trim](record-and-trim-en.webp) | [中文 MP4](outputs/coast-atlas.mp4?raw=true) · [English MP4](outputs/coast-atlas-en.mp4?raw=true) |
+
+## 录屏测试卡 · Recording test card
+
+解压测试页，用浏览器打开 `recording-test.html`。点「铜橙」和「靛蓝」切换色卡，录制时用画笔圈住色值。右上角可以切换中英文。[下载离线测试页 / Download the offline test page (ZIP)](recording-test.zip?raw=true) · [HTML 源文件 / HTML source](recording-test.html)
+
+Open the HTML file in a browser and choose **English**. Record the change from Moss to Copper to Indigo, then use the recording pen to circle the hex code.
+
+| 操作 / Workflow | 中文界面 | English UI |
+| --- | --- | --- |
+| 切换色卡，裁剪录屏首尾 / Switch swatches and trim both ends | [录制与裁剪](record-and-trim.webp) | [Record and trim](record-and-trim-en.webp) |
+| 按住 ⇧ 圈出色值，回放成片 / Hold ⇧ to circle the hex code, then watch the export | [边录边画](recording-ink.webp) | [Draw while recording](recording-ink-en.webp) |
+| 裁好的成片 / Trimmed export (8 s) | [中文 MP4](outputs/swatch-recording.mp4?raw=true) | [English MP4](outputs/swatch-recording-en.mp4?raw=true) |
+
+![用录屏画笔圈出靛蓝的色值，再回放导出的 MP4 / Circle the Indigo hex code and see the stroke in the exported MP4](recording-ink.webp)
 
 ## 截图翻译 · Translate in place
 
@@ -74,20 +87,6 @@ One click masks the demo API key, email address and phone number while keeping t
 | 0:06 | 将三站巡检表复制为 Markdown / Copy a survey table as Markdown | [表格识字 / Table OCR](stills/ocr-table.png) |
 | 0:17 | 暂存架多选后送入拼图 / Select two captures on the Shelf | [暂存架 / Shelf](stills/shelf-selection.png) |
 | 0:23 | 逐页查看合并后的 PDF / Preview the merged PDF | [分页预览 / PDF pages](stills/pdf-pages.png) |
-| 0:29 | 拖动手柄裁剪录屏 / Trim the recording with timeline handles | [时间轴 / Timeline](stills/trim-timeline.png) |
-
-**录屏画笔 · Draw while recording**
-
-![录制时用红笔圈出火箭，再看导出的 MP4 / Circle the rocket and see the same mark in the exported clip](apollo-11/recording-ink.webp)
-
-[查看录制工具栏 / Recording toolbar still](apollo-11/stills/recording-ink.jpg)
-
-**阿波罗 11 号完整实录 · Apollo 11 tour (18 s)**
-
-![阿波罗 11 号录屏圈画、裁剪和日期识字 / Full Apollo 11 drawing, trimming and date recognition workflow](apollo-11/apollo-11-tour.webp)
-
-[下载 MP4 / Download MP4](apollo-11/tour.mp4?raw=true)
-
-发射照片与任务日期来自 NASA，录屏与圈记由 MSnip 项目制作。Launch photo and mission dates courtesy of NASA. Recordings and annotations by MSnip. [NASA · Apollo 11](https://www.nasa.gov/mission/apollo-11/)
+| 0:29 | 切换色卡、圈出色值并裁剪录屏 / Switch swatches, circle the hex code and trim the recording | [时间轴 / Timeline](stills/trim-timeline.png) |
 
 [项目首页](../../README.md) · [English project README](../../README_EN.md)

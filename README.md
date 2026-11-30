@@ -46,7 +46,7 @@
 
 ## 操作实录
 
-以下动图均为 MSnip 实录。步道记录、图册、代码和配置都是演示用的示例。
+以下动图均为 MSnip 实录。步道记录、图册、录屏色卡、代码和配置都是演示用的示例。
 
 [原位翻译](#原位翻译) · [公式识别](#公式识别) · [一键打码](#一键打码) · [表格识字](#表格识字) · [滚动长截图](#滚动长截图)<br/>
 [从菜单栏找回最近截图](#从菜单栏找回最近截图) · [暂存架多选](#顶部暂存架) · [多图拼接](#多图拼接) · [录屏与裁剪](#录屏与裁剪) · [边录边画](#边录边画)
@@ -104,31 +104,24 @@
 
 ### 录屏与裁剪
 
-按 `⌥R` 框住图册，按 `↩` 开始倒计时，录制时可以直接在选区内切换图页。录好后点剪刀，拖动时间轴两端的蓝色手柄，再保存 MP4。[下载裁好的 MP4（约 4 秒）](docs/showcase/outputs/coast-atlas.mp4?raw=true)
+按 `⌥R` 框住测试卡，按 `↩` 开始录制。依次点「铜橙」和「靛蓝」，两次换色都会录下来。点剪刀打开时间轴，拖动两端的蓝色手柄剪掉首尾，再保存 MP4。
 
-![框选图册，倒计时后依次切换两次图页，点剪刀结束录制并拖动手柄裁剪首尾](docs/showcase/record-and-trim.webp)
+![框选测试卡，录下从苔绿到铜橙再到靛蓝的变化，随后在时间轴上裁剪首尾](docs/showcase/record-and-trim.webp)
+
+想跟着试，可以下载测试页，解压后用浏览器打开 HTML 文件。[下载离线测试页（ZIP）](docs/showcase/recording-test.zip?raw=true) · [下载裁好的 MP4（约 8 秒）](docs/showcase/outputs/swatch-recording.mp4?raw=true)
 
 ### 边录边画
 
-录制区域视频时，点控制栏上的画笔，再拖动鼠标圈出要讲的位置。下图先圈出火箭顶部，再回放导出的 MP4，同一个红圈也出现在成片里。[NASA 发射照片来源](https://www.nasa.gov/mission/apollo-11/)
+点录制控制栏上的画笔，按住 `⇧` 拖动，笔迹就会留在画面上。图中圈出的是靛蓝的色值 `#345BC4`。后半段回放导出的 MP4，可以看到相同的笔迹。
 
-![录制计时器走动，画笔圈出阿波罗 11 号火箭顶部，导出片段中也能看到同一笔迹](docs/showcase/apollo-11/recording-ink.webp)
+![用麦截画笔圈住靛蓝的色值，接着回放导出的视频，同一笔画保留在画面中](docs/showcase/recording-ink.webp)
 
 <details>
 <summary>在本页看完整实录 · 北岭步道（35 秒）</summary>
 
-![从步道图标注、巡检表识字、滚动拼接到暂存架、拼图和录屏裁剪的完整实录](docs/showcase/north-ridge-tour.webp)
+![标注步道图、识别巡检表、滚动拼接、用暂存架拼图，最后用测试色卡演示录屏裁剪](docs/showcase/north-ridge-tour.webp)
 
 [下载北岭步道 MP4](docs/showcase/tour.mp4?raw=true)
-
-</details>
-
-<details>
-<summary>在本页看完整实录 · 阿波罗 11 号（18 秒）</summary>
-
-![圈画火箭、裁剪视频，再从任务资料中识别并复制发射和溅落日期的完整实录](docs/showcase/apollo-11/apollo-11-tour.webp)
-
-[下载阿波罗 11 号 MP4](docs/showcase/apollo-11/tour.mp4?raw=true)
 
 </details>
 
