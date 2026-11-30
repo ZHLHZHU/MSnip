@@ -43,7 +43,15 @@ extension OCRResultController {
         applyNonAppleOutcome(out, autoCopy: false)
     }
 
-    private func attachLiveTextAndBarcodes(for image: CGImage, token: UInt64) {
+    func attachLiveTextOnly(for image: CGImage, token: UInt64) {
+        Task { @MainActor [weak self] in
+            let live = await VisionTextExtractor.analyzeLiveTextOverlay(cgImage: image)
+            guard let self, self.requestToken == token else { return }
+            self.liveImageView?.applyPrecomputedAnalysis(live, highlightBlocks: self.highlightButton.isToggledOn)
+        }
+    }
+
+    func attachLiveTextAndBarcodes(for image: CGImage, token: UInt64) {
         Task { @MainActor [weak self] in
             async let liveObj = VisionTextExtractor.analyzeLiveTextOverlay(cgImage: image)
             async let codes = VisionTextExtractor.detectBarcodesOffMain(cgImage: image)
@@ -155,6 +163,7 @@ extension OCRResultController {
         strip.wantsLayer = true
         strip.layer?.backgroundColor = MSnipUITheme.subtleFill.cgColor
         strip.layer?.cornerRadius = 8
+        strip.layer?.cornerCurve = .continuous
         strip.layer?.borderWidth = 1.0
         strip.layer?.borderColor = MSnipUITheme.borderHairline.cgColor
 
@@ -207,7 +216,7 @@ extension OCRResultController {
         self.transControlStrip = strip
 
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 180))
-        scroll.wantsLayer = true; scroll.layer?.backgroundColor = MSnipUITheme.transWellFill.cgColor; scroll.layer?.cornerRadius = 8
+        scroll.wantsLayer = true; scroll.layer?.backgroundColor = MSnipUITheme.transWellFill.cgColor; scroll.layer?.cornerRadius = 8; scroll.layer?.cornerCurve = .continuous
         scroll.drawsBackground = false; scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = false; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.horizontalScrollElasticity = .none
         let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: 340, height: 180))
@@ -238,6 +247,14 @@ extension OCRResultController {
         targetLangPill.customDisplayTitle = target.displayName
     }
 
+    func currentTranslationSignature() -> String {
+        let source = textView?.string.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cfg = TranslationService.shared.settings
+        let eng = (selectedEngineID ?? cfg.resolvedActiveProfile?.id)?.uuidString ?? "auto"
+        let lang = (selectedTargetLang ?? cfg.targetLang).rawValue
+        return "\(eng)|\(lang)|\(source)"
+    }
+
     func toggleTranslationPane() {
         isTranslationActive.toggle()
         translateButton.isToggledOn = isTranslationActive
@@ -246,7 +263,11 @@ extension OCRResultController {
         relayoutContent()
         if isTranslationActive {
             refreshTranslationPopups()
-            triggerStreamingTranslation()
+            let curSig = currentTranslationSignature()
+            let existing = transTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            if lastTranslationFailed || lastTranslatedSignature != curSig || existing.isEmpty {
+                triggerStreamingTranslation()
+            }
         }
     }
 
@@ -260,7 +281,9 @@ extension OCRResultController {
 
         translationTask?.cancel(); translationToken &+= 1
         let tToken = translationToken
+        let requestSig = currentTranslationSignature()
         lastTranslationFailed = false
+        lastTranslatedSignature = nil
         transTextView.string = L("正在翻译…")
         statusBadgeLabel.stringValue = L("正在请求翻译…"); statusBadgeLabel.textColor = MSnipUITheme.accent
         relayoutContent()
@@ -279,6 +302,7 @@ extension OCRResultController {
                 )
                 guard !Task.isCancelled, self.translationToken == tToken else { return }
                 self.lastTranslationFailed = false
+                self.lastTranslatedSignature = requestSig
                 self.transTextView.string = res.translatedText
                 let fbNote = res.usedFallback ? L(" (备选)") : ""
                 self.statusBadgeLabel.stringValue = "✓ \(res.providerName)\(fbNote) · \(res.elapsedMs)ms"

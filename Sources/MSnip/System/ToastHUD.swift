@@ -71,7 +71,10 @@ enum ToastHUD {
             preview: preview,
             swatch: swatch,
             actionTitle: actionTitle,
-            onTrigger: { dismissImmediate(); onAction?() },
+            onTrigger: {
+                dismissImmediate()
+                DispatchQueue.main.async { onAction?() }
+            },
             onClose: { dismissImmediate() },
             onHoverChanged: { handleHoverChanged($0, holdSeconds: holdSeconds) }
         )
@@ -248,7 +251,7 @@ private final class ToastCardView: NSView {
     private func setupProgressLayerIfNeeded() {
         guard hasAction, let rootLayer = layer else { return }
         let clip = CALayer()
-        clip.frame = cardRect; clip.cornerRadius = 15.5; clip.masksToBounds = true
+        clip.frame = cardRect; clip.cornerRadius = 15.5; clip.cornerCurve = .continuous; clip.masksToBounds = true
         let bar = CALayer()
         bar.anchorPoint = CGPoint(x: 0, y: 0.5)
         bar.position = CGPoint(x: 0, y: cardRect.height - 1.25)

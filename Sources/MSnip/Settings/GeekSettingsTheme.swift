@@ -84,6 +84,7 @@ final class GeekSurfaceView: GeekFlippedView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = cornerRadius
+        layer?.cornerCurve = .continuous
         layer?.borderWidth = borderWidth
         layer?.masksToBounds = masksToBounds
         syncLayerColors()
@@ -126,6 +127,7 @@ final class GeekCardView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 11.5
+        layer?.cornerCurve = .continuous
         layer?.borderWidth = 1.0
         layer?.masksToBounds = true
         syncLayerColors()
@@ -521,10 +523,20 @@ final class GeekWindowCloseButton: NSView {
     }
 }
 
-/// 顶栏左侧品牌与版本微胶囊标识（与关闭圆点及中间分段切换共享绝对中轴）；点版本胶囊立即检查更新
+/// 顶栏左侧品牌与版本微胶囊标识（与关闭圆点及中间分段切换共享绝对中轴）；有新版本时高亮提示并直达更新，否则点胶囊手动检查更新
 final class GeekBrandTitleView: NSView {
     let versionText: String
-    /// 点击版本胶囊时回调（检查更新）；为 nil 时胶囊只作展示
+    /// 检测到可升级的新版本号（如 "1.0.4"）；非空时高亮版本胶囊并显示更新提示点与上箭头
+    var availableUpdateVersion: String? {
+        didSet {
+            guard availableUpdateVersion != oldValue else { return }
+            window?.invalidateCursorRects(for: self)
+            updateTrackingAreas()
+            refreshToolTip()
+            needsDisplay = true
+        }
+    }
+    /// 点击版本胶囊时回调（有新版本时直达更新，否则手动检查更新）；为 nil 时胶囊只作展示
     var onVersionClick: (() -> Void)? {
         didSet { window?.invalidateCursorRects(for: self); updateTrackingAreas(); refreshToolTip() }
     }
@@ -541,13 +553,19 @@ final class GeekBrandTitleView: NSView {
 
     private var brandWidth: CGFloat { GeekTheme.measureTextWidth("MSnip", font: brandFont) }
     var versionPillRect: CGRect {
-        let pillW = GeekTheme.measureTextWidth(versionText, font: verFont) + 12, pillH: CGFloat = 20
+        let iconExtra: CGFloat = availableUpdateVersion != nil ? 13 : 0
+        let pillW = ceil(GeekTheme.measureTextWidth(versionText, font: verFont)) + 12 + iconExtra
+        let pillH: CGFloat = 20
         return CGRect(x: GeekTheme.snap(brandWidth + 8), y: GeekTheme.snap((bounds.height - pillH) * 0.5), width: pillW, height: pillH)
     }
 
     private func refreshToolTip() {
         removeAllToolTips()
-        if onVersionClick != nil { addToolTip(versionPillRect, owner: L("点击检查更新") as NSString, userData: nil) }
+        if let update = availableUpdateVersion {
+            addToolTip(versionPillRect, owner: L("发现新版本 v%@ · 点击更新", update) as NSString, userData: nil)
+        } else if onVersionClick != nil {
+            addToolTip(versionPillRect, owner: L("点击检查更新") as NSString, userData: nil)
+        }
     }
 
     override func resetCursorRects() {
@@ -577,14 +595,39 @@ final class GeekBrandTitleView: NSView {
         GeekTheme.drawText("MSnip", in: CGRect(x: 0, y: 0, width: bw + 2, height: bounds.height), font: brandFont, color: GeekTheme.inkPrimary)
 
         let pillR = versionPillRect
+        let hasUpdate = (availableUpdateVersion != nil)
         let active = versionHovered || versionPressed
         let path = CGPath(roundedRect: pillR, cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
         ctx.saveGState()
-        ctx.setFillColor((active ? GeekTheme.accentSoft : GeekTheme.pillSubtle).cgColor)
+        let fillColor: NSColor = hasUpdate
+            ? (active ? GeekTheme.accent.withAlphaComponent(0.20) : GeekTheme.accentSoft)
+            : (active ? GeekTheme.accentSoft : GeekTheme.pillSubtle)
+        let strokeColor: NSColor = hasUpdate
+            ? (active ? GeekTheme.accent : GeekTheme.accent.withAlphaComponent(0.72))
+            : (active ? GeekTheme.accent : GeekTheme.border)
+        ctx.setFillColor(fillColor.cgColor)
         ctx.addPath(path); ctx.fillPath()
-        ctx.setStrokeColor((active ? GeekTheme.accent : GeekTheme.border).cgColor)
-        ctx.setLineWidth(0.75); ctx.addPath(path); ctx.strokePath()
+        ctx.setStrokeColor(strokeColor.cgColor)
+        ctx.setLineWidth(hasUpdate ? (active ? 1.0 : 0.85) : 0.75)
+        ctx.addPath(path); ctx.strokePath()
         ctx.restoreGState()
-        GeekTheme.drawText(versionText, in: pillR, font: verFont, color: active ? GeekTheme.accent : GeekTheme.inkMuted, align: .center)
+
+        if hasUpdate {
+            let textW = ceil(GeekTheme.measureTextWidth(versionText, font: verFont))
+            let textRect = CGRect(x: pillR.minX + 6, y: pillR.minY, width: textW + 1, height: pillR.height)
+            GeekTheme.drawText(versionText, in: textRect, font: verFont, color: GeekTheme.accent, align: .left)
+            let iconRect = CGRect(x: pillR.maxX - 15, y: pillR.minY, width: 10, height: pillR.height)
+            GeekTheme.drawSymbol("arrow.up", pointSize: 9.2, weight: .bold, in: iconRect, tint: GeekTheme.accent)
+
+            let cx = pillR.maxX - 1.0, cy = pillR.minY + 1.0
+            ctx.saveGState()
+            ctx.setFillColor(GeekTheme.barBg.cgColor)
+            ctx.fillEllipse(in: CGRect(x: cx - 3.8, y: cy - 3.8, width: 7.6, height: 7.6))
+            ctx.setFillColor(NSColor(srgbRed: 1.0, green: 0.42, blue: 0.22, alpha: 1.0).cgColor)
+            ctx.fillEllipse(in: CGRect(x: cx - 2.5, y: cy - 2.5, width: 5.0, height: 5.0))
+            ctx.restoreGState()
+        } else {
+            GeekTheme.drawText(versionText, in: pillR, font: verFont, color: active ? GeekTheme.accent : GeekTheme.inkMuted, align: .center)
+        }
     }
 }

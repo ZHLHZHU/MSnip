@@ -452,8 +452,18 @@ extension GeekBrandTitleView {
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { onVersionClick != nil ? .button : .staticText }
-    override func accessibilityLabel() -> String? { "MSnip \(versionText)" }
-    override func accessibilityHelp() -> String? { onVersionClick != nil ? L("点击检查更新") : nil }
+    override func accessibilityLabel() -> String? {
+        if let update = availableUpdateVersion {
+            return "MSnip \(versionText), \(L("有新版本 v%@", update))"
+        }
+        return "MSnip \(versionText)"
+    }
+    override func accessibilityHelp() -> String? {
+        if let update = availableUpdateVersion {
+            return L("发现新版本 v%@ · 点击更新", update)
+        }
+        return onVersionClick != nil ? L("点击检查更新") : nil
+    }
     override func accessibilityPerformPress() -> Bool {
         guard let action = onVersionClick else { return false }
         action()

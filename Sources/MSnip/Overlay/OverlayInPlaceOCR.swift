@@ -185,7 +185,9 @@ extension OverlayView {
         liveView.setPreviewImageOnly(cgImage: baked, logicalSize: sel.size, highlightBlocks: false)
 
         inPlaceOCRToken &+= 1
+        cachedInPlaceOCR = nil
         let ocrTok = inPlaceOCRToken
+        let docCount = doc.objects.count
         let ocrCfg = OCRRecognitionConfig.load()
         if ocrCfg.engineKind != .appleVision {
             let engine = ocrCfg.engineKind
@@ -203,6 +205,7 @@ extension OverlayView {
                 do {
                     let out = try await CloudOCRService.recognizeText(image: baked, engine: engine, config: ocrCfg, activeProfileID: activeID, profiles: profiles)
                     guard self.inPlaceOCRToken == ocrTok, self.toolbar.inPlaceOCRActive else { return }
+                    self.cachedInPlaceOCR = (sel, docCount, OCRDualPaneSeed(nonAppleOutcome: out, nonAppleEngine: engine))
                     if self.ocrAutoCopy { ClipboardAndSave.copyText(out.text) }
                     let verb = self.ocrAutoCopy ? L("已用「%@」识别 %@ 字并复制", out.providerName, out.text.count) : L("已用「%@」识别 %@ 字", out.providerName, out.text.count)
                     ToastHUD.show(message: L("%@ · 框内仍可划词", verb), actionTitle: L("双栏对照窗 ›")) { [weak self] in self?.exportAndFinish(mode: .extractText) }
@@ -210,12 +213,15 @@ extension OverlayView {
                     guard self.inPlaceOCRToken == ocrTok, self.toolbar.inPlaceOCRActive else { return }
                     let output = await VisionTextExtractor.recognizeTextOnlyOffMain(cgImage: baked)
                     guard self.inPlaceOCRToken == ocrTok, self.toolbar.inPlaceOCRActive else { return }
-                    self.presentInPlaceOCROutput(output, fallbackNote: L("⚠ %@失败，已回退离线：%@", engine.shortName, error.localizedDescription))
+                    let warn = L("⚠ %@失败，已回退离线：%@", engine.shortName, error.localizedDescription)
+                    self.cachedInPlaceOCR = (sel, docCount, OCRDualPaneSeed(appleOutput: output, fallbackWarning: warn))
+                    self.presentInPlaceOCROutput(output, fallbackNote: warn)
                 }
             }
         } else {
             VisionTextExtractor.recognizeAsync(from: baked) { [weak self, weak liveView] output in
                 guard let self, let liveView, self.inPlaceOCRToken == ocrTok, self.toolbar.inPlaceOCRActive else { return }
+                self.cachedInPlaceOCR = (sel, docCount, OCRDualPaneSeed(appleOutput: output))
                 liveView.applyPrecomputedAnalysis(output.liveAnalysisObject, highlightBlocks: false)
                 self.presentInPlaceOCROutput(output, fallbackNote: nil)
             }
@@ -275,6 +281,7 @@ extension OverlayView {
 
     func deactivateInPlaceOCR() {
         inPlaceOCRToken &+= 1
+        cachedInPlaceOCR = nil
         guard toolbar.inPlaceOCRActive || inPlaceOCRView != nil else { return }
         toolbar.inPlaceOCRActive = false
         inPlaceOCRView?.clearSelection()

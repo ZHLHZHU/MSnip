@@ -14,6 +14,7 @@ final class GeekShortcutIconBadge: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 7.5
+        layer?.cornerCurve = .continuous
         layer?.borderWidth = 1.0
         syncLayer()
     }

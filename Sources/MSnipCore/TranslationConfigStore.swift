@@ -204,14 +204,7 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
     }
 
     public static func defaultStarterProfiles() -> [TranslationProviderProfile] {
-        let apple = TranslationProviderProfile.makePreset(.appleNative)
-        let zhipu = TranslationProviderProfile.makePreset(.openAICompatible, llmPreset: .zhipuFree)
-        let deepseek = TranslationProviderProfile.makePreset(.openAICompatible, llmPreset: .deepseek)
-        let tencent = TranslationProviderProfile.makePreset(.tencent)
-        let baidu = TranslationProviderProfile.makePreset(.baidu)
-        var ollama = TranslationProviderProfile.makePreset(.openAICompatible, llmPreset: .ollamaLocal)
-        ollama.isEnabled = false
-        return [apple, zhipu, deepseek, tencent, baidu, ollama]
+        [TranslationProviderProfile.makePreset(.appleNative)]
     }
 
     public var resolvedActiveProfile: TranslationProviderProfile? {

@@ -39,6 +39,7 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
 
     init(baseSampler: PixelSampler, baseSize: NSSize, imageScale: CGFloat) {
         self.baseSampler = baseSampler
@@ -238,6 +239,9 @@ final class PinToolbarPanel: NSPanel {
     let barView = ToolbarView()
     let subbarView = ToolbarSubbarView()
     private let container = NSView()
+    private var manualBarScreenOrigin: NSPoint?
+    private var lastPinFrame: NSRect = .zero
+    private weak var lastScreen: NSScreen?
 
     init() {
         barView.isPinEditorMode = true
@@ -266,33 +270,79 @@ final class PinToolbarPanel: NSPanel {
         self.backgroundColor = .clear
         self.hasShadow = false
         self.acceptsMouseMovedEvents = true
+        AppAppearanceCoordinator.bindFloatingPanelAppearance(self)
         container.addSubview(subbarView)
         container.addSubview(barView)
         self.contentView = container
+        barView.onDraggedOrigin = { [weak self] barOrigin in
+            guard let self else { return }
+            self.manualBarScreenOrigin = barOrigin
+            self.reposition(anchoringTo: self.lastPinFrame, on: self.lastScreen)
+        }
     }
 
     override var canBecomeKey: Bool { false }
 
     func reposition(anchoringTo pinFrame: NSRect, on screen: NSScreen?) {
+        lastPinFrame = pinFrame
+        lastScreen = screen
         barView.refreshState()
         let showSub = (barView.activeTool != nil)
         subbarView.isHidden = !showSub
         if showSub { subbarView.refresh() }
 
+        let barH = ToolbarView.barHeight
+        let subH = ToolbarSubbarView.subHeight
         let totalW = showSub ? max(barView.frame.width, subbarView.frame.width) : barView.frame.width
-        let totalH = showSub ? (ToolbarView.barHeight + 6 + ToolbarSubbarView.subHeight) : ToolbarView.barHeight
+        let totalH = showSub ? (barH + 6 + subH) : barH
         container.setFrameSize(NSSize(width: totalW, height: totalH))
-        // container 为标准左下角原点：barView 在顶部，subbarView 在下方
-        barView.setFrameOrigin(NSPoint(x: 0, y: totalH - ToolbarView.barHeight))
-        subbarView.setFrameOrigin(NSPoint(x: 0, y: 0))
 
-        let visible = (screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+        let visible = (screen ?? NSScreen.screens.first(where: { $0.frame.intersects(pinFrame) }) ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let x = min(max(visible.minX + 8, pinFrame.midX - totalW * 0.5), visible.maxX - totalW - 8)
-        let belowY = pinFrame.minY - totalH - 8
-        let aboveY = pinFrame.maxY + 8
-        let y = belowY >= visible.minY + 4 ? belowY : min(aboveY, visible.maxY - totalH - 4)
-        setFrame(NSRect(origin: NSPoint(x: round(x), y: round(y)), size: NSSize(width: totalW, height: totalH)), display: true)
+        let panelX: CGFloat
+        let panelY: CGFloat
+        let subbarAbove: Bool
+        if let manual = manualBarScreenOrigin {
+            let clampedX = min(max(visible.minX + 6, manual.x), visible.maxX - totalW - 6)
+            let clampedBarY = min(max(visible.minY + 6, manual.y), visible.maxY - barH - 6)
+            manualBarScreenOrigin = NSPoint(x: clampedX, y: clampedBarY)
+            panelX = clampedX
+            if showSub {
+                if clampedBarY - 6 - subH >= visible.minY + 4 {
+                    subbarAbove = false
+                    panelY = clampedBarY - 6 - subH
+                } else {
+                    subbarAbove = true
+                    panelY = min(clampedBarY, visible.maxY - totalH - 4)
+                }
+            } else {
+                subbarAbove = false
+                panelY = clampedBarY
+            }
+        } else {
+            panelX = min(max(visible.minX + 8, pinFrame.midX - totalW * 0.5), visible.maxX - totalW - 8)
+            let belowY = pinFrame.minY - totalH - 8
+            let aboveY = pinFrame.maxY + 8
+            if belowY >= visible.minY + 4 {
+                subbarAbove = false
+                panelY = belowY
+            } else if aboveY + totalH <= visible.maxY - 4 {
+                subbarAbove = true
+                panelY = aboveY
+            } else {
+                subbarAbove = true
+                panelY = min(max(visible.minY + 12, pinFrame.minY + 10), visible.maxY - totalH - 6)
+            }
+        }
+
+        if showSub && subbarAbove {
+            barView.setFrameOrigin(NSPoint(x: 0, y: 0))
+            subbarView.setFrameOrigin(NSPoint(x: 0, y: barH + 6))
+        } else {
+            barView.setFrameOrigin(NSPoint(x: 0, y: totalH - barH))
+            subbarView.setFrameOrigin(NSPoint(x: 0, y: 0))
+        }
+        setFrame(NSRect(origin: NSPoint(x: round(panelX), y: round(panelY)), size: NSSize(width: totalW, height: totalH)), display: true)
     }
 }
 

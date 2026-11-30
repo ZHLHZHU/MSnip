@@ -54,12 +54,14 @@ extension AppController {
             }
             self.collageSlot.loaded?.options = self.config.collageOptions
             self.hotKeyManager.apply(config: self.config)
-            self.updateChecker.checkIfDue() // 刚打开自动检查时补查一次（仍受每天一次限制）
             self.rebuildMenu()
         }
         w.onBeginHotKeyRecording = { [weak self] in self?.hotKeyManager.unregisterAll() }
         w.onEndHotKeyRecording = { [weak self] in guard let self else { return }; self.hotKeyManager.apply(config: self.config) }
         w.onOpenPermissionGuide = { [weak self] pane in self?.showPermissionGuide(pane: pane) }
+        w.availableUpdateVersionProvider = { [weak self] in self?.updateChecker.available?.version.description }
+        w.onOpenUpdatePage = { [weak self] in self?.updateChecker.openReleasePage() }
+        w.onSettingsOpened = { [weak self] in self?.updateChecker.checkSilently() }
         w.onCheckForUpdatesNow = { [weak self] in self?.checkForUpdatesNow() }
         return w
     }
@@ -109,39 +111,39 @@ extension AppController {
         }
         s.onEditHistory = { [weak self] entry in
             guard let self, let cg = self.historyRing.loadCGImage(for: entry),
-                  let scr = NSScreen.main ?? NSScreen.screens.first else { NSSound.beep(); return }
+                  let scr = MSnipUITheme.activeScreen else { NSSound.beep(); return }
             s.hide()
             let win = self.pinManager.pin(cgImage: cg, scaleFactor: entry.scaleFactor, topLeftOnScreen: nil, screen: scr)
             win.beginAnnotationEditing()
         }
         s.onEditImage = { [weak self] cg, scale in
-            guard let self, let scr = NSScreen.main ?? NSScreen.screens.first else { return }
+            guard let self, let scr = MSnipUITheme.activeScreen else { return }
             s.hide()
             let win = self.pinManager.pin(cgImage: cg, scaleFactor: scale, topLeftOnScreen: nil, screen: scr)
             win.beginAnnotationEditing()
         }
         s.onPinHistory = { [weak self] entry in
             guard let self, let cg = self.historyRing.loadCGImage(for: entry),
-                  let scr = NSScreen.main ?? NSScreen.screens.first else { NSSound.beep(); return }
+                  let scr = MSnipUITheme.activeScreen else { NSSound.beep(); return }
             s.hide()
             self.pinManager.pin(cgImage: cg, scaleFactor: entry.scaleFactor, topLeftOnScreen: nil, screen: scr)
         }
         s.onOCRHistory = { [weak self] entry in
             guard let self, let cg = self.historyRing.loadCGImage(for: entry),
-                  let scr = NSScreen.main ?? NSScreen.screens.first else { NSSound.beep(); return }
+                  let scr = MSnipUITheme.activeScreen else { NSSound.beep(); return }
             s.hide()
             self.ocrController.present(cgImage: cg, scaleFactor: entry.scaleFactor, screen: scr, autoTranslate: false)
         }
         s.onPinImage = { [weak self] cg, scale in
-            guard let self, let scr = NSScreen.main ?? NSScreen.screens.first else { return }
+            guard let self, let scr = MSnipUITheme.activeScreen else { return }
             s.hide(); self.pinManager.pin(cgImage: cg, scaleFactor: scale, topLeftOnScreen: nil, screen: scr)
         }
         s.onOCRImage = { [weak self] cg, scale in
-            guard let self, let scr = NSScreen.main ?? NSScreen.screens.first else { return }
+            guard let self, let scr = MSnipUITheme.activeScreen else { return }
             s.hide(); self.ocrController.present(cgImage: cg, scaleFactor: scale, screen: scr, autoTranslate: false)
         }
         s.onPinText = { [weak self] text in
-            guard let self, let scr = NSScreen.main ?? NSScreen.screens.first else { return }
+            guard let self, let scr = MSnipUITheme.activeScreen else { return }
             let scale = max(1.0, scr.backingScaleFactor)
             guard let img = TextPinCardRenderer.render(text: text, scale: scale) else { return }
             s.hide(); self.pinManager.pin(cgImage: img, scaleFactor: scale, topLeftOnScreen: nil, screen: scr)
@@ -250,7 +252,10 @@ extension AppController {
                     )
                     ClipboardAndSave.copyText(out.text); ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
                     ToastHUD.show(message: L("✓ 已用「%@」识别 %@ 字并复制", out.providerName, out.text.count), actionTitle: L("双栏查看 ›")) { [weak self] in
-                        self?.ocrController.present(cgImage: img, scaleFactor: scale, screen: screen, autoTranslate: false, preRecognized: out)
+                        self?.ocrController.present(
+                            cgImage: img, scaleFactor: scale, screen: screen, autoTranslate: false,
+                            seed: OCRDualPaneSeed(nonAppleOutcome: out, nonAppleEngine: engine)
+                        )
                     }
                 } catch {
                     self.performAppleVisionSilentOCR(img: img, scale: scale, screen: screen, fallbackNote: L("⚠ %@失败，已回退离线：%@", engine.shortName, error.localizedDescription))
@@ -276,7 +281,10 @@ extension AppController {
             guard !text.isEmpty else { ToastHUD.show(message: L("选区内未检测到可识别文字或二维码"), subtitle: fallbackNote); return }
             ClipboardAndSave.copyText(text); ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
             ToastHUD.show(message: L("✓ 已静默识别 %@ 字并复制", text.count), subtitle: fallbackNote, actionTitle: L("双栏查看 ›")) { [weak self] in
-                self?.ocrController.present(cgImage: img, scaleFactor: scale, screen: screen, autoTranslate: false)
+                self?.ocrController.present(
+                    cgImage: img, scaleFactor: scale, screen: screen, autoTranslate: false,
+                    seed: OCRDualPaneSeed(appleOutput: output, fallbackWarning: fallbackNote)
+                )
             }
         }
     }

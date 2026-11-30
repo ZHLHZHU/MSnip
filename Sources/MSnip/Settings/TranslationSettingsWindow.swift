@@ -25,6 +25,9 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var onBeginHotKeyRecording: (() -> Void)?
     var onEndHotKeyRecording: (() -> Void)?
     var onOpenPermissionGuide: ((PermissionPane?) -> Void)?
+    var availableUpdateVersionProvider: (() -> String?)?
+    var onOpenUpdatePage: (() -> Void)?
+    var onSettingsOpened: (() -> Void)?
     var onCheckForUpdatesNow: (() -> Void)?
 
     var window: GeekSettingsWindowPanel?
@@ -33,6 +36,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     nonisolated(unsafe) private var appearanceObserver: NSObjectProtocol?
     deinit { if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) } }
     var activeTab: SettingsTab = .general
+    var brandTitleView: GeekBrandTitleView!
     var tabSegment: GeekSegmentControl!
     var generalPage: GeekFlippedView!
     var shortcutsPage: GeekFlippedView!
@@ -138,6 +142,11 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         NSApp.activate(ignoringOtherApps: true)
         if let win = window { MSnipUITheme.centerOnActiveScreen(win) }
         window?.makeKeyAndOrderFront(nil)
+        onSettingsOpened?()
+    }
+
+    func refreshAvailableUpdate(_ version: String?) {
+        brandTitleView?.availableUpdateVersion = version
     }
 
     func prepareToShow(tab: SettingsTab) {
@@ -154,6 +163,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         }
 
         ensureWindowBuilt()
+        refreshAvailableUpdate(availableUpdateVersionProvider?())
         testBtn?.isEnabled = true; fetchModelsBtn?.isEnabled = true
         ocrLatex.ocrTestBtn?.isEnabled = true; ocrLatex.latexTestBtn?.isEnabled = true
         cancelInlineHotKeyRecording(restoreHotKeys: false)
@@ -219,7 +229,15 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         bar.addSubview(GeekWindowCloseButton(frame: NSRect(x: 20, y: 15, width: 28, height: 28)))
         let appVer = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0"
         let brand = GeekBrandTitleView(frame: NSRect(x: 52, y: 0, width: 148, height: 58), version: "v\(appVer)")
-        brand.onVersionClick = { [weak self] in self?.onCheckForUpdatesNow?() }
+        brand.onVersionClick = { [weak self] in
+            guard let self else { return }
+            if self.brandTitleView?.availableUpdateVersion != nil {
+                self.onOpenUpdatePage?()
+            } else {
+                self.onCheckForUpdatesNow?()
+            }
+        }
+        brandTitleView = brand
         bar.addSubview(brand)
 
         tabSegment = GeekSegmentControl(

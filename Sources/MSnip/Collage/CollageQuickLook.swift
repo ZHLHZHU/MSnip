@@ -20,6 +20,12 @@ final class CollageQuickLook: NSObject, @preconcurrency QLPreviewPanelDataSource
     private(set) var startIndex = 0
     private var folder: URL?
     private var writeSeq: UInt64 = 0
+    nonisolated(unsafe) private var panelResizeObserver: NSObjectProtocol?
+    private var recenterDeadline: TimeInterval = 0
+
+    deinit {
+        if let obs = panelResizeObserver { NotificationCenter.default.removeObserver(obs) }
+    }
 
     static var rootFolder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("MSnipQuickLook", isDirectory: true) }
     var hasItems: Bool { !urls.isEmpty }
@@ -58,7 +64,29 @@ final class CollageQuickLook: NSObject, @preconcurrency QLPreviewPanelDataSource
                 panel.reloadData(); panel.currentPreviewItemIndex = self.startIndex
             } else {
                 panel.makeKeyAndOrderFront(nil)
+                self.centerPanelOnOpen(panel)
             }
+        }
+    }
+
+    private func centerPanelOnOpen(_ panel: QLPreviewPanel) {
+        MSnipUITheme.centerOnActiveScreen(panel)
+        recenterDeadline = ProcessInfo.processInfo.systemUptime + 0.45
+        if let obs = panelResizeObserver { NotificationCenter.default.removeObserver(obs); panelResizeObserver = nil }
+        panelResizeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResizeNotification, object: panel, queue: .main
+        ) { [weak self, weak panel] _ in
+            MainActor.assumeIsolated {
+                guard let self, let panel, panel.isVisible,
+                      NSEvent.pressedMouseButtons == 0,
+                      ProcessInfo.processInfo.systemUptime <= self.recenterDeadline else { return }
+                MSnipUITheme.centerOnActiveScreen(panel)
+            }
+        }
+        DispatchQueue.main.async { [weak self, weak panel] in
+            guard let self, let panel, panel.isVisible, NSEvent.pressedMouseButtons == 0,
+                  ProcessInfo.processInfo.systemUptime <= self.recenterDeadline else { return }
+            MSnipUITheme.centerOnActiveScreen(panel)
         }
     }
 
@@ -72,6 +100,7 @@ final class CollageQuickLook: NSObject, @preconcurrency QLPreviewPanelDataSource
     }
 
     func removeFiles() {
+        if let obs = panelResizeObserver { NotificationCenter.default.removeObserver(obs); panelResizeObserver = nil }
         urls = []
         if let folder { try? FileManager.default.removeItem(at: folder) }
         folder = nil

@@ -75,6 +75,7 @@ final class ToolbarView: NSView {
     var pinHint: String = "⌥T" { didSet { if oldValue != pinHint { markItemsDirty() } } }
     var canvasKeyMap: [CanvasAction: String] = CanvasAction.defaultMap { didSet { if oldValue != canvasKeyMap { markItemsDirty() } } }
     var isPinEditorMode: Bool = false { didSet { if oldValue != isPinEditorMode { markItemsDirty() } } }
+    var showsDragHandle: Bool = true { didSet { if oldValue != showsDragHandle { markItemsDirty() } } }
 
     func keyUpper(_ action: CanvasAction) -> String {
         (canvasKeyMap[action] ?? action.defaultKey).uppercased()
@@ -91,6 +92,7 @@ final class ToolbarView: NSView {
     private var dragOriginStart: NSPoint = .zero
 
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
 
     static let barHeight: CGFloat = 40
     static let gripWidth: CGFloat = 18
@@ -164,7 +166,7 @@ final class ToolbarView: NSView {
         guard !isDraggingBar else { return }
         ensureItemsUpToDate()
         let idx = items.firstIndex(where: { $0.rect.contains(p) && $0.enabled })
-        let onGrip = (idx == nil && !isPinEditorMode && p.x <= Self.gripWidth + 2)
+        let onGrip = (showsDragHandle && idx == nil && p.x <= Self.gripWidth + 2)
         if idx != nil {
             NSCursor.pointingHand.set()
         } else if onGrip {
@@ -207,10 +209,12 @@ final class ToolbarView: NSView {
         FloatingTooltipHUD.hide(for: self)
         ensureItemsUpToDate()
         let p = convert(event.locationInWindow, from: nil)
-        if !isPinEditorMode && p.x <= Self.gripWidth + 2 {
+        if showsDragHandle, p.x <= Self.gripWidth + 2 {
             isDraggingBar = true
             dragMouseStart = NSEvent.mouseLocation
-            dragOriginStart = frame.origin
+            dragOriginStart = isPinEditorMode
+                ? (window.map { NSPoint(x: $0.frame.minX, y: $0.frame.minY + frame.minY) } ?? .zero)
+                : frame.origin
             NSCursor.closedHand.push()
             return
         }
@@ -232,9 +236,15 @@ final class ToolbarView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard isDraggingBar, let sup = superview else { return }
+        guard isDraggingBar else { return }
         let now = NSEvent.mouseLocation
         let dx = now.x - dragMouseStart.x
+        if isPinEditorMode {
+            let dy = now.y - dragMouseStart.y
+            onDraggedOrigin?(NSPoint(x: round(dragOriginStart.x + dx), y: round(dragOriginStart.y + dy)))
+            return
+        }
+        guard let sup = superview else { return }
         let dy = -(now.y - dragMouseStart.y) // superview (OverlayView) isFlipped = true
         let nx = min(max(6, round(dragOriginStart.x + dx)), sup.bounds.width - bounds.width - 6)
         let ny = min(max(6, round(dragOriginStart.y + dy)), sup.bounds.height - bounds.height - 6)
@@ -259,7 +269,7 @@ final class ToolbarView: NSView {
 
         MSnipUITheme.drawPorcelainBar(ctx: ctx, bounds: bounds, radius: 9.5)
 
-        if !isPinEditorMode {
+        if showsDragHandle {
             Self.drawGripDots(ctx: ctx, in: CGRect(x: 4, y: 0, width: Self.gripWidth - 2, height: Self.barHeight))
         }
 
@@ -329,8 +339,8 @@ extension ToolbarView {
         ctx.restoreGState()
     }
 
-    static func drawSymbol(_ name: String, in rect: CGRect, alpha: CGFloat = 0.94, tint: NSColor = ToolbarView.inkDark) {
-        GeekTheme.drawSymbol(name, pointSize: 13.5, weight: .medium, in: rect, alpha: alpha, tint: tint)
+    static func drawSymbol(_ name: String, in rect: CGRect, pointSize: CGFloat = 12.2, alpha: CGFloat = 0.94, tint: NSColor = ToolbarView.inkDark) {
+        GeekTheme.drawSymbol(name, pointSize: pointSize, weight: .medium, in: rect, alpha: alpha, tint: tint)
     }
 
     static func drawEyedropperItem(

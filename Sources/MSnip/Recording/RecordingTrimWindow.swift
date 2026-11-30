@@ -77,6 +77,7 @@ final class RecordingTrimWindowController: NSObject, NSWindowDelegate {
         videoBox.wantsLayer = true
         videoBox.layer?.backgroundColor = NSColor.black.cgColor
         videoBox.layer?.cornerRadius = 8
+        videoBox.layer?.cornerCurve = .continuous
         videoBox.layer?.masksToBounds = true
         let avPlayer = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         let layer = AVPlayerLayer(player: avPlayer)

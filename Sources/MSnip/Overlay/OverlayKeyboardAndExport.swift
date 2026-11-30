@@ -370,10 +370,16 @@ extension OverlayView {
             let s = max(1.0, snapshot.scaleFactor)
             let snappedOrigin = CGPoint(x: round(targetRect.minX * s) / s, y: round(targetRect.minY * s) / s)
             onFinishPin?(baked, snapshot.scaleFactor, snappedOrigin, snapshot.screen, targetRect, didAdjustGlow ? glowStrength : nil)
-        case .extractText:     onFinishExtractText?(baked, snapshot.scaleFactor, snapshot.screen, targetRect)
+        case .extractText:
+            let ocrSeed = (cachedInPlaceOCR?.rect == targetRect && cachedInPlaceOCR?.docCount == doc.objects.count) ? cachedInPlaceOCR?.seed : nil
+            onFinishExtractText?(baked, snapshot.scaleFactor, snapshot.screen, targetRect, ocrSeed)
         case .silentOCR:       onFinishSilentOCR?(baked, snapshot.scaleFactor, snapshot.screen, targetRect)
         case .recognizeLatex:  onFinishRecognizeLatex?(baked, snapshot.scaleFactor, snapshot.screen, targetRect)
-        case .translateWindow: onFinishTranslateWindow?(baked, snapshot.scaleFactor, snapshot.screen, targetRect)
+        case .translateWindow:
+            let trSeed = (cachedInPlaceTranslate?.rect == targetRect && cachedInPlaceTranslate?.docCount == doc.objects.count)
+                ? cachedInPlaceTranslate?.seed
+                : ((cachedInPlaceOCR?.rect == targetRect && cachedInPlaceOCR?.docCount == doc.objects.count) ? cachedInPlaceOCR?.seed : nil)
+            onFinishTranslateWindow?(baked, snapshot.scaleFactor, snapshot.screen, targetRect, trSeed)
         }
     }
 

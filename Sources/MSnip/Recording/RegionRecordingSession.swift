@@ -754,6 +754,7 @@ extension RegionRecordingSession {
         p.hidesOnDeactivate = false; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
         p.ignoresMouseEvents = true; p.acceptsMouseMovedEvents = true
+        AppAppearanceCoordinator.bindFloatingPanelAppearance(p)
         p.contentView = contentView
         return p
     }
@@ -765,6 +766,7 @@ extension RegionRecordingSession {
         p.hidesOnDeactivate = false; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
         p.ignoresMouseEvents = ignoresMouse; p.acceptsMouseMovedEvents = !ignoresMouse
+        AppAppearanceCoordinator.bindFloatingPanelAppearance(p)
         p.contentView = contentView
         return p
     }

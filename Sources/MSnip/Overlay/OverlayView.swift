@@ -37,10 +37,10 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var onFinishIsolatedWindow: ((CGWindowID, CGFloat, BackdropStyle, Bool, CGPoint, NSScreen) -> Void)?
     var onFinishCopyColor: ((String, RGBAColor, NSPoint) -> Void)?
     var onFinishCopyText: ((String, NSPoint) -> Void)?
-    var onFinishExtractText: ((CGImage, CGFloat, NSScreen, CGRect) -> Void)?
+    var onFinishExtractText: ((CGImage, CGFloat, NSScreen, CGRect, OCRDualPaneSeed?) -> Void)?
     var onFinishSilentOCR: ((CGImage, CGFloat, NSScreen, CGRect) -> Void)?
     var onFinishRecognizeLatex: ((CGImage, CGFloat, NSScreen, CGRect) -> Void)?
-    var onFinishTranslateWindow: ((CGImage, CGFloat, NSScreen, CGRect) -> Void)?
+    var onFinishTranslateWindow: ((CGImage, CGFloat, NSScreen, CGRect, OCRDualPaneSeed?) -> Void)?
     var onOpenTranslationSettings: (() -> Void)?
     var onStartLongShot: ((NSScreen, CGRect, CGImage?) -> Void)?
     var onStartRecording: ((NSScreen, CGRect, CGImage?) -> Void)?
@@ -61,6 +61,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var defaultPinGlowStrength: CGFloat = 0.45; var didAdjustGlow: Bool = false
     var magnifierLegendCache: (key: String, image: CGImage)?; var barcodeScanTask: Task<Void, Never>?
     var inPlaceOCRToken: UInt64 = 0
+    var cachedInPlaceOCR: (rect: CGRect, docCount: Int, seed: OCRDualPaneSeed)?
+    var cachedInPlaceTranslate: (rect: CGRect, docCount: Int, seed: OCRDualPaneSeed)?
     var copiedAnnotation: Annotation?; var pasteCascadeCount: Int = 0
 
     func clearSessionCallbacks() {
@@ -141,6 +143,10 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     // 正式选区与标注编辑状态
     var selection: CGRect? {
         didSet {
+            if selection != oldValue {
+                cachedInPlaceOCR = nil
+                cachedInPlaceTranslate = nil
+            }
             if selection != nil { stopSnapGlide() } else { manualToolbarOrigin = nil }
             updateToolbarLayout()
             invalidateSelectionTransition(from: oldValue, to: selection)
@@ -422,18 +428,26 @@ extension OverlayView {
         }
         toolbar.isHidden = false
         let barSize = toolbar.frame.size
+        let sf = snapshot.screen.frame
+        let vf = snapshot.screen.visibleFrame
+        let safeTop = max(12, sf.maxY - vf.maxY + 8)
+        let safeBottom = bounds.height - max(12, vf.minY - sf.minY + 12)
         if let manual = manualToolbarOrigin {
             let cx = min(max(6, manual.x), bounds.width - barSize.width - 6)
-            let cy = min(max(6, manual.y), bounds.height - barSize.height - 6)
+            let cy = min(max(safeTop, manual.y), safeBottom - barSize.height)
             toolbar.setFrameOrigin(NSPoint(x: round(cx), y: round(cy)))
         } else {
-            let dockBottom = max(12, snapshot.screen.visibleFrame.minY - snapshot.screen.frame.minY + 12)
             let x = min(max(16, sel.maxX - barSize.width), bounds.width - barSize.width - 16)
             let belowY = sel.maxY + 10
             let aboveY = sel.minY - barSize.height - 10
-            let y = (belowY + barSize.height + 44 <= bounds.height - dockBottom)
-                ? belowY
-                : (aboveY >= 16 ? aboveY : max(16, sel.maxY - barSize.height - 10))
+            let y: CGFloat
+            if belowY + barSize.height + 40 <= safeBottom {
+                y = belowY
+            } else if aboveY >= safeTop {
+                y = aboveY
+            } else {
+                y = max(safeTop, min(sel.maxY - barSize.height - 12, safeBottom - barSize.height))
+            }
             toolbar.setFrameOrigin(NSPoint(x: round(x), y: round(y)))
         }
         repositionSubbar()
@@ -449,8 +463,18 @@ extension OverlayView {
         let pillSz = OverlaySidePillsView.viewSize
         let rightX = sel.maxX + 10
         let leftX = sel.minX - pillSz.width - 10
-        let px = (rightX + pillSz.width + 6 <= bounds.width) ? rightX : max(6, leftX)
-        let py = min(max(8, sel.minY + 2), bounds.height - pillSz.height - 8)
+        let px: CGFloat
+        let py: CGFloat
+        if rightX + pillSz.width + 6 <= bounds.width {
+            px = rightX
+            py = min(max(safeTop, sel.minY + 2), safeBottom - pillSz.height)
+        } else if leftX >= 8 {
+            px = leftX
+            py = min(max(safeTop, sel.minY + 2), safeBottom - pillSz.height)
+        } else {
+            px = max(8, min(sel.maxX - pillSz.width - 12, bounds.width - pillSz.width - 8))
+            py = min(max(safeTop + 4, sel.minY + 12), safeBottom - pillSz.height)
+        }
         sidePills.setFrameOrigin(NSPoint(x: round(px), y: round(py)))
 
         if let sliderMode = activeSideSlider {
@@ -464,7 +488,7 @@ extension OverlayView {
                 ? preferRightX
                 : max(6, min(altLeftX, bounds.width - sSz.width - 6))
             let anchorOffsetY: CGFloat = (sliderMode == .glow) ? (OverlaySidePillsView.pillSize + OverlaySidePillsView.gap) : 0
-            let sy = min(max(6, sidePills.frame.minY + anchorOffsetY - 1), bounds.height - sSz.height - 6)
+            let sy = min(max(safeTop, sidePills.frame.minY + anchorOffsetY - 1), safeBottom - sSz.height)
             cornerSlider.setFrameOrigin(NSPoint(x: round(sx), y: round(sy)))
         } else {
             cornerSlider.isHidden = true
@@ -476,8 +500,9 @@ extension OverlayView {
             let tf = toolbar.frame
             let mx = min(max(8, tf.maxX - mSz.width - 54), bounds.width - mSz.width - 8)
             let belowY = tf.maxY + 6
-            let aboveY = tf.minY - mSz.height - 6
-            let my = (belowY + mSz.height + 8 <= bounds.height) ? belowY : max(8, aboveY)
+            let topEdge = (!subbar.isHidden && subbar.frame.maxY <= tf.minY) ? subbar.frame.minY : tf.minY
+            let aboveY = topEdge - mSz.height - 6
+            let my = (belowY + mSz.height <= safeBottom) ? belowY : max(safeTop, aboveY)
             saveMenu.setFrameOrigin(NSPoint(x: round(mx), y: round(my)))
         } else {
             saveMenu.isHidden = true
@@ -521,11 +546,24 @@ extension OverlayView {
         }
         subbar.refresh()
         subbar.isHidden = false
+        let sf = snapshot.screen.frame
+        let vf = snapshot.screen.visibleFrame
+        let safeTop = max(8, sf.maxY - vf.maxY + 6)
+        let safeBottom = bounds.height - max(8, vf.minY - sf.minY + 8)
         let tf = toolbar.frame
         let sz = subbar.frame.size
         let sx = min(max(6, tf.minX), bounds.width - sz.width - 6)
+        let aboveY = tf.minY - sz.height - 6
         let belowY = tf.maxY + 6
-        let sy = (belowY + sz.height + 6 <= bounds.height) ? belowY : max(6, tf.minY - sz.height - 6)
+        let barIsAboveSel = selection.map { tf.maxY <= $0.minY + 1 } ?? false
+        let sy: CGFloat
+        if barIsAboveSel && aboveY >= safeTop {
+            sy = aboveY
+        } else if belowY + sz.height <= safeBottom {
+            sy = belowY
+        } else {
+            sy = max(safeTop, aboveY)
+        }
         subbar.setFrameOrigin(NSPoint(x: round(sx), y: round(sy)))
     }
 

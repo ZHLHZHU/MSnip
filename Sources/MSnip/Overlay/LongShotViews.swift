@@ -517,6 +517,7 @@ extension LongShotSession {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.isOpaque = false; p.backgroundColor = .clear
         p.hasShadow = !ignoresMouse; p.ignoresMouseEvents = ignoresMouse
+        AppAppearanceCoordinator.bindFloatingPanelAppearance(p)
         return p
     }
 }

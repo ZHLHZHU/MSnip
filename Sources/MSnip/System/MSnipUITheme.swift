@@ -3,31 +3,37 @@ import CoreGraphics
 import Foundation
 import MSnipCore
 
-/// MSnip 统一「清爽浅色磨砂白底（Daylight Porcelain）」设计系统令牌与通用矢量控件
+/// MSnip 统一双模语义设计令牌（浅色 Daylight Porcelain / 深色 Carbon Dark，随窗口 `effectiveAppearance` 实时切换）
 enum MSnipUITheme {
+    private static func dyn(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { app in
+            app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        }
+    }
+
     // MARK: - Core Palette Tokens
-    static let canvasBg       = NSColor(srgbRed: 0.961, green: 0.965, blue: 0.978, alpha: 1.0) // #F5F6FA
-    static let sidebarBg      = NSColor(srgbRed: 0.929, green: 0.938, blue: 0.957, alpha: 1.0) // #EDEFF4
-    static let cardBg         = NSColor(srgbRed: 0.992, green: 0.994, blue: 1.000, alpha: 0.97)
-    static let cardSolid      = NSColor.white
-    static let subtleFill     = NSColor(srgbRed: 0.945, green: 0.955, blue: 0.973, alpha: 1.0) // #F1F4F8
-    static let transWellFill  = NSColor(srgbRed: 0.953, green: 0.973, blue: 1.000, alpha: 1.0) // #F3F8FF
-    static let hoverFill      = NSColor(srgbRed: 0.060, green: 0.110, blue: 0.220, alpha: 0.065)
-    static let activeSoftFill = NSColor(srgbRed: 0.047, green: 0.431, blue: 0.953, alpha: 0.13)
+    static let canvasBg       = dyn(light: NSColor(srgbRed: 0.961, green: 0.965, blue: 0.978, alpha: 1.0), dark: NSColor(srgbRed: 0.067, green: 0.075, blue: 0.090, alpha: 1.0))
+    static let sidebarBg      = dyn(light: NSColor(srgbRed: 0.929, green: 0.938, blue: 0.957, alpha: 1.0), dark: NSColor(srgbRed: 0.153, green: 0.176, blue: 0.216, alpha: 1.0))
+    static let cardBg         = dyn(light: NSColor(srgbRed: 0.992, green: 0.994, blue: 1.000, alpha: 0.97), dark: NSColor(srgbRed: 0.106, green: 0.120, blue: 0.149, alpha: 0.96))
+    static let cardSolid      = dyn(light: NSColor.white, dark: NSColor(srgbRed: 0.106, green: 0.122, blue: 0.153, alpha: 1.0))
+    static let subtleFill     = dyn(light: NSColor(srgbRed: 0.945, green: 0.955, blue: 0.973, alpha: 1.0), dark: NSColor(srgbRed: 0.153, green: 0.173, blue: 0.212, alpha: 1.0))
+    static let transWellFill  = dyn(light: NSColor(srgbRed: 0.953, green: 0.973, blue: 1.000, alpha: 1.0), dark: NSColor(srgbRed: 0.094, green: 0.125, blue: 0.180, alpha: 1.0))
+    static let hoverFill      = dyn(light: NSColor(srgbRed: 0.060, green: 0.110, blue: 0.220, alpha: 0.065), dark: NSColor.white.withAlphaComponent(0.09))
+    static let activeSoftFill = dyn(light: NSColor(srgbRed: 0.047, green: 0.431, blue: 0.953, alpha: 0.13), dark: NSColor(srgbRed: 0.280, green: 0.565, blue: 1.000, alpha: 0.20))
 
-    static let borderHairline = NSColor(srgbRed: 0.080, green: 0.120, blue: 0.200, alpha: 0.11)
-    static let borderStrong   = NSColor(srgbRed: 0.080, green: 0.120, blue: 0.200, alpha: 0.18)
+    static let borderHairline = dyn(light: NSColor(srgbRed: 0.080, green: 0.120, blue: 0.200, alpha: 0.11), dark: NSColor.white.withAlphaComponent(0.10))
+    static let borderStrong   = dyn(light: NSColor(srgbRed: 0.080, green: 0.120, blue: 0.200, alpha: 0.18), dark: NSColor.white.withAlphaComponent(0.18))
 
-    static let inkPrimary     = NSColor(srgbRed: 0.078, green: 0.098, blue: 0.137, alpha: 1.0) // #141923
-    static let inkSecondary   = NSColor(srgbRed: 0.318, green: 0.357, blue: 0.427, alpha: 1.0) // #515B6D
-    static let inkMuted       = NSColor(srgbRed: 0.475, green: 0.514, blue: 0.584, alpha: 1.0) // #798395
-    static let inkTrans       = NSColor(srgbRed: 0.055, green: 0.180, blue: 0.360, alpha: 1.0)
+    static let inkPrimary     = dyn(light: NSColor(srgbRed: 0.078, green: 0.098, blue: 0.137, alpha: 1.0), dark: NSColor(srgbRed: 0.949, green: 0.961, blue: 0.980, alpha: 1.0))
+    static let inkSecondary   = dyn(light: NSColor(srgbRed: 0.318, green: 0.357, blue: 0.427, alpha: 1.0), dark: NSColor(srgbRed: 0.640, green: 0.686, blue: 0.761, alpha: 1.0))
+    static let inkMuted       = dyn(light: NSColor(srgbRed: 0.475, green: 0.514, blue: 0.584, alpha: 1.0), dark: NSColor(srgbRed: 0.480, green: 0.525, blue: 0.600, alpha: 1.0))
+    static let inkTrans       = dyn(light: NSColor(srgbRed: 0.055, green: 0.180, blue: 0.360, alpha: 1.0), dark: NSColor(srgbRed: 0.815, green: 0.895, blue: 1.000, alpha: 1.0))
 
-    static let accent         = NSColor(srgbRed: 0.047, green: 0.431, blue: 0.953, alpha: 1.0) // #0C6EF3
-    static let accentHover    = NSColor(srgbRed: 0.035, green: 0.365, blue: 0.835, alpha: 1.0)
-    static let success        = NSColor(srgbRed: 0.051, green: 0.580, blue: 0.408, alpha: 1.0) // #0D9468
-    static let warning        = NSColor(srgbRed: 0.847, green: 0.467, blue: 0.024, alpha: 1.0) // #D87706
-    static let danger         = NSColor(srgbRed: 0.863, green: 0.149, blue: 0.149, alpha: 1.0) // #DC2626
+    static let accent         = dyn(light: NSColor(srgbRed: 0.047, green: 0.431, blue: 0.953, alpha: 1.0), dark: NSColor(srgbRed: 0.290, green: 0.588, blue: 1.000, alpha: 1.0))
+    static let accentHover    = dyn(light: NSColor(srgbRed: 0.035, green: 0.365, blue: 0.835, alpha: 1.0), dark: NSColor(srgbRed: 0.220, green: 0.510, blue: 0.950, alpha: 1.0))
+    static let success        = dyn(light: NSColor(srgbRed: 0.051, green: 0.580, blue: 0.408, alpha: 1.0), dark: NSColor(srgbRed: 0.204, green: 0.827, blue: 0.600, alpha: 1.0))
+    static let warning        = dyn(light: NSColor(srgbRed: 0.847, green: 0.467, blue: 0.024, alpha: 1.0), dark: NSColor(srgbRed: 0.961, green: 0.620, blue: 0.043, alpha: 1.0))
+    static let danger         = dyn(light: NSColor(srgbRed: 0.863, green: 0.149, blue: 0.149, alpha: 1.0), dark: NSColor(srgbRed: 0.965, green: 0.365, blue: 0.380, alpha: 1.0))
 
     // MARK: - CoreGraphics Primitives
 
@@ -46,12 +52,12 @@ enum MSnipUITheme {
     }
 
     static func drawPrimaryCTA(ctx: CGContext, rect: CGRect, radius: CGFloat = 6.5, color: NSColor = accent, hovered: Bool) {
-        let top = (color == danger)
+        let top = (color === danger)
             ? NSColor(srgbRed: 0.96, green: 0.27, blue: 0.36, alpha: 1.0)
-            : (color == accent ? NSColor(srgbRed: 0.14, green: 0.53, blue: 1.0, alpha: 1.0) : color)
-        let bot = (color == danger)
+            : (color === accent ? NSColor(srgbRed: 0.14, green: 0.53, blue: 1.0, alpha: 1.0) : color)
+        let bot = (color === danger)
             ? NSColor(srgbRed: 0.84, green: 0.14, blue: 0.24, alpha: 1.0)
-            : (color == accent ? NSColor(srgbRed: 0.04, green: 0.39, blue: 0.92, alpha: 1.0) : color)
+            : (color === accent ? NSColor(srgbRed: 0.04, green: 0.39, blue: 0.92, alpha: 1.0) : color)
         drawGradientCTA(ctx: ctx, rect: rect, radius: radius, topColor: top, bottomColor: bot, hovered: hovered)
     }
 
@@ -159,14 +165,19 @@ extension NSMenuItem {
 
 extension MSnipUITheme {
 
+    /// 返回鼠标当前所在的显示器（多屏场景下比 `NSScreen.main` 更准确，后台 `.accessory` 应用也不偏移）
+    @MainActor
+    static var activeScreen: NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first(where: { $0.frame.contains(mouse) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+    }
+
     /// 将窗口精确置于鼠标当前所在显示器可视区域的几何正中心（解决 AppKit 原生 `center()` 垂直偏上与多屏错位问题）
     @MainActor
     static func centerOnActiveScreen(_ window: NSWindow) {
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
-            ?? NSScreen.main
-            ?? NSScreen.screens.first
-        guard let vf = screen?.visibleFrame else {
+        guard let vf = activeScreen?.visibleFrame else {
             window.center()
             return
         }
@@ -336,8 +347,21 @@ final class AppAppearanceCoordinator {
         broadcastChange()
     }
 
+    private static let floatingPanelID = NSUserInterfaceItemIdentifier("MSnip.GeekThemedFloatingPanel")
+
+    @MainActor
+    static func bindFloatingPanelAppearance(_ panel: NSWindow) {
+        panel.identifier = floatingPanelID
+        panel.appearance = GeekTheme.windowAppearance
+    }
+
     private func broadcastChange() {
         ToastHUD.refreshAppearanceIfVisible()
+        let targetApp = GeekTheme.windowAppearance
+        for win in NSApp.windows where win.identifier == Self.floatingPanelID {
+            win.appearance = targetApp
+            if let root = win.contentView { ResultWindowChrome.invalidateSubtree(root) }
+        }
         NotificationCenter.default.post(name: .msnipAppearanceDidChange, object: nil)
     }
 }

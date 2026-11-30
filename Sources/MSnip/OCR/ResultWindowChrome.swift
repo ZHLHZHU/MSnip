@@ -162,6 +162,7 @@ enum ResultWindowChrome {
         let v = NSView()
         v.wantsLayer = true
         v.layer?.cornerRadius = cornerRadius
+        v.layer?.cornerCurve = .continuous
         v.layer?.borderWidth = 1.0
         return v
     }

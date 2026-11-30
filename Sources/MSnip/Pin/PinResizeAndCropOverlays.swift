@@ -297,15 +297,21 @@ extension PinWindow {
 
 // MARK: - 贴图二次裁剪覆盖层
 
-/// 贴图原位二次裁剪交互视图（在贴图内拖选保留区域，回车/双击确认裁剪，Esc 取消）
+/// 贴图原位二次裁剪交互视图（支持四角/四边手柄拖拽微调与自由重框，回车/双击确认裁剪，Esc 取消）
 final class PinCropOverlayView: NSView {
     var onCommitCrop: ((CGRect) -> Void)? // 归一化坐标 0..1（左上角原点）
     var onCancelCrop: (() -> Void)?
 
+    private enum DragMode {
+        case create(anchor: CGPoint)
+        case resize(handle: ResizeHandle, initial: CGRect, anchor: CGPoint)
+    }
+
     private var cropRect: CGRect?
-    private var anchorPoint: CGPoint?
+    private var dragMode: DragMode?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -321,6 +327,22 @@ final class PinCropOverlayView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard dragMode == nil else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        switch hitTestHandle(at: p) {
+        case .left, .right: NSCursor.resizeLeftRight.set()
+        case .top, .bottom: NSCursor.resizeUpDown.set()
+        default:            NSCursor.crosshair.set()
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let p = clampedPoint(convert(event.locationInWindow, from: nil))
@@ -328,25 +350,55 @@ final class PinCropOverlayView: NSView {
             commitCurrentCrop()
             return
         }
-        anchorPoint = p
+        if let r = cropRect, let handle = hitTestHandle(at: p) {
+            dragMode = .resize(handle: handle, initial: r, anchor: p)
+            return
+        }
+        dragMode = .create(anchor: p)
         cropRect = CGRect(origin: p, size: .zero)
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let anchor = anchorPoint else { return }
+        guard let mode = dragMode else { return }
         let p = clampedPoint(convert(event.locationInWindow, from: nil))
-        let end = event.modifierFlags.contains(.shift) ? Geometry.squareConstrainedEnd(from: anchor, to: p) : p
-        cropRect = Geometry.normalizedRect(from: anchor, to: end).intersection(bounds)
+        switch mode {
+        case .create(let anchor):
+            let end = event.modifierFlags.contains(.shift) ? Geometry.squareConstrainedEnd(from: anchor, to: p) : p
+            cropRect = Geometry.normalizedRect(from: anchor, to: end).intersection(bounds)
+        case .resize(let handle, let initial, let anchor):
+            let delta = CGPoint(x: p.x - anchor.x, y: p.y - anchor.y)
+            let resized = handle.resizedRect(from: initial, delta: delta, minSize: 16, preserveAspect: event.modifierFlags.contains(.shift))
+            cropRect = resized.intersection(bounds)
+        }
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
-        anchorPoint = nil
+        dragMode = nil
         if let r = cropRect, (r.width < 10 || r.height < 10) {
             cropRect = bounds.insetBy(dx: round(bounds.width * 0.1), dy: round(bounds.height * 0.1))
             needsDisplay = true
         }
+    }
+
+    private func hitTestHandle(at p: CGPoint) -> ResizeHandle? {
+        guard let r = cropRect, r.width >= 24, r.height >= 24 else { return nil }
+        let tol: CGFloat = 11
+        for corner in [ResizeHandle.topLeft, .topRight, .bottomRight, .bottomLeft] {
+            let cp = corner.point(in: r)
+            if abs(p.x - cp.x) <= tol, abs(p.y - cp.y) <= tol { return corner }
+        }
+        let edgeTol: CGFloat = 7
+        if p.x >= r.minX + tol, p.x <= r.maxX - tol {
+            if abs(p.y - r.minY) <= edgeTol { return .top }
+            if abs(p.y - r.maxY) <= edgeTol { return .bottom }
+        }
+        if p.y >= r.minY + tol, p.y <= r.maxY - tol {
+            if abs(p.x - r.minX) <= edgeTol { return .left }
+            if abs(p.x - r.maxX) <= edgeTol { return .right }
+        }
+        return nil
     }
 
     override func keyDown(with event: NSEvent) {

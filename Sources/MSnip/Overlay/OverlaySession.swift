@@ -18,10 +18,10 @@ final class OverlaySession {
         case isolatedWindow(CGWindowID, CGFloat, BackdropStyle, Bool, CGPoint, NSScreen)
         case copiedColor(String, RGBAColor, NSPoint)
         case copiedCoordinate(String, NSPoint)
-        case extractText(CGImage, CGFloat, NSScreen)
+        case extractText(CGImage, CGFloat, NSScreen, OCRDualPaneSeed?)
         case silentExtractText(CGImage, CGFloat, NSScreen)
         case recognizeLatex(CGImage, CGFloat, NSScreen)
-        case translateText(CGImage, CGFloat, NSScreen)
+        case translateText(CGImage, CGFloat, NSScreen, OCRDualPaneSeed?)
         case openTranslationSettings
         case startLongShot(NSScreen, CGRect, CGImage?)
         case startRecording(NSScreen, CGRect, CGImage?)
@@ -172,9 +172,9 @@ final class OverlaySession {
             view.onFinishCopyText = { [weak self] value, pt in
                 self?.finish(.copiedCoordinate(value, pt))
             }
-            view.onFinishExtractText = { [weak self] img, scale, scr, rect in
+            view.onFinishExtractText = { [weak self] img, scale, scr, rect, seed in
                 Self.lastSelectionByDisplay[snap.displayID] = rect
-                self?.finish(.extractText(img, scale, scr))
+                self?.finish(.extractText(img, scale, scr, seed))
             }
             view.onFinishSilentOCR = { [weak self] img, scale, scr, rect in
                 Self.lastSelectionByDisplay[snap.displayID] = rect
@@ -184,7 +184,10 @@ final class OverlaySession {
                 Self.lastSelectionByDisplay[snap.displayID] = rect
                 self?.finish(.recognizeLatex(img, scale, scr))
             }
-            view.onFinishTranslateWindow = { [weak self] img, scale, scr, rect in Self.lastSelectionByDisplay[snap.displayID] = rect; self?.finish(.translateText(img, scale, scr)) }
+            view.onFinishTranslateWindow = { [weak self] img, scale, scr, rect, seed in
+                Self.lastSelectionByDisplay[snap.displayID] = rect
+                self?.finish(.translateText(img, scale, scr, seed))
+            }
             view.onOpenTranslationSettings = { [weak self] in self?.finish(.openTranslationSettings) }
             view.onStartLongShot = { [weak self] screen, rect, initialImg in Self.lastSelectionByDisplay[snap.displayID] = rect; self?.finish(.startLongShot(screen, rect, initialImg)) }
             view.onStartRecording = { [weak self] screen, rect, initialImg in Self.lastSelectionByDisplay[snap.displayID] = rect; self?.finish(.startRecording(screen, rect, initialImg)) }
@@ -417,6 +420,7 @@ final class OverlayWindow: NSPanel {
         self.isOpaque = true
         self.hasShadow = false
         self.acceptsMouseMovedEvents = true
+        AppAppearanceCoordinator.bindFloatingPanelAppearance(self)
 
         // 静态 GPU 底图层托管冻结整屏 CGImage（WindowServer 合成器零拷贝直出，彻底免除 120Hz CPU 裁图重绘）
         let host = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))

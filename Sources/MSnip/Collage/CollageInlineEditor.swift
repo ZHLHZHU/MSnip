@@ -39,6 +39,7 @@ final class CollageInlineEditorView: NSView {
     var geometryModified = false
 
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -78,7 +79,7 @@ final class CollageInlineEditorView: NSView {
 
         let bDiv = GeekSurfaceView(frame: .zero, fill: GeekTheme.divider); addSubview(bDiv)
         let bDock = GeekSurfaceView(frame: .zero, fill: GeekTheme.barBg); addSubview(bDock)
-        toolbarView.isPinEditorMode = true; toolbarView.activeTool = .arrow
+        toolbarView.isPinEditorMode = true; toolbarView.showsDragHandle = false; toolbarView.activeTool = .arrow
         subbarView.isPinEditorMode = true; subbarView.activeTool = .arrow
         bDock.addSubview(toolbarView); bDock.addSubview(subbarView)
 
@@ -197,6 +198,7 @@ final class CollageInlineEditorView: NSView {
 private final class CollageEditorBackdropWellView: NSView {
     var imageFrame: NSRect = .zero { didSet { if oldValue != imageFrame { needsDisplay = true } } }
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
@@ -231,6 +233,7 @@ private final class CollageEditorBackdropWellView: NSView {
 private final class CollageEditorImageStageView: NSView {
     var cgImage: CGImage? { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
     override func draw(_ dirtyRect: NSRect) {
         guard let cg = cgImage, let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()

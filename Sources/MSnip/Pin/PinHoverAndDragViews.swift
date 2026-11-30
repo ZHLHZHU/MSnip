@@ -271,7 +271,7 @@ extension PinWindow {
     }
 
     private func isPinUncovered(at mouse: NSPoint, topWindowNumber topWin: Int) -> Bool {
-        if topWin == windowNumber { return true }
+        if topWin == windowNumber || (hoverBarPanel.isVisible && topWin == hoverBarPanel.windowNumber) { return true }
         let belowPin = NSWindow.windowNumber(at: mouse, belowWindowWithWindowNumber: windowNumber)
         return PinHoverGeometry.isWindowUncovered(
             pinWindowNumber: windowNumber,
@@ -403,6 +403,7 @@ final class PinHoverBarPanel: NSPanel {
         self.backgroundColor = .clear
         self.hasShadow = true
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        AppAppearanceCoordinator.bindFloatingPanelAppearance(self)
         self.contentView = barView
     }
 
@@ -429,7 +430,7 @@ final class PinHoverBarPanel: NSPanel {
 
 /// 贴图外侧悬浮微操作胶囊视图：`[ ✥ 拖动 | ✎ 标注 | 识字 | 翻译 | 复制 | ↓ 保存 | ✕ 关闭 ]`
 final class PinHoverBarView: NSView {
-    static let barSize = NSSize(width: 196, height: 28)
+    static let barSize = NSSize(width: 184, height: 26)
 
     var onAction: ((PinHoverBarPanel.Action) -> Void)?
     var onHoverChanged: ((Bool) -> Void)?
@@ -446,19 +447,19 @@ final class PinHoverBarView: NSView {
     }
 
     private let slots: [ActionSlot] = [
-        ActionSlot(rect: CGRect(x: 4, y: 2, width: 28, height: 24), symbol: "arrow.up.and.down.and.arrow.left.and.right",
+        ActionSlot(rect: CGRect(x: 4, y: 2, width: 26, height: 22), symbol: "arrow.up.and.down.and.arrow.left.and.right",
                    tip: L("按住拖动整张贴图（满屏文字无空白处时可直接拖这里）"), tint: MSnipUITheme.accent, action: nil),
-        ActionSlot(rect: CGRect(x: 38, y: 2, width: 25, height: 24), symbol: "pencil.tip",
+        ActionSlot(rect: CGRect(x: 36, y: 2, width: 24, height: 22), symbol: "pencil.tip",
                    tip: L("二次圈记标注贴图 (E)"), tint: MSnipUITheme.inkPrimary, action: .annotate),
-        ActionSlot(rect: CGRect(x: 64, y: 2, width: 25, height: 24), symbol: "text.viewfinder",
+        ActionSlot(rect: CGRect(x: 60, y: 2, width: 24, height: 22), symbol: "text.viewfinder",
                    tip: L("提取图中文字 (T)"), tint: MSnipUITheme.inkPrimary, action: .ocr),
-        ActionSlot(rect: CGRect(x: 90, y: 2, width: 25, height: 24), symbol: "character.bubble",
+        ActionSlot(rect: CGRect(x: 84, y: 2, width: 24, height: 22), symbol: "character.bubble",
                    tip: L("翻译图中文字 (Y)"), tint: MSnipUITheme.inkPrimary, action: .translate),
-        ActionSlot(rect: CGRect(x: 116, y: 2, width: 25, height: 24), symbol: "doc.on.doc",
+        ActionSlot(rect: CGRect(x: 108, y: 2, width: 24, height: 22), symbol: "doc.on.doc",
                    tip: L("复制贴图图像 (⌘C)"), tint: MSnipUITheme.inkPrimary, action: .copy),
-        ActionSlot(rect: CGRect(x: 142, y: 2, width: 25, height: 24), symbol: "square.and.arrow.down",
+        ActionSlot(rect: CGRect(x: 132, y: 2, width: 24, height: 22), symbol: "square.and.arrow.down",
                    tip: L("保存到默认目录 (⌘S · 按住 ⇧ 点击另存为)"), tint: MSnipUITheme.inkPrimary, action: .save),
-        ActionSlot(rect: CGRect(x: 168, y: 2, width: 24, height: 24), symbol: "xmark",
+        ActionSlot(rect: CGRect(x: 156, y: 2, width: 24, height: 22), symbol: "xmark",
                    tip: L("关闭贴图 (Esc / 双击空白处)"), tint: MSnipUITheme.danger, action: .close)
     ]
 
@@ -562,14 +563,14 @@ final class PinHoverBarView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        MSnipUITheme.drawPorcelainBar(ctx: ctx, bounds: bounds, radius: 8.5)
+        MSnipUITheme.drawPorcelainBar(ctx: ctx, bounds: bounds, radius: 8.0)
         ctx.setFillColor(MSnipUITheme.borderHairline.cgColor)
-        ctx.fill(CGRect(x: 34.5, y: 6, width: 1, height: bounds.height - 12))
+        ctx.fill(CGRect(x: 32.5, y: 5, width: 1, height: bounds.height - 10))
 
         for (i, s) in slots.enumerated() {
             let hov = (hoveredIdx == i) || (i == 0 && isDraggingPin)
             ToolbarView.drawButtonBg(ctx: ctx, rect: s.rect, active: i == 0 && isDraggingPin, hovered: hov)
-            ToolbarView.drawSymbol(s.symbol, in: s.rect, alpha: 0.94, tint: s.tint)
+            ToolbarView.drawSymbol(s.symbol, in: s.rect, pointSize: 11.5, alpha: 0.94, tint: s.tint)
         }
     }
 }

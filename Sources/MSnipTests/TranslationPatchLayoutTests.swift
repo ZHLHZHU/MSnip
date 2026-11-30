@@ -38,4 +38,37 @@ func testTranslationPatchLayout() {
     let tight = CGRect(x: 0, y: 0, width: 130, height: 90)
     let clipped = TranslationPatchLayout.grow(source, within: tight, avoiding: [], step: 4, isBlank: allBlank, heightNeeded: need)
     check(tight.contains(clipped), "扩展后不能超出选区：\(clipped)")
+
+    // 靠右下角导致右+下空间不足时，向左/向上借用纯底色空白处
+    let cornerBounds = CGRect(x: 0, y: 0, width: 220, height: 140)
+    let cornerSrc = CGRect(x: 110, y: 76, width: 100, height: 60)
+    let cornerGrown = TranslationPatchLayout.grow(cornerSrc, within: cornerBounds, avoiding: [], step: 4, isBlank: allBlank, heightNeeded: need)
+    check(cornerGrown.minX < cornerSrc.minX && cornerBounds.contains(cornerGrown), "右下角放不下时应向左借用纯底色空白：\(cornerGrown)")
+
+    // 单段宽敞选区：向四周空白舒展但不覆盖旁边非底色图片
+    let sidePic = CGRect(x: 0, y: 0, width: 40, height: 300)
+    let expanded = TranslationPatchLayout.expandIntoBlankCanvas(
+        CGRect(x: 120, y: 100, width: 140, height: 40),
+        within: bounds,
+        step: 4,
+        isBlank: { !$0.intersects(sidePic) }
+    )
+    check(expanded.minX >= sidePic.maxX + 2 && expanded.maxX >= bounds.maxX - 4 && expanded.height > 180,
+          "单段舒展应充分利用选区空白并避开非底色图片：\(expanded)")
+
+    // 自适应字号：宽敞框允许大幅放大、极矮小框不再被二次折扣压死且内边距自动收紧
+    let roomyRange = TranslationPatchLayout.adaptiveFontRange(boxSize: CGSize(width: 800, height: 240), baseLineHeight: 28, scale: 2.0, isSingleBlock: true)
+    check(roomyRange.maxPt >= 80 && roomyRange.minPt == 12.0, "单段宽敞框应允许放大阅读且保留 6pt 下限：\(roomyRange)")
+    let tinyRange = TranslationPatchLayout.adaptiveFontRange(boxSize: CGSize(width: 148, height: 27), baseLineHeight: 24, scale: 2.0, isSingleBlock: true)
+    check(tinyRange.maxPt == 27, "极矮单行框上限应直接等于真实文本框高度而非再打七折：\(tinyRange)")
+    let tinyInsets = TranslationPatchLayout.adaptiveTextInsets(for: CGSize(width: 154, height: 29), scale: 2.0, isSingleBlock: true)
+    let roomyInsets = TranslationPatchLayout.adaptiveTextInsets(for: CGSize(width: 600, height: 200), scale: 2.0, isSingleBlock: true)
+    check(tinyInsets.dy < roomyInsets.dy && tinyInsets.dx < roomyInsets.dx, "小框内边距应比大框更紧凑以把空间留给字形")
+    let multiRange = TranslationPatchLayout.adaptiveFontRange(boxSize: CGSize(width: 400, height: 160), baseLineHeight: 26, scale: 2.0, isSingleBlock: false)
+    check(multiRange.maxPt > 26 * 0.82 && multiRange.maxPt < roomyRange.maxPt, "多段页面允许适度放大但保持段落协调：\(multiRange)")
+    let solved = TranslationPatchLayout.bestFittingFontSize(minPt: 12, maxPt: 52, fits: { $0 <= 33.4 })
+    check(abs(solved - 33.4) < 0.25, "二分字号应精确逼近最大可容纳字号：\(solved)")
+    let tightSp = TranslationPatchLayout.adaptiveLineSpacing(pointSize: 14, baseLineHeight: 32, scale: 2.0)
+    let airySp = TranslationPatchLayout.adaptiveLineSpacing(pointSize: 32, baseLineHeight: 32, scale: 2.0)
+    check(tightSp / 14 < airySp / 32, "字号被迫缩小时行距比例应同步收紧把空间留给字形")
 }

@@ -199,6 +199,10 @@ func testV031Features() {
     check(PinHoverGeometry.isPointInHoverZone(point: CGPoint(x: 420, y: 658), pinFrame: topPin, barFrame: belowBar, isBarVisible: true),
           "下置悬浮条的 5pt 桥接走廊同样应无缝衔接")
 
+    let fullPin = CGRect(x: 10, y: 10, width: 1420, height: 855) // 占满屏幕上下无外置空间
+    let insetBar = PinHoverGeometry.hoverBarFrame(anchoringTo: fullPin, barSize: barSz, visibleBounds: vf)
+    check(insetBar.minY >= 800 && insetBar.maxX == 1422, "占满屏幕的大贴图应将悬浮条内收于右上角内侧而非跳至屏幕底边，实际: \(insetBar)")
+
     check(PinHoverGeometry.isWindowUncovered(pinWindowNumber: 101, topWindowNumber: 101, belowPinWindowNumber: 55),
           "顶层窗口就是贴图自身时应判定未被遮挡")
     check(PinHoverGeometry.isWindowUncovered(pinWindowNumber: 101, topWindowNumber: 55, belowPinWindowNumber: 55),

@@ -13,6 +13,21 @@ func testTranslationConfigAndModels() {
     let jaPair = TranslationTargetLang.resolve(target: .autoZhEn, sampleText: "スクリーンショットのテキストを翻訳します")
     check(jaPair.sourceApple == "ja" && jaPair.concreteTarget == .zhHans, "日文假名原文应识别为 ja 并译为简体中文")
 
+    check(
+        TranslationTargetLang.normalizedForLanguageDetection("g `CollageQuickLook`") == "g Collage Quick Look",
+        "驼峰代码标识符与反引号应拆分为自然英文单词供语种识别"
+    )
+    check(
+        TranslationTargetLang.normalizedForLanguageDetection("HTTPRequest_handler") == "HTTP Request handler",
+        "连续大写缩写与下划线应正确拆分"
+    )
+    check(
+        TranslationTargetLang.isASCIIOnlyLatinText("g `CollageQuickLook`")
+            && !TranslationTargetLang.isASCIIOnlyLatinText("Bonjour, ça va ?")
+            && !TranslationTargetLang.isASCIIOnlyLatinText("中文测试"),
+        "纯 ASCII 拉丁文本判定应区分含重音欧语与中文"
+    )
+
     // 2) OpenAI 兼容端点智能补全
     check(
         TranslationSettingsConfig.resolveChatCompletionsURL("https://api.deepseek.com")?.absoluteString
@@ -37,7 +52,7 @@ func testTranslationConfigAndModels() {
     defer { try? FileManager.default.removeItem(at: tmpURL) }
 
     var cfg = TranslationSettingsConfig()
-    check(cfg.resolvedActiveProfile?.kind == .appleNative, "开箱默认主引擎应为免费的 macOS 原生离线翻译")
+    check(cfg.profiles.count == 1 && cfg.resolvedActiveProfile?.kind == .appleNative, "开箱默认只应保留免费的 macOS 原生离线翻译")
     cfg.targetLang = .en
     cfg.save(to: tmpURL)
 
@@ -48,7 +63,10 @@ func testTranslationConfigAndModels() {
 
     // 5) 钥匙串加密隔离存储：开启后本地 JSON 自动脱敏清空 API Key，加载时透明回填，关闭时无损迁回
     let vault = MemoryCredentialStore()
-    var secureCfg = TranslationSettingsConfig()
+    var secureCfg = TranslationSettingsConfig(profiles: [
+        TranslationProviderProfile.makePreset(.appleNative),
+        TranslationProviderProfile.makePreset(.openAICompatible, llmPreset: .zhipuFree)
+    ])
     secureCfg.preferKeychainStorage = true
     secureCfg.profiles[1].apiKey = "sk-secret-zhipu-999"
     secureCfg.save(to: tmpURL, secretStore: vault)

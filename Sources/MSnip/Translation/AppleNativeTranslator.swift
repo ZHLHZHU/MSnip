@@ -14,6 +14,7 @@ enum AppleNativeTranslator {
     enum NativeError: LocalizedError {
         case unsupportedOS
         case unsupportedPair(String)
+        case languagePackNotInstalled(String, String)
         case timedOutOrCancelled
 
         var errorDescription: String? {
@@ -22,6 +23,8 @@ enum AppleNativeTranslator {
                 return L("macOS 原生离线翻译需要 macOS 15.0 及以上系统，请切换大模型或云翻译接口")
             case .unsupportedPair(let pair):
                 return L("系统暂不支持该语种组合 (%@) 的离线翻译", pair)
+            case .languagePackNotInstalled(let src, let dst):
+                return L("未安装 %@ → %@ 离线语言包（可在系统设置 › 通用 › 语言与地区 › 翻译语言 中下载，或切换大模型/云翻译）", src, dst)
             case .timedOutOrCancelled:
                 return L("离线语言包未完成下载或已取消（可在系统设置 › 通用 › 语言与地区 › 翻译语言 中下载）")
             }
@@ -73,13 +76,26 @@ enum AppleNativeTranslator {
         if #available(macOS 15.0, *) {
             let combinedSample = lines.joined(separator: "\n")
             let pair = detectLanguagePair(sample: combinedSample, target: target)
-            let srcLang = Locale.Language(identifier: pair.sourceID)
-            let dstLang = Locale.Language(identifier: pair.targetID)
+            var srcID = pair.sourceID
+            let dstID = pair.targetID
+            var srcLang = Locale.Language(identifier: srcID)
+            let dstLang = Locale.Language(identifier: dstID)
 
             let avail = LanguageAvailability()
-            let status = await avail.status(from: srcLang, to: dstLang)
+            var status = await avail.status(from: srcLang, to: dstLang)
+            // 纯 ASCII/代码片段或低置信度拉丁短文本被 NLLanguageRecognizer 误判为未安装的欧洲小语种（如 nl/da）时，优先回落至已安装的 en 模型
+            if status != .installed && srcID != "en" && dstID != "en",
+               (TranslationTargetLang.isASCIIOnlyLatinText(combinedSample)
+                || (pair.scriptGuess == "en" && pair.confidence < 0.85)) {
+                let enLang = Locale.Language(identifier: "en")
+                if await avail.status(from: enLang, to: dstLang) == .installed {
+                    srcID = "en"
+                    srcLang = enLang
+                    status = .installed
+                }
+            }
             if status == .unsupported {
-                throw NativeError.unsupportedPair("\(pair.sourceID) → \(pair.targetID)")
+                throw NativeError.unsupportedPair("\(srcID) → \(dstID)")
             }
 
             let requests = lines.enumerated().map { idx, txt in
@@ -90,6 +106,8 @@ enum AppleNativeTranslator {
             return try await translateViaDownloadBridge(
                 src: srcLang,
                 dst: dstLang,
+                srcID: srcID,
+                dstID: dstID,
                 requests: requests,
                 original: lines,
                 needsDownload: (status != .installed),
@@ -100,12 +118,15 @@ enum AppleNativeTranslator {
         throw NativeError.unsupportedOS
     }
 
-    private static func detectLanguagePair(sample: String, target: TranslationTargetLang) -> (sourceID: String, targetID: String) {
+    private static func detectLanguagePair(sample: String, target: TranslationTargetLang) -> (sourceID: String, targetID: String, scriptGuess: String, confidence: Double) {
         let resolved = TranslationTargetLang.resolve(target: target, sampleText: sample)
+        let normalized = TranslationTargetLang.normalizedForLanguageDetection(String(sample.prefix(600)))
         let recognizer = NLLanguageRecognizer()
-        recognizer.processString(String(sample.prefix(600)))
+        recognizer.processString(normalized.isEmpty ? String(sample.prefix(600)) : normalized)
         var src = resolved.sourceApple
+        var confidence: Double = 1.0
         if let dom = recognizer.dominantLanguage, dom != .undetermined {
+            confidence = recognizer.languageHypotheses(withMaximum: 1)[dom] ?? 0.0
             switch dom {
             case .simplifiedChinese:  src = "zh-Hans"
             case .traditionalChinese: src = "zh-Hant"
@@ -118,7 +139,7 @@ enum AppleNativeTranslator {
         } else if src == dst {
             src = (dst == "en") ? "zh-Hans" : "en"
         }
-        return (src, dst)
+        return (src, dst, resolved.sourceApple, confidence)
     }
 
     #if canImport(Translation)
@@ -143,6 +164,8 @@ enum AppleNativeTranslator {
     private static func translateViaDownloadBridge(
         src: Locale.Language,
         dst: Locale.Language,
+        srcID: String,
+        dstID: String,
         requests: [TranslationSession.Request],
         original: [String],
         needsDownload: Bool,
@@ -151,7 +174,11 @@ enum AppleNativeTranslator {
         var tempHelperPanel: NSPanel?
         let containerView: NSView
         let isShieldingHost = (hostWindow?.level.rawValue ?? 0) >= NSWindow.Level.screenSaver.rawValue
-        if let content = hostWindow?.contentView, !(needsDownload && isShieldingHost) {
+        // 全屏冻结截图覆盖层位于 CGShieldingWindowLevel，会完全遮住系统语言包下载弹窗；直接快速报错提示，绝不卡死等待 90 秒
+        if needsDownload && isShieldingHost {
+            throw NativeError.languagePackNotInstalled(srcID, dstID)
+        }
+        if let content = hostWindow?.contentView {
             containerView = content
         } else {
             let vf = NSScreen.main?.visibleFrame ?? NSScreen.screens.first?.visibleFrame ?? NSRect(x: 200, y: 200, width: 800, height: 600)

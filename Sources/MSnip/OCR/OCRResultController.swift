@@ -32,6 +32,19 @@ final class OCRFloatingWindow: NSPanel {
     }
 }
 
+/// 原位识字 / 静默识字 / 原位翻译切换至双栏对照窗时携带的已计算结果，直接复用以避免二次 OCR 或二次翻译请求
+struct OCRDualPaneSeed {
+    var appleOutput: OCRRecognitionOutput?
+    var nonAppleOutcome: VisionLLMOCROutcome?
+    var nonAppleEngine: OCREngineKind?
+    var fallbackWarning: String?
+    var sourceTextOverride: String?
+    var preTranslatedText: String?
+    var preTranslatedProvider: String?
+    var preTranslatedTargetLang: TranslationTargetLang?
+    var preTranslatedEngineID: UUID?
+}
+
 /// 左图（原生 Live Text 实况划词）+ 右文（可编辑原文 + 流式多引擎译文对照 / 二维码提取）窗口控制器
 @MainActor
 final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate {
@@ -75,19 +88,21 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
     var exactCodeMode: Bool = false; var isTranslationActive: Bool = false; var lastTranslationFailed: Bool = false
     var selectedOCREngine: OCREngineKind = .appleVision; var rawNonAppleText: String?; var nonAppleQRPayloads: [String] = []
     var selectedEngineID: UUID?; var selectedTargetLang: TranslationTargetLang?
+    var lastTranslatedSignature: String?
     var translationTask: Task<Void, Never>?; var visionOCRTask: Task<Void, Never>?
     var ocrConfigObserver: NSObjectProtocol?; var appearanceObserver: NSObjectProtocol?; var userEditedManually = false
     var editorFontSize: CGFloat = 13.5; var requestToken: UInt64 = 0; var translationToken: UInt64 = 0
 
-    func present(cgImage: CGImage, scaleFactor: CGFloat, screen: NSScreen, autoTranslate: Bool = false, preRecognized: VisionLLMOCROutcome? = nil) {
+    func present(cgImage: CGImage, scaleFactor: CGFloat, screen: NSScreen, autoTranslate: Bool = false, seed: OCRDualPaneSeed? = nil) {
         self.requestToken &+= 1; self.translationToken &+= 1
         let token = self.requestToken
         translationTask?.cancel(); visionOCRTask?.cancel()
         self.currentCGImage = cgImage; self.currentScale = max(1.0, scaleFactor); self.currentScreen = screen
         self.currentOutput = nil; self.rawNonAppleText = nil; self.nonAppleQRPayloads = []
         self.userEditedManually = false; self.isTranslationActive = autoTranslate; self.lastTranslationFailed = false
-        self.selectedEngineID = nil; self.selectedTargetLang = nil
-        self.selectedOCREngine = OCRRecognitionConfig.load().engineKind
+        self.selectedEngineID = seed?.preTranslatedEngineID; self.selectedTargetLang = seed?.preTranslatedTargetLang
+        self.lastTranslatedSignature = nil
+        self.selectedOCREngine = seed?.nonAppleEngine ?? OCRRecognitionConfig.load().engineKind
         if autoTranslate { self.layoutMode = .mergeParagraphs }
 
         ensureWindowCreated()
@@ -132,11 +147,39 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
         ResultWindowChrome.alignTrafficLights(in: win, barHeight: 42)
 
         let targetImg = cgImage
-        if let pre = preRecognized {
-            applyPreRecognizedOutcome(pre, on: targetImg, token: token)
+        if let seed {
+            applyDualPaneSeed(seed, on: targetImg, token: token)
         } else {
             runOCRPass(on: targetImg, token: token)
         }
+    }
+
+    private func applyDualPaneSeed(_ seed: OCRDualPaneSeed, on image: CGImage, token: UInt64) {
+        if isTranslationActive, let translated = seed.preTranslatedText, let source = seed.sourceTextOverride {
+            rawNonAppleText = source
+            textView.string = source
+            transTextView.string = translated
+            lastTranslatedSignature = currentTranslationSignature()
+            statusBadgeLabel.stringValue = "✓ \(seed.preTranslatedProvider ?? L("离线翻译"))"
+            statusBadgeLabel.textColor = MSnipUITheme.success
+            updateStatsLabel(); relayoutContent()
+            attachLiveTextAndBarcodes(for: image, token: token)
+            return
+        }
+        if let pre = seed.nonAppleOutcome {
+            applyPreRecognizedOutcome(pre, on: image, token: token)
+            return
+        }
+        if let output = seed.appleOutput {
+            applyRecognitionOutput(output, fallbackWarning: seed.fallbackWarning, skipAutoCopy: true)
+            if let live = output.liveAnalysisObject {
+                liveImageView?.applyPrecomputedAnalysis(live, highlightBlocks: highlightButton.isToggledOn)
+            } else {
+                attachLiveTextOnly(for: image, token: token)
+            }
+            return
+        }
+        runOCRPass(on: image, token: token)
     }
 
     func toggleExactCodeMode() {
@@ -155,7 +198,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
         runSelectedOCREngine(on: image, token: token)
     }
 
-    func applyRecognitionOutput(_ output: OCRRecognitionOutput, fallbackWarning: String? = nil) {
+    func applyRecognitionOutput(_ output: OCRRecognitionOutput, fallbackWarning: String? = nil, skipAutoCopy: Bool = false) {
         self.currentOutput = output; self.rawNonAppleText = nil
         if output.isEmpty {
             statusBadgeLabel.stringValue = fallbackWarning ?? L("未识别到文字或二维码")
@@ -169,12 +212,13 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
 
         if !isTranslationActive {
             let autoClip = output.initialClipboardText
-            if ocrAutoCopyProvider?() ?? true { ClipboardAndSave.copyText(autoClip) }
+            let didAutoCopy = !skipAutoCopy && (ocrAutoCopyProvider?() ?? true)
+            if didAutoCopy { ClipboardAndSave.copyText(autoClip) }
             if let warn = fallbackWarning {
                 statusBadgeLabel.stringValue = warn
                 statusBadgeLabel.textColor = MSnipUITheme.warning
             } else {
-                statusBadgeLabel.stringValue = (ocrAutoCopyProvider?() ?? true) ? L("✓ 已自动复制 · %@ 字", autoClip.count) : L("✓ 识别完成 · %@ 字", autoClip.count)
+                statusBadgeLabel.stringValue = didAutoCopy ? L("✓ 已自动复制 · %@ 字", autoClip.count) : L("✓ 识别完成 · %@ 字", autoClip.count)
                 statusBadgeLabel.textColor = MSnipUITheme.success
             }
         }
@@ -276,7 +320,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
         translationTask?.cancel(); translationTask = nil; visionOCRTask?.cancel(); visionOCRTask = nil
         if let obs = ocrConfigObserver { NotificationCenter.default.removeObserver(obs); ocrConfigObserver = nil }
         if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs); appearanceObserver = nil }
-        currentCGImage = nil; currentScreen = nil; currentOutput = nil
+        currentCGImage = nil; currentScreen = nil; currentOutput = nil; lastTranslatedSignature = nil
         liveImageView?.clearAll()
         textView?.string = ""; transTextView?.string = ""
         window?.delegate = nil; window?.contentView = nil; window = nil
@@ -381,6 +425,7 @@ extension OCRResultController {
         let imgWell = NSView()
         imgWell.wantsLayer = true
         imgWell.layer?.cornerRadius = 8
+        imgWell.layer?.cornerCurve = .continuous
         imgWell.identifier = NSUserInterfaceItemIdentifier("ImgWell")
         leftCard.addSubview(imgWell)
 
@@ -394,6 +439,7 @@ extension OCRResultController {
         qrBannerBox = NSView()
         qrBannerBox.wantsLayer = true
         qrBannerBox.layer?.cornerRadius = 8
+        qrBannerBox.layer?.cornerCurve = .continuous
         qrValueLabel = makeLabel("", size: 11.5, weight: .semibold, color: ResultTheme.inkPrimary)
         qrValueLabel.lineBreakMode = .byTruncatingMiddle
         qrBannerBox.addSubview(qrValueLabel)

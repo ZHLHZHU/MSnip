@@ -441,6 +441,7 @@ final class GeekInputBox: NSView, NSViewToolTipOwner {
         wantsLayer = true
         layer?.backgroundColor = GeekTheme.inputBg.cgColor
         layer?.cornerRadius = 7.5
+        layer?.cornerCurve = .continuous
         layer?.borderWidth = 1.0
         layer?.borderColor = GeekTheme.border.cgColor
 

@@ -1541,10 +1541,9 @@
 "打开发布页并复制升级命令 %@" = "Open the release page and copy the upgrade command %@";
 "打开发布页下载新版本" = "Open the release page to download the new version";
 
-/* MSnip/Translation/SettingsGeneralTab.swift: updates */
-"每天最多向 GitHub 查询一次最新版本号（只读取公开的发布信息，请求中仅含 MSnip 版本号），有新版本时在菜单栏菜单顶部提示" = "Checks GitHub for the latest version at most once a day. It reads only public release information, and the request contains nothing but the MSnip version. When a new version is out, it appears at the top of the menu bar menu";
-"自动检查更新" = "Check for updates automatically";
-"立即检查" = "Check Now";
-"马上向 GitHub 查询一次最新版本" = "Check GitHub for the latest version now";
+/* MSnip/Settings/GeekSettingsTheme.swift: brand version & updates */
 "点击检查更新" = "Click to check for updates";
+"发现新版本 v%@ · 点击更新" = "Version v%@ available · Click to update";
+"有新版本 v%@" = "Version v%@ available";
+"未安装 %@ → %@ 离线语言包（可在系统设置 › 通用 › 语言与地区 › 翻译语言 中下载，或切换大模型/云翻译）" = "Offline language pack (%@ → %@) isn't installed yet. Download it in System Settings › General › Language & Region › Translation Languages, or switch to a cloud/LLM service";
 "关闭设置" = "Close Settings";

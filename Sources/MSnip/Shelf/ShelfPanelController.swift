@@ -232,7 +232,7 @@ final class ShelfPanelController {
 
         let ev = NSVisualEffectView(frame: initRect)
         ev.material = .popover; ev.blendingMode = .behindWindow; ev.state = .active
-        ev.wantsLayer = true; ev.layer?.cornerRadius = 14; ev.layer?.masksToBounds = true; ev.layer?.borderWidth = 0.75
+        ev.wantsLayer = true; ev.layer?.cornerRadius = 14; ev.layer?.cornerCurve = .continuous; ev.layer?.masksToBounds = true; ev.layer?.borderWidth = 0.75
 
         let root = ShelfClotheslineView(frame: initRect)
         root.onPointerMoved = { [weak self] in self?.syncHoverWithCurrentMouse() }

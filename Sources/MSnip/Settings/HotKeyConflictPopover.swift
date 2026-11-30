@@ -295,7 +295,7 @@ extension HotKeyConflictPopover {
         let priorityActive = cfg.hotKeysEnabled && cfg.forcePriorityHotKeys && (isPriorityActiveProvider?() ?? false)
         if pendingFixes.count >= 2 && !priorityActive {
             let bar = GeekFlippedView(frame: NSRect(x: 14, y: y, width: W - 28, height: 38))
-            bar.wantsLayer = true; bar.layer?.cornerRadius = 8.5
+            bar.wantsLayer = true; bar.layer?.cornerRadius = 8.5; bar.layer?.cornerCurve = .continuous
             bar.layer?.backgroundColor = GeekTheme.amber.withAlphaComponent(0.11).cgColor
             bar.layer?.borderWidth = 1.0; bar.layer?.borderColor = GeekTheme.amber.withAlphaComponent(0.32).cgColor
             let tip = NSTextField(labelWithString: L("已为 %@ 项冲突热键计算互不重复的零冲突替代键", pendingFixes.count))
@@ -491,6 +491,7 @@ enum HotKeyConflictProbeStage {
             let card = GeekFlippedView(frame: NSRect(x: 14, y: y, width: W - 28, height: 82))
             card.wantsLayer = true
             card.layer?.cornerRadius = 10.0
+            card.layer?.cornerCurve = .continuous
             card.layer?.backgroundColor = res.color.withAlphaComponent(0.10).cgColor
             card.layer?.borderWidth = 1.0
             card.layer?.borderColor = res.color.withAlphaComponent(0.40).cgColor
@@ -539,7 +540,7 @@ enum HotKeyConflictProbeStage {
 
             for item in history.dropFirst().prefix(4) {
                 let row = GeekHoverRowView(frame: NSRect(x: 14, y: y, width: W - 28, height: 32))
-                row.wantsLayer = true; row.layer?.cornerRadius = 6.5
+                row.wantsLayer = true; row.layer?.cornerRadius = 6.5; row.layer?.cornerCurve = .continuous
                 row.toolTip = "\(item.title)\n\(item.detail)"
                 row.addSubview(PopoverStatusDot(color: item.color, frame: NSRect(x: 6, y: 0, width: 12, height: 32)))
                 let lbl = NSTextField(labelWithString: item.title)
@@ -573,6 +574,7 @@ private final class ProbeStageIconView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 9.0
+        layer?.cornerCurve = .continuous
         layer?.backgroundColor = tint.withAlphaComponent(0.14).cgColor
         layer?.borderWidth = 1.0
         layer?.borderColor = tint.withAlphaComponent(0.35).cgColor

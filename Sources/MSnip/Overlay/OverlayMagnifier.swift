@@ -50,8 +50,8 @@ final class OverlayMagnifierLayerView: NSView {
         let loupeH = CGFloat(OverlayView.loupeRows) * OverlayView.loupeCell
         cardLayer.frame = CGRect(origin: .zero, size: sz)
         cardLayer.cornerRadius = 8
+        cardLayer.cornerCurve = .continuous
         cardLayer.masksToBounds = true
-        cardLayer.backgroundColor = MSnipUITheme.cardBg.cgColor
         root.addSublayer(cardLayer)
 
         patchLayer.frame = Self.topRect(0, 0, sz.width, loupeH)
@@ -68,11 +68,9 @@ final class OverlayMagnifierLayerView: NSView {
 
         swatchLayer.frame = Self.topRect(34, loupeH + 19.5, 10, 10)
         swatchLayer.borderWidth = 1.0
-        swatchLayer.borderColor = MSnipUITheme.borderStrong.cgColor
         cardLayer.addSublayer(swatchLayer)
 
         dividerLayer.frame = Self.topRect(10, round(loupeH + 35), sz.width - 20, 1)
-        dividerLayer.backgroundColor = MSnipUITheme.borderHairline.cgColor
         cardLayer.addSublayer(dividerLayer)
 
         legendLayer.frame = Self.topRect(0, round(loupeH + 37), sz.width, 46)
@@ -80,14 +78,36 @@ final class OverlayMagnifierLayerView: NSView {
 
         borderLayer.frame = CGRect(origin: .zero, size: sz)
         borderLayer.cornerRadius = 8
+        borderLayer.cornerCurve = .continuous
         borderLayer.borderWidth = 1.0
-        borderLayer.borderColor = MSnipUITheme.borderStrong.cgColor
         borderLayer.backgroundColor = nil
         root.addSublayer(borderLayer)
+        syncAppearanceLayers()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncAppearanceLayers()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        cachedReticleKey = ""
+        cachedLegendKey = ""
+        syncAppearanceLayers()
+    }
+
+    private func syncAppearanceLayers() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            cardLayer.backgroundColor = MSnipUITheme.cardBg.cgColor
+            swatchLayer.borderColor = MSnipUITheme.borderStrong.cgColor
+            dividerLayer.backgroundColor = MSnipUITheme.borderHairline.cgColor
+            borderLayer.borderColor = MSnipUITheme.borderStrong.cgColor
+        }
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -115,17 +135,26 @@ final class OverlayMagnifierLayerView: NSView {
             patchLayer.contents = patchCG
         }
 
-        let retKey = "\(eyedropperActive)|\(Int(s.rounded()))"
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let retKey = "\(eyedropperActive)|\(Int(s.rounded()))|\(isDark)"
         if retKey != cachedReticleKey {
             cachedReticleKey = retKey
             reticleLayer.contentsScale = s
-            reticleLayer.contents = Self.bakeReticleImage(scale: s, eyedropper: eyedropperActive)
+            var retImg: CGImage?
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                retImg = Self.bakeReticleImage(scale: s, eyedropper: eyedropperActive)
+            }
+            reticleLayer.contents = retImg
         }
 
-        let (readoutCG, swatchX) = Self.bakeReadoutImage(
-            width: OverlayView.loupeCardW, height: 34, scale: s,
-            coordText: coordText, useRelative: useRelative, colorText: colorText
-        )
+        var readoutCG: CGImage?
+        var swatchX: CGFloat = 40
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            (readoutCG, swatchX) = Self.bakeReadoutImage(
+                width: OverlayView.loupeCardW, height: 34, scale: s,
+                coordText: coordText, useRelative: useRelative, colorText: colorText
+            )
+        }
         readoutLayer.contentsScale = s
         readoutLayer.contents = readoutCG
 
@@ -133,10 +162,15 @@ final class OverlayMagnifierLayerView: NSView {
         swatchLayer.frame = Self.topRect(swatchX, loupeH + 19.5, 10, 10)
         swatchLayer.backgroundColor = color.cgColor
 
-        if legendKey != cachedLegendKey {
-            cachedLegendKey = legendKey
+        let fullLegendKey = "\(legendKey)|\(isDark)"
+        if fullLegendKey != cachedLegendKey {
+            cachedLegendKey = fullLegendKey
             legendLayer.contentsScale = s
-            legendLayer.contents = makeLegend()
+            var legImg: CGImage?
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                legImg = makeLegend()
+            }
+            legendLayer.contents = legImg
         }
     }
 
@@ -280,7 +314,8 @@ extension OverlayView {
         let origin = magnifierCardFrame(at: pt).origin
         let refMinX = useRelativeCoordinates ? Int(((selection ?? hoveredAutoRect)?.minX ?? 0) * snapshot.scaleFactor) : 0
         let refMinY = useRelativeCoordinates ? Int(((selection ?? hoveredAutoRect)?.minY ?? 0) * snapshot.scaleFactor) : 0
-        let key = "\(sample.px),\(sample.py)|\(refMinX),\(refMinY)|\(colorCopyFormat.rawValue)|\(useRelativeCoordinates)|\(eyedropperActive)|\(caliperActive)|\(optionPressed)|\(selection != nil)|\(magnifierVisibilityOverride == true)"
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let key = "\(sample.px),\(sample.py)|\(refMinX),\(refMinY)|\(colorCopyFormat.rawValue)|\(useRelativeCoordinates)|\(eyedropperActive)|\(caliperActive)|\(optionPressed)|\(selection != nil)|\(magnifierVisibilityOverride == true)|\(isDark)"
         if key == lastMagnifierKey {
             magnifierView.moveOnly(to: origin)
             return
@@ -295,7 +330,7 @@ extension OverlayView {
         let forceVisible = (selection != nil && magnifierVisibilityOverride == true)
         let kCopy = keyUpper(.copy), kCal = keyUpper(.caliper), kCoord = keyUpper(.copyCoord)
         let kRel = keyUpper(.backdropOrCoord), kMag = keyUpper(.toggleMagnifier)
-        let legendKey = "\(pickMode)|\(caliperActive)|\(useRelativeCoordinates)|\(forceVisible)|\(kCopy)\(kCal)\(kCoord)\(kRel)\(kMag)"
+        let legendKey = "\(pickMode)|\(caliperActive)|\(useRelativeCoordinates)|\(forceVisible)|\(kCopy)\(kCal)\(kCoord)\(kRel)\(kMag)|\(isDark)"
 
         magnifierView.updateGPU(
             origin: origin,

@@ -117,6 +117,46 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
         }
         return (sourceGuess, target)
     }
+
+    /// 供 `NLLanguageRecognizer` 使用的语种探测预处理：拆分驼峰标识符（如 `CollageQuickLook` → `Collage Quick Look`）并将反引号/下划线等代码分隔符转为空格，避免英文代码片段被误判为荷兰语/德语等未安装语种
+    public static func normalizedForLanguageDetection(_ text: String) -> String {
+        var out = ""
+        out.reserveCapacity(text.count + 16)
+        let chars = Array(text)
+        let codeDelims: Set<Character> = ["`", "_", "-", "/", ".", "(", ")", "[", "]", "{", "}", "=", ":", ";", "<", ">"]
+        var prevWasSpace = true
+        for i in chars.indices {
+            let ch = chars[i]
+            if codeDelims.contains(ch) || ch.isWhitespace {
+                if !prevWasSpace { out.append(" "); prevWasSpace = true }
+                continue
+            }
+            if i > 0, ch.isASCII && ch.isUppercase {
+                let prev = chars[i - 1]
+                let nextIsLower = (i + 1 < chars.count) && chars[i + 1].isASCII && chars[i + 1].isLowercase
+                if (prev.isASCII && prev.isLowercase) || (prev.isASCII && prev.isUppercase && nextIsLower) {
+                    if !prevWasSpace { out.append(" ") }
+                }
+            }
+            out.append(ch)
+            prevWasSpace = false
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 判断文本是否只含 ASCII 拉丁字母（无 CJK、西里尔、阿拉伯或法/德/西重音符号）；用于离线翻译遇到未安装的欧语误判时安全回落至已安装的英文模型
+    public static func isASCIIOnlyLatinText(_ text: String) -> Bool {
+        var hasASCIILetter = false
+        for scalar in text.unicodeScalars {
+            if scalar.value >= 128 && CharacterSet.letters.contains(scalar) {
+                return false
+            }
+            if (0x41...0x5A).contains(scalar.value) || (0x61...0x7A).contains(scalar.value) {
+                hasASCIILetter = true
+            }
+        }
+        return hasASCIILetter
+    }
 }
 
 /// 支持的 10 大类翻译协议族（完整涵盖 CC Switch 常见 4 大 LLM 接口格式 + 系统离线 + 主流云翻译）

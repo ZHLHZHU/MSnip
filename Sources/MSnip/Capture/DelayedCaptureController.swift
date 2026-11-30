@@ -52,6 +52,7 @@ final class DelayedCaptureController {
         p.backgroundColor = .clear
         p.hasShadow = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        AppAppearanceCoordinator.bindFloatingPanelAppearance(p)
         p.contentView = view
         p.orderFrontRegardless()
 

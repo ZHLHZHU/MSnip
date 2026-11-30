@@ -429,6 +429,7 @@ extension OverlayView {
     func applyTextFieldVisualStyle() {
         guard let field = textField else { return }
         field.font = NSFont.systemFont(ofSize: style.fontSize, weight: .semibold)
+        field.layer?.cornerCurve = .continuous
         if style.textCapsule {
             let luma = 0.299 * Double(style.color.r) + 0.587 * Double(style.color.g) + 0.114 * Double(style.color.b)
             field.backgroundColor = NSColor(cgColor: style.color.cgColor) ?? .systemRed

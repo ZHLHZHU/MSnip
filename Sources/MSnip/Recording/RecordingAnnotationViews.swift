@@ -308,6 +308,7 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
         tf.focusRingType = .none
         tf.wantsLayer = true
         tf.layer?.cornerRadius = 8
+        tf.layer?.cornerCurve = .continuous
         tf.layer?.borderWidth = 1.2
         tf.placeholderString = L("输入文字，回车确认…")
         tf.delegate = self
@@ -654,7 +655,7 @@ final class RecordingAnnotationBarView: NSView {
             x += 30
             list.append(HitSlot(rect: rect, tip: tooltip(for: tool), enabled: true, action: .selectTool(tool)) { ctx, r, hov in
                 ToolbarView.drawButtonBg(ctx: ctx, rect: r, active: active, hovered: hov)
-                GeekTheme.drawSymbol(sym, pointSize: 13.0, weight: .medium, in: r, alpha: 0.95, tint: active ? MSnipUITheme.accent : MSnipUITheme.inkPrimary)
+                GeekTheme.drawSymbol(sym, pointSize: 11.8, weight: .medium, in: r, alpha: 0.95, tint: active ? MSnipUITheme.accent : MSnipUITheme.inkPrimary)
             })
         }
 
@@ -711,7 +712,7 @@ final class RecordingAnnotationBarView: NSView {
                 let side: CGFloat = sel ? 13.5 : (hov ? 12.5 : 11.2)
                 let sw = CGRect(x: r.midX - side * 0.5, y: r.midY - side * 0.5, width: side, height: side)
                 ctx.setFillColor(color.cgColor); ctx.fillEllipse(in: sw)
-                ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.22).cgColor); ctx.setLineWidth(1.0); ctx.strokeEllipse(in: sw)
+                ctx.setStrokeColor(MSnipUITheme.borderStrong.cgColor); ctx.setLineWidth(1.0); ctx.strokeEllipse(in: sw)
                 if sel {
                     ctx.setStrokeColor(MSnipUITheme.accent.cgColor); ctx.setLineWidth(1.8)
                     ctx.strokeEllipse(in: sw.insetBy(dx: -2.1, dy: -2.1))
@@ -732,7 +733,7 @@ final class RecordingAnnotationBarView: NSView {
             x += 30
             list.append(HitSlot(rect: rect, tip: tip, enabled: enabled, action: act) { ctx, r, hov in
                 ToolbarView.drawButtonBg(ctx: ctx, rect: r, active: false, hovered: hov && enabled)
-                GeekTheme.drawSymbol(sym, pointSize: 12.5, weight: .medium, in: r, alpha: enabled ? 0.94 : 0.28, tint: tint)
+                GeekTheme.drawSymbol(sym, pointSize: 11.8, weight: .medium, in: r, alpha: enabled ? 0.94 : 0.28, tint: tint)
             })
         }
 

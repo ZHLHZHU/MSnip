@@ -309,7 +309,7 @@ extension LatexResultController {
 
         leftCard = makeCard()
         imgWell = NSView(); imgWell.wantsLayer = true
-        imgWell.layer?.cornerRadius = 8
+        imgWell.layer?.cornerRadius = 8; imgWell.layer?.cornerCurve = .continuous
         leftCard.addSubview(imgWell)
         imageView = NSImageView(); imageView.imageScaling = .scaleProportionallyDown
         leftCard.addSubview(imageView)
@@ -324,7 +324,7 @@ extension LatexResultController {
         rightCard.addSubview(previewView)
 
         noticeBanner = NSView(); noticeBanner.wantsLayer = true
-        noticeBanner.layer?.cornerRadius = 7
+        noticeBanner.layer?.cornerRadius = 7; noticeBanner.layer?.cornerCurve = .continuous
         noticeLabel = makeLabel("", size: 11, weight: .medium, color: ResultTheme.inkPrimary)
         noticeLabel.lineBreakMode = .byTruncatingTail
         noticeBanner.addSubview(noticeLabel)
@@ -343,7 +343,7 @@ extension LatexResultController {
 
         codeScrollView = NSScrollView(); codeScrollView.drawsBackground = false; codeScrollView.borderType = .noBorder
         codeScrollView.hasVerticalScroller = true; codeScrollView.hasHorizontalScroller = false; codeScrollView.autohidesScrollers = true; codeScrollView.scrollerStyle = .overlay; codeScrollView.horizontalScrollElasticity = .none
-        codeScrollView.wantsLayer = true; codeScrollView.layer?.backgroundColor = MSnipUITheme.subtleFill.cgColor; codeScrollView.layer?.cornerRadius = 8
+        codeScrollView.wantsLayer = true; codeScrollView.layer?.backgroundColor = MSnipUITheme.subtleFill.cgColor; codeScrollView.layer?.cornerRadius = 8; codeScrollView.layer?.cornerCurve = .continuous
         let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: 380, height: 180))
         tv.isVerticallyResizable = true; tv.isHorizontallyResizable = false; tv.autoresizingMask = [.width]
         tv.textContainer?.widthTracksTextView = true; tv.drawsBackground = false
@@ -477,6 +477,7 @@ final class LatexPreviewWebView: NSView, WKNavigationDelegate {
         wantsLayer = true
         layer?.backgroundColor = MSnipUITheme.cardSolid.cgColor
         layer?.cornerRadius = 8
+        layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
         layer?.borderColor = MSnipUITheme.borderHairline.cgColor
         layer?.masksToBounds = true

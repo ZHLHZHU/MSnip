@@ -303,7 +303,7 @@ It never uploads screenshots or collects data. MSnip has no account and no analy
 
 - when you configure a cloud translation, OCR or math service in Settings › Services and use it, requests go straight to the endpoint you entered;
 - when you open the math result window, it downloads a pinned, integrity-checked KaTeX script from jsDelivr to typeset formulas, without uploading anything; offline, it falls back to built-in MathML;
-- to check for updates: at most once a day it reads the latest public version number from GitHub, sending nothing but the MSnip version. When a new version is out, "Update to …" appears at the top of the menu. Click the version number at the top left of Settings to check any time, or turn off "Check for updates automatically" in Settings › General.
+- to check for updates: only when you open Settings (or click the version badge at the top left of Settings) does it read the latest public version number from GitHub, sending nothing but the MSnip version — no background polling while idle in the menu bar. When a new version is out, the top-left version badge lights up and "Update to …" appears at the top of the menu.
 
 To help with troubleshooting, MSnip keeps a local event and error-code log in `~/Library/Logs/MSnip` (no screenshots, recognized or translated text, keys or endpoints; about 1 MB at most). It only leaves your Mac if you click Copy Diagnostics in Settings › General.
 

@@ -237,7 +237,7 @@ public enum PinHoverGeometry {
             && point.y >= rect.minY && point.y <= rect.maxY
     }
 
-    /// 计算外置悬浮条在目标屏幕可见区内的锚定矩形（优先置顶右对齐，触顶自动翻至贴图下方）
+    /// 计算外置悬浮条在目标屏幕可见区内的锚定矩形（优先置顶右对齐，触顶翻至下方；大尺寸贴图上下均无空间时内收于右上角）
     public static func hoverBarFrame(
         anchoringTo pinFrame: CGRect,
         barSize: CGSize,
@@ -249,8 +249,15 @@ public enum PinHoverGeometry {
         let x = min(max(minX, round(pinFrame.maxX - barSize.width)), maxX)
         let aboveY = round(pinFrame.maxY + gap)
         let belowY = round(pinFrame.minY - barSize.height - gap)
-        let y = (aboveY + barSize.height <= vf.maxY - 2) ? aboveY : max(vf.minY + 4, belowY)
-        return CGRect(x: x, y: y, width: barSize.width, height: barSize.height)
+        if aboveY + barSize.height <= vf.maxY - 2 {
+            return CGRect(x: x, y: aboveY, width: barSize.width, height: barSize.height)
+        }
+        if belowY >= vf.minY + 4 {
+            return CGRect(x: x, y: belowY, width: barSize.width, height: barSize.height)
+        }
+        let insetX = min(max(minX, round(pinFrame.maxX - barSize.width - 8)), maxX)
+        let insetTopY = min(vf.maxY - barSize.height - 6, round(pinFrame.maxY - barSize.height - 8))
+        return CGRect(x: insetX, y: max(vf.minY + 6, insetTopY), width: barSize.width, height: barSize.height)
     }
 
     /// 贴图与悬浮条之间的窄桥接走廊（仅覆盖悬浮条下方/上方的 5pt 间隙，防止滑向操作条途中误隐藏）

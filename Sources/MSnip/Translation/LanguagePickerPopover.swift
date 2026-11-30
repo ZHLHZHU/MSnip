@@ -50,7 +50,7 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
         let vc = NSViewController()
         let root = PickerRootView(frame: NSRect(x: 0, y: 0, width: W, height: H))
         root.wantsLayer = true
-        root.layer?.backgroundColor = (dark ? GeekTheme.cardBg : MSnipUITheme.cardSolid).cgColor
+        root.layer?.backgroundColor = ResultTheme.cgColor(dark ? GeekTheme.cardBg : MSnipUITheme.cardSolid, dark: dark)
         vc.view = root
         popover.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         popover.contentSize = NSSize(width: W, height: H)
@@ -58,10 +58,11 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
 
         let searchBox = PickerRootView(frame: NSRect(x: 12, y: 12, width: W - 24, height: 34))
         searchBox.wantsLayer = true
-        searchBox.layer?.backgroundColor = (dark ? GeekTheme.inputBg : MSnipUITheme.subtleFill).cgColor
+        searchBox.layer?.backgroundColor = ResultTheme.cgColor(dark ? GeekTheme.inputBg : MSnipUITheme.subtleFill, dark: dark)
         searchBox.layer?.cornerRadius = 8.0
+        searchBox.layer?.cornerCurve = .continuous
         searchBox.layer?.borderWidth = 1.0
-        searchBox.layer?.borderColor = (dark ? GeekTheme.borderStrong : MSnipUITheme.borderStrong).cgColor
+        searchBox.layer?.borderColor = ResultTheme.cgColor(dark ? GeekTheme.borderStrong : MSnipUITheme.borderStrong, dark: dark)
         root.addSubview(searchBox)
 
         let iconView = PickerSymbolIcon(symbol: "magnifyingglass", tint: dark ? GeekTheme.inkSecondary : MSnipUITheme.inkSecondary)

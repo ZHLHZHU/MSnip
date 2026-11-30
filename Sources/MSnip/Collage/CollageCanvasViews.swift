@@ -15,7 +15,7 @@ struct CollageSourceItem {
 
 /// 拼图与 PDF 合并点阵暗房画布（微点阵舞台背景 + 悬停放大微标 + 点击大图预览 + 右键快捷进入标注编辑）
 final class CollagePreviewCanvasView: NSView {
-    var isPDFMode: Bool = false { didSet { if oldValue != isPDFMode { hoveredPDFIdx = nil; isHoveringCollage = false; needsDisplay = true } } }
+    var isPDFMode: Bool = false { didSet { if oldValue != isPDFMode { hoveredPDFIdx = nil; isHoveringCollage = false; hoveredEditPill = false; hoveredZoomPill = false; needsDisplay = true } } }
     var previewImage: CGImage? { didSet { needsDisplay = true } }
     var pdfPadPx: Int = 32 { didSet { if isPDFMode && oldValue != pdfPadPx { needsDisplay = true } } }
     var pdfPageItems: [CollageSourceItem] = [] { didSet { if isPDFMode { needsDisplay = true } } }
@@ -36,6 +36,8 @@ final class CollagePreviewCanvasView: NSView {
 
     private var isDragTargeted = false { didSet { if oldValue != isDragTargeted { needsDisplay = true } } }
     private var isHoveringCollage = false { didSet { if oldValue != isHoveringCollage { needsDisplay = true } } }
+    private var hoveredEditPill = false { didSet { if oldValue != hoveredEditPill { needsDisplay = true } } }
+    private var hoveredZoomPill = false { didSet { if oldValue != hoveredZoomPill { needsDisplay = true } } }
     private var hoveredPDFIdx: Int? { didSet { if oldValue != hoveredPDFIdx { needsDisplay = true } } }
     private var lastCollageRect: CGRect = .zero
     private var lastPDFPageRects: [(Int, CGRect)] = []
@@ -65,16 +67,35 @@ final class CollagePreviewCanvasView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if isPDFMode { isHoveringCollage = false; hoveredPDFIdx = lastPDFPageRects.first(where: { $0.1.contains(p) })?.0 }
-        else { hoveredPDFIdx = nil; isHoveringCollage = (previewImage != nil && lastCollageRect.contains(p)) }
+        if isPDFMode {
+            isHoveringCollage = false; hoveredEditPill = false; hoveredZoomPill = false
+            hoveredPDFIdx = lastPDFPageRects.first(where: { $0.1.contains(p) })?.0
+        } else {
+            hoveredPDFIdx = nil
+            let inside = (previewImage != nil && lastCollageRect.contains(p))
+            isHoveringCollage = inside
+            if inside, let pills = collageHoverPillRects(anchorRect: lastCollageRect) {
+                hoveredEditPill = pills.edit?.contains(p) ?? false
+                hoveredZoomPill = pills.zoom.contains(p)
+            } else {
+                hoveredEditPill = false; hoveredZoomPill = false
+            }
+        }
     }
 
-    override func mouseExited(with event: NSEvent) { isHoveringCollage = false; hoveredPDFIdx = nil }
+    override func mouseExited(with event: NSEvent) {
+        isHoveringCollage = false; hoveredEditPill = false; hoveredZoomPill = false; hoveredPDFIdx = nil
+    }
 
     override func mouseUp(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         if isPDFMode { if let hit = lastPDFPageRects.first(where: { $0.1.contains(p) }) { onInspectPDFPage?(hit.0) }; return }
-        if previewImage != nil && lastCollageRect.contains(p) { onInspectCollage?() }
+        guard previewImage != nil, lastCollageRect.contains(p) else { return }
+        if let editRect = collageHoverPillRects(anchorRect: lastCollageRect)?.edit, editRect.contains(p) {
+            onEditCollage?()
+            return
+        }
+        onInspectCollage?()
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -182,16 +203,45 @@ final class CollagePreviewCanvasView: NSView {
         ctx.setLineWidth(0.75); ctx.addPath(clip); ctx.strokePath()
         ctx.restoreGState()
 
-        if isHoveringCollage && dst.width >= 68 && dst.height >= 28 { drawZoomHintPill(in: ctx, anchorRect: dst) }
+        if isHoveringCollage, let pills = collageHoverPillRects(anchorRect: dst) {
+            if let editR = pills.edit {
+                drawActionHintPill(in: ctx, rect: editR, symbol: "pencil", label: L("编辑"),
+                                   fill: hoveredEditPill ? GeekTheme.accent.withAlphaComponent(0.92) : NSColor.black.withAlphaComponent(0.64))
+            }
+            drawActionHintPill(in: ctx, rect: pills.zoom, symbol: "magnifyingglass", label: L("大图"),
+                               fill: NSColor.black.withAlphaComponent(hoveredZoomPill ? 0.80 : 0.64))
+        }
+    }
+
+    private func collageHoverPillRects(anchorRect: CGRect) -> (edit: CGRect?, zoom: CGRect)? {
+        guard anchorRect.width >= 68, anchorRect.height >= 28 else { return nil }
+        let font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        let zoomW = max(52, ceil(GeekTheme.measureTextWidth(L("大图"), font: font)) + 26)
+        let zoomR = CGRect(x: anchorRect.maxX - zoomW - 6, y: anchorRect.maxY - 26, width: zoomW, height: 20)
+        var editR: CGRect?
+        if onEditCollage != nil {
+            let editW = max(52, ceil(GeekTheme.measureTextWidth(L("编辑"), font: font)) + 26)
+            let candidate = CGRect(x: zoomR.minX - editW - 6, y: zoomR.minY, width: editW, height: 20)
+            if candidate.minX >= anchorRect.minX + 6 { editR = candidate }
+        }
+        return (editR, zoomR)
     }
 
     private func drawZoomHintPill(in ctx: CGContext, anchorRect: CGRect) {
-        let pill = CGRect(x: anchorRect.maxX - 58, y: anchorRect.maxY - 26, width: 52, height: 20)
+        let font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        let zoomW = max(52, ceil(GeekTheme.measureTextWidth(L("大图"), font: font)) + 26)
+        let pill = CGRect(x: anchorRect.maxX - zoomW - 6, y: anchorRect.maxY - 26, width: zoomW, height: 20)
+        drawActionHintPill(in: ctx, rect: pill, symbol: "magnifyingglass", label: L("大图"),
+                           fill: NSColor.black.withAlphaComponent(0.64))
+    }
+
+    private func drawActionHintPill(in ctx: CGContext, rect pill: CGRect, symbol: String, label: String, fill: NSColor) {
         let pp = CGPath(roundedRect: pill, cornerWidth: 10, cornerHeight: 10, transform: nil)
         ctx.saveGState()
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.64).cgColor); ctx.addPath(pp); ctx.fillPath()
-        ToolbarView.drawSymbol("magnifyingglass", in: CGRect(x: pill.minX + 6, y: pill.minY + 4, width: 11, height: 11), alpha: 0.95, tint: .white)
-        GeekTheme.drawText(L("大图"), in: CGRect(x: pill.minX + 19, y: pill.minY, width: 28, height: pill.height), font: .systemFont(ofSize: 10.5, weight: .semibold), color: .white)
+        ctx.setFillColor(fill.cgColor); ctx.addPath(pp); ctx.fillPath()
+        ToolbarView.drawSymbol(symbol, in: CGRect(x: pill.minX + 6, y: pill.minY + 4, width: 11, height: 12), pointSize: 10.0, alpha: 0.96, tint: .white)
+        GeekTheme.drawText(label, in: CGRect(x: pill.minX + 19, y: pill.minY, width: pill.width - 24, height: pill.height),
+                           font: .systemFont(ofSize: 10.5, weight: .semibold), color: .white)
         ctx.restoreGState()
     }
 
@@ -433,10 +483,6 @@ private final class CollageFilmstripCardView: NSView {
             ctx.setFillColor((hoveredEdit ? GeekTheme.accent.withAlphaComponent(0.95) : NSColor.black.withAlphaComponent(0.68)).cgColor)
             ctx.addPath(ep); ctx.fillPath()
             ToolbarView.drawSymbol("pencil", in: er.insetBy(dx: 2.2, dy: 2.0), alpha: 0.96, tint: .white)
-
-            let mag = CGRect(x: bounds.width - 17, y: bounds.height - 17, width: 14, height: 14)
-            ctx.setFillColor(NSColor.black.withAlphaComponent(0.54).cgColor); ctx.fillEllipse(in: mag)
-            ToolbarView.drawSymbol("magnifyingglass", in: mag.insetBy(dx: 2.2, dy: 2.2), alpha: 0.94, tint: .white)
         }
         ctx.restoreGState()
     }

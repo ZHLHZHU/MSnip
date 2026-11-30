@@ -3,6 +3,10 @@ import CoreGraphics
 import Foundation
 import MSnipCore
 
+extension Notification.Name {
+    static let msnipOpenTranslationSettings = Notification.Name("MSnip.openTranslationSettings")
+}
+
 /// 应用主控制器：管理菜单栏常驻图标、全局快捷键路由、截图历史环、长截图、对照识字与贴图池
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -63,6 +67,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupCallbacks()
         setupShelfAndRemoteIPC()
         setupUpdateChecker()
+        NotificationCenter.default.addObserver(forName: .msnipOpenTranslationSettings, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.openTranslationSettings() }
+        }
         hotKeyManager.apply(config: config)
         if config.hotKeysEnabled && !hotKeyManager.failedActions.isEmpty {
             let names = hotKeyManager.failedActions.map(\.rawValue).compactSorted().joined(separator: ", ")
@@ -87,16 +94,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Setup
 
     private func setupUpdateChecker() {
-        updateChecker.isAutoCheckEnabled = { [weak self] in self?.config.autoCheckUpdates ?? false }
-        updateChecker.canNotifyNow = { [weak self] in
-            guard let self else { return false }
-            return !self.isCapturing && self.activeSession == nil && self.activeLongShot == nil && self.activeRecording == nil
+        updateChecker.onAvailabilityChanged = { [weak self] in
+            guard let self else { return }
+            self.rebuildMenu()
+            self.settingsSlot.loaded?.refreshAvailableUpdate(self.updateChecker.available?.version.description)
         }
-        updateChecker.onAvailabilityChanged = { [weak self] in self?.rebuildMenu() }
         updateChecker.start()
     }
 
-    /// 设置页「立即检查」：无论自动检查开关如何都查一次，并用通知给出结果
+    /// 手动检查更新（点击设置窗左上角版本胶囊）：立即查询一次并用通知给出结果
     func checkForUpdatesNow() {
         ToastHUD.show(message: L("正在检查更新…"))
         updateChecker.check(userInitiated: true) { [weak self] outcome in
@@ -295,14 +301,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .copiedCoordinate(let value, let pt):
             ClipboardAndSave.copyText(value)
             ToastHUD.show(message: L("坐标 %@ 已复制", value), near: pt)
-        case .extractText(let img, let scale, let scr):
-            ocrController.present(cgImage: img, scaleFactor: scale, screen: scr, autoTranslate: false)
+        case .extractText(let img, let scale, let scr, let seed):
+            ocrController.present(cgImage: img, scaleFactor: scale, screen: scr, autoTranslate: false, seed: seed)
         case .silentExtractText(let img, let scale, let scr):
             performSilentOCRCopy(img: img, scale: scale, screen: scr)
         case .recognizeLatex(let img, let scale, let scr):
             latexController.present(cgImage: img, scaleFactor: scale, screen: scr)
-        case .translateText(let img, let scale, let scr):
-            ocrController.present(cgImage: img, scaleFactor: scale, screen: scr, autoTranslate: true)
+        case .translateText(let img, let scale, let scr, let seed):
+            ocrController.present(cgImage: img, scaleFactor: scale, screen: scr, autoTranslate: true, seed: seed)
         case .openTranslationSettings:
             translationSettings.show(tab: .translation)
         case .startLongShot(let screen, let rect, let initialImg):

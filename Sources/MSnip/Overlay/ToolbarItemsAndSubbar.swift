@@ -7,7 +7,7 @@ import MSnipCore
 extension ToolbarView {
     func rebuildItems() {
         var list: [HitItem] = []
-        var x: CGFloat = isPinEditorMode ? 8 : (Self.gripWidth + 4)
+        var x: CGFloat = showsDragHandle ? (Self.gripWidth + 4) : 8
         let h: CGFloat = 28
         let y: CGFloat = (Self.barHeight - h) * 0.5
 
@@ -228,7 +228,7 @@ extension ToolbarView {
             tooltip: "",
             enabled: false,
             draw: { ctx, r, _ in
-                ctx.setFillColor(NSColor.black.withAlphaComponent(0.10).cgColor)
+                ctx.setFillColor(MSnipUITheme.borderHairline.cgColor)
                 ctx.fill(r)
             },
             action: .cancel
@@ -334,6 +334,7 @@ final class ToolbarSubbarView: NSView {
     private var isDraggingSlider = false { didSet { if oldValue != isDraggingSlider { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 320, height: Self.subHeight))
@@ -477,7 +478,7 @@ final class ToolbarSubbarView: NSView {
                 x += 28
                 list.append(Slot(rect: r, tip: tip, action: .selectTool(vTool)) { ctx, rect, hov in
                     ToolbarView.drawButtonBg(ctx: ctx, rect: rect, active: sel, hovered: hov)
-                    ToolbarView.drawSymbol(sym, in: rect, alpha: 0.94, tint: sel ? ToolbarView.accentBlue : ToolbarView.inkDark)
+                    ToolbarView.drawSymbol(sym, in: rect, pointSize: 11.6, alpha: 0.94, tint: sel ? ToolbarView.accentBlue : ToolbarView.inkDark)
                 })
             }
 
@@ -564,7 +565,7 @@ final class ToolbarSubbarView: NSView {
                     let side: CGFloat = sel ? 14 : (hov ? 13 : 11.5)
                     let sw = CGRect(x: rect.midX - side * 0.5, y: rect.midY - side * 0.5, width: side, height: side)
                     ctx.setFillColor(color.cgColor); ctx.fillEllipse(in: sw)
-                    ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.22).cgColor); ctx.setLineWidth(1.0); ctx.strokeEllipse(in: sw)
+                    ctx.setStrokeColor(MSnipUITheme.borderStrong.cgColor); ctx.setLineWidth(1.0); ctx.strokeEllipse(in: sw)
                     if sel { ctx.setStrokeColor(ToolbarView.accentBlue.cgColor); ctx.setLineWidth(1.8); ctx.strokeEllipse(in: sw.insetBy(dx: -2.2, dy: -2.2)) }
                 })
             }

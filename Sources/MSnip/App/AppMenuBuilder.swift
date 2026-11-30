@@ -43,7 +43,7 @@ extension AppController {
             menu.addItem(.separator())
         }
 
-        // 有新版本时在顶部显示更新入口（每天最多检查一次，可在设置里关闭自动检查）
+        // 有新版本时在顶部显示更新入口（打开设置面板时自动检查）
         if let update = updateChecker.available {
             let updateItem = NSMenuItem(title: L("更新到 %@…", update.version.description), action: #selector(openUpdatePage), keyEquivalent: "")
             updateItem.setVisibleImage(MSnipUITheme.menuSymbol("arrow.down.circle")); updateItem.target = self
@@ -294,10 +294,10 @@ extension AppController {
         guard let cg = historyRing.loadCGImage(for: entry) else {
             NSSound.beep(); return
         }
-        if mods.contains(.command), let scr = NSScreen.main ?? NSScreen.screens.first {
+        if mods.contains(.command), let scr = MSnipUITheme.activeScreen {
             pinManager.pin(cgImage: cg, scaleFactor: entry.scaleFactor, topLeftOnScreen: nil, screen: scr)
             ToastHUD.show(message: L("已将历史截图贴到屏幕"))
-        } else if mods.contains(.shift), let scr = NSScreen.main ?? NSScreen.screens.first {
+        } else if mods.contains(.shift), let scr = MSnipUITheme.activeScreen {
             ocrController.present(cgImage: cg, scaleFactor: entry.scaleFactor, screen: scr, autoTranslate: false)
         } else {
             ClipboardAndSave.copyToClipboard(cgImage: cg, scaleFactor: entry.scaleFactor)

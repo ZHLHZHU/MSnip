@@ -111,42 +111,57 @@ enum DebugSettingsSnapshot {
     @MainActor
     private static func renderCustomBars(to dir: URL, suffix: String) {
         let bg = NSColor(white: 0.55, alpha: 1)
-        let toolbar = ToolbarView()
-        let toolStates: [(String, (ToolbarView) -> Void)] = [
-            ("idle", { _ in }),
-            ("rect", { $0.activeTool = .rect }),
-            ("text", { $0.activeTool = .text }),
-            ("mosaic", { $0.activeTool = .mosaic }),
-            ("eraser", { $0.activeTool = .eraser }),
-            ("pinedit", { $0.activeTool = nil; $0.isPinEditorMode = true }),
-            ("recording", { $0.isPinEditorMode = false; $0.isRecordingMode = true })
-        ]
-        for (name, apply) in toolStates {
-            apply(toolbar)
-            toolbar.rebuildItems()
-            writePNG(toolbar, named: "\(suffix)-bar-toolbar-\(name)", to: dir, background: bg)
+        for (modeSuffix, appName) in [("", NSAppearance.Name.darkAqua), ("-light", NSAppearance.Name.aqua)] {
+            let app = NSAppearance(named: appName)
+            let toolbar = ToolbarView()
+            toolbar.appearance = app
+            let toolStates: [(String, (ToolbarView) -> Void)] = [
+                ("idle", { _ in }),
+                ("rect", { $0.activeTool = .rect }),
+                ("text", { $0.activeTool = .text }),
+                ("mosaic", { $0.activeTool = .mosaic }),
+                ("eraser", { $0.activeTool = .eraser }),
+                ("pinedit", { $0.activeTool = nil; $0.isPinEditorMode = true }),
+                ("recording", { $0.isPinEditorMode = false; $0.isRecordingMode = true })
+            ]
+            for (name, apply) in toolStates {
+                apply(toolbar)
+                toolbar.rebuildItems()
+                writePNG(toolbar, named: "\(suffix)-bar-toolbar-\(name)\(modeSuffix)", to: dir, background: bg)
+            }
+
+            let sub = ToolbarSubbarView()
+            sub.appearance = app
+            for tool in [ToolKind.rect, .text, .mosaic, .eraser] {
+                sub.activeTool = tool
+                writePNG(sub, named: "\(suffix)-bar-subbar-\(tool)\(modeSuffix)", to: dir, background: bg)
+            }
+
+            let rec = RecordingControlBarView()
+            rec.appearance = app
+            writePNG(rec, named: "\(suffix)-bar-rec-idle\(modeSuffix)", to: dir, background: bg)
+            rec.countdownNumber = 3
+            writePNG(rec, named: "\(suffix)-bar-rec-countdown\(modeSuffix)", to: dir, background: bg)
+            rec.countdownNumber = nil; rec.isRecording = true; rec.elapsedSeconds = 12
+            writePNG(rec, named: "\(suffix)-bar-rec-recording\(modeSuffix)", to: dir, background: bg)
+            rec.isEncoding = true
+            writePNG(rec, named: "\(suffix)-bar-rec-encoding\(modeSuffix)", to: dir, background: bg)
+
+            let recAnn = RecordingAnnotationBarView()
+            recAnn.appearance = app
+            recAnn.canUndo = true; recAnn.canClear = true
+            writePNG(recAnn, named: "\(suffix)-bar-rec-annotate\(modeSuffix)", to: dir, background: bg)
+            recAnn.activeTool = .arrow; recAnn.autoFade = true; recAnn.canRedo = true
+            writePNG(recAnn, named: "\(suffix)-bar-rec-annotate-fade\(modeSuffix)", to: dir, background: bg)
+
+            let pinHover = PinHoverBarView(frame: NSRect(origin: .zero, size: PinHoverBarView.barSize))
+            pinHover.appearance = app
+            writePNG(pinHover, named: "\(suffix)-bar-pin-hover\(modeSuffix)", to: dir, background: bg)
+
+            let long = LongShotControlBarView()
+            long.appearance = app
+            writePNG(long, named: "\(suffix)-bar-longshot\(modeSuffix)", to: dir, background: bg)
         }
-
-        let sub = ToolbarSubbarView()
-        for tool in [ToolKind.rect, .text, .mosaic, .eraser] {
-            sub.activeTool = tool
-            writePNG(sub, named: "\(suffix)-bar-subbar-\(tool)", to: dir, background: bg)
-        }
-
-        let rec = RecordingControlBarView()
-        writePNG(rec, named: "\(suffix)-bar-rec-idle", to: dir, background: bg)
-        rec.countdownNumber = 3
-        writePNG(rec, named: "\(suffix)-bar-rec-countdown", to: dir, background: bg)
-        rec.countdownNumber = nil; rec.isRecording = true; rec.elapsedSeconds = 12
-        writePNG(rec, named: "\(suffix)-bar-rec-recording", to: dir, background: bg)
-        rec.isEncoding = true
-        writePNG(rec, named: "\(suffix)-bar-rec-encoding", to: dir, background: bg)
-
-        let recAnn = RecordingAnnotationBarView()
-        recAnn.canUndo = true; recAnn.canClear = true
-        writePNG(recAnn, named: "\(suffix)-bar-rec-annotate", to: dir, background: bg)
-        recAnn.activeTool = .arrow; recAnn.autoFade = true; recAnn.canRedo = true
-        writePNG(recAnn, named: "\(suffix)-bar-rec-annotate-fade", to: dir, background: bg)
 
         let tipSingle = FloatingTooltipHUD.debugMakeBubbleView(
             text: L("开启录屏实时标注工具条（画笔 / 荧光笔 / 箭头 / 框选 / 序号 / 文字 / 聚光灯 / 激光渐隐）")
@@ -156,9 +171,6 @@ enum DebugSettingsSnapshot {
             text: L("正在页内原位翻译：按住画面对比原图，按 ↩ 复制翻译图（再次点击还原 · ⌥+点击打开双栏面板）")
         )
         writePNG(tipWrap, named: "\(suffix)-bar-tooltip-wrap", to: dir, background: bg)
-
-        let long = LongShotControlBarView()
-        writePNG(long, named: "\(suffix)-bar-longshot", to: dir, background: bg)
 
         let thumb = sampleImage(width: 320, height: 200)
         for (name, media, saved) in [("image", false, false), ("saved", false, true), ("media", true, true)] {
@@ -283,7 +295,11 @@ extension TranslationSettingsWindow {
     @MainActor
     func debugRender(to dir: URL, suffix: String) {
         appConfigProvider = { AppConfig() }
-        draft = TranslationSettingsConfig(profiles: TranslationSettingsConfig.defaultStarterProfiles())
+        draft = TranslationSettingsConfig(profiles: TranslationSettingsConfig.defaultStarterProfiles() + [
+            TranslationProviderProfile.makePreset(.openAICompatible, llmPreset: .zhipuFree),
+            TranslationProviderProfile.makePreset(.tencent),
+            TranslationProviderProfile.makePreset(.baidu)
+        ])
         ocrLatex.ocrConfig = OCRRecognitionConfig()
         ocrLatex.latexConfig = LatexRecognitionConfig()
         selectedIndex = 1
@@ -356,6 +372,15 @@ extension TranslationSettingsWindow {
             guard let doc = scroll.documentView else { continue }
             write(doc, named: "\(suffix)-1-canvas-scroll\(i)", to: dir)
         }
+        // 通用页左上角版本胶囊「有新版本」高亮态（深浅双模）
+        show(.general)
+        refreshAvailableUpdate("1.0.4")
+        write(root, named: "\(suffix)-0-window-update", to: dir)
+        let savedAppearance = win.appearance
+        win.appearance = NSAppearance(named: .aqua)
+        write(root, named: "\(suffix)-0-window-update-light", to: dir)
+        win.appearance = savedAppearance
+        refreshAvailableUpdate(nil)
         // 不调用 close()：进程随即退出，避免任何收尾保存逻辑
     }
 

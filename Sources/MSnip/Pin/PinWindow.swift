@@ -87,12 +87,15 @@ final class PinWindow: NSPanel {
         self.pinContentView = content
         self.glowContainer = PinGlowContainerView(contentView: content, glowStrength: self.glowStrength)
 
+        let initialWindowFrame = initialImgFrame.insetBy(dx: -pad, dy: -pad)
         super.init(
-            contentRect: initialImgFrame.insetBy(dx: -pad, dy: -pad),
+            contentRect: initialWindowFrame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        // 显式按全局坐标落位，防止多屏场景下 AppKit 构造期将非主屏坐标自动夹回主屏
+        self.setFrame(initialWindowFrame, display: false)
 
         self.level = .floating
         self.animationBehavior = .none

@@ -37,9 +37,9 @@ extension TranslationSettingsWindow {
         scroll.documentView = content; page.addSubview(scroll)
         var y: CGFloat = 18
 
-        // 1) 基础（6 行：外观模式、界面语言、开机自启、快捷键提示、保存位置、检查更新）
+        // 1) 基础（5 行：外观模式、界面语言、开机自启、快捷键提示、保存位置）
         addSectionHeader(L("基础"), x: headerX, y: y, in: content)
-        let baseCard = GeekCardView(frame: NSRect(x: cardX, y: y + headerToCard, width: cardW, height: rowH * 6))
+        let baseCard = GeekCardView(frame: NSRect(x: cardX, y: y + headerToCard, width: cardW, height: rowH * 5))
         content.addSubview(baseCard)
 
         addRowLabel(L("外观模式"), y: 0, height: rowH, in: baseCard)
@@ -112,22 +112,6 @@ extension TranslationSettingsWindow {
             NSWorkspace.shared.open(ClipboardAndSave.resolveQuickSaveDirectory(preferred: self?.appConfigProvider?().lastSaveDirectory))
         }
         baseCard.addSubview(openDirBtn)
-
-        baseCard.addHairline(atY: rowH * 5)
-        let updateTip = L("每天最多向 GitHub 查询一次最新版本号（只读取公开的发布信息，请求中仅含 MSnip 版本号），有新版本时在菜单栏菜单顶部提示")
-        addRowLabel(L("自动检查更新"), y: rowH * 5, height: rowH, in: baseCard, toolTip: updateTip)
-        let updateSw = GeekToggleSwitch(isOn: true)
-        updateSw.toolTip = updateTip
-        updateSw.frame = NSRect(x: switchX, y: rowH * 5 + switchY, width: 38, height: switchH)
-        updateSw.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.autoCheckUpdates = on } }
-        modeControls.extra.updateSwitch = updateSw
-        baseCard.addSubview(updateSw)
-        let checkNowBtn = GeekButton(title: L("立即检查"), style: .subtle)
-        let checkNowW = checkNowBtn.widthFitting(atLeast: 78)
-        checkNowBtn.frame = NSRect(x: switchX - 14 - checkNowW, y: rowH * 5 + segY, width: checkNowW, height: segH)
-        checkNowBtn.toolTip = L("马上向 GitHub 查询一次最新版本")
-        checkNowBtn.onClick = { [weak self] in self?.onCheckForUpdatesNow?() }
-        baseCard.addSubview(checkNowBtn)
 
         // 2) 格式与安全（6 行；识字、公式与翻译偏好已统一收口至「识字与翻译」标签页）
         y = baseCard.frame.maxY + sectionGap
@@ -230,7 +214,6 @@ extension TranslationSettingsWindow {
         LaunchAtLoginManager.refreshCache()
         loginSwitch.isOn = LaunchAtLoginManager.isEnabled
         tipsSwitch.isOn = cfg.showShortcutTips
-        modeControls.extra.updateSwitch?.isOn = cfg.autoCheckUpdates
         modeControls.languageSegment?.selectedIndex = MSnipInterfaceLanguage.allCases.firstIndex(of: .current()) ?? 0
         keychainSwitch?.isOn = draft.preferKeychainStorage
         if let oIdx = OCRDefaultPresentation.allCases.firstIndex(of: cfg.ocrPresentation) { modeControls.ocrModeSegment?.selectedIndex = oIdx }
@@ -454,7 +437,6 @@ final class GeneralExtraControls {
     var delayPresetSeg: GeekSegmentControl?
     var delaySecondsField: NSTextField?
     var fullScreenActionSeg: GeekSegmentControl?
-    var updateSwitch: GeekToggleSwitch?
     var fieldDelegates: [InlineGeekFieldDelegate] = []
 }
 

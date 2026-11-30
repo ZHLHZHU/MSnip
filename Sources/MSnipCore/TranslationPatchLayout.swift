@@ -1,10 +1,10 @@
 import CoreGraphics
 import Foundation
 
-/// 原位翻译的译文底色块排版（纯函数，可单测）。
-/// 译文比原文长、按原字号放不下时（典型是中译英），底色块先向右、再向下扩进旁边的空白处，
-/// 而不是把字号压小、挤在原文那么窄的框里折成好几行。
-/// 只扩进原图上是纯底色的地方，不压住其他段落、图片或控件；坐标为左上角原点的像素坐标。
+/// 原位翻译的译文底色块排版与字号自适应（纯函数，可单测）。
+/// - 译文按舒适字号放不下时，依次尝试向右、向下（仍不够时再向左、向上）扩进原图上的纯底色空白处，不压住其他段落、图片或控件；
+/// - 单段译文处于宽敞选区时向四周纯底色空白舒展，空间充沛时放大至最佳易读字号，空间局促时平滑缩小并收紧行距，避免截断或字小难读。
+/// 坐标统一为左上角原点的像素坐标。
 public enum TranslationPatchLayout {
     /// - Parameters:
     ///   - rect: 原文段落的底色块
@@ -32,23 +32,159 @@ public enum TranslationPatchLayout {
         var right = rect.maxX
         while isFree(CGRect(x: right, y: rect.minY, width: step, height: rect.height)) { right += step }
         if right + step <= bounds.maxX + 0.5 { right = max(rect.maxX, right - step) }
-        let maxWidth = right - rect.minX
+        let maxWidthRight = right - rect.minX
 
-        // 2) 最宽能放下时，取刚好放下的最窄宽度，尽量保持原段落的形状
-        if heightNeeded(maxWidth) <= rect.height + 0.5 {
-            var lo = rect.width, hi = maxWidth
+        // 2) 只向右扩就能放下时，取刚好放下的最窄宽度，尽量保持原段落的形状
+        if heightNeeded(maxWidthRight) <= rect.height + 0.5 {
+            var lo = rect.width, hi = maxWidthRight
             for _ in 0..<12 {
                 let mid = (lo + hi) * 0.5
                 if heightNeeded(mid) <= rect.height + 0.5 { hi = mid } else { lo = mid }
             }
-            return CGRect(x: rect.minX, y: rect.minY, width: min(maxWidth, ceil(hi)), height: rect.height)
+            return CGRect(x: rect.minX, y: rect.minY, width: min(maxWidthRight, ceil(hi)), height: rect.height)
         }
 
-        // 3) 最宽也放不下：用最宽，再向下扩到放得下为止
-        let need = heightNeeded(maxWidth)
+        // 3) 向右放不下：用最宽，再向下扩到放得下为止
+        let needAfterRight = heightNeeded(maxWidthRight)
         var bottom = rect.maxY
-        while bottom - rect.minY < need, isFree(CGRect(x: rect.minX, y: bottom, width: maxWidth, height: step)) { bottom += step }
-        if bottom - rect.minY < need, bottom + step <= bounds.maxY + 0.5 { bottom = max(rect.maxY, bottom - step) }
-        return CGRect(x: rect.minX, y: rect.minY, width: maxWidth, height: max(rect.height, min(need, bottom - rect.minY)))
+        while bottom - rect.minY < needAfterRight,
+              isFree(CGRect(x: rect.minX, y: bottom, width: maxWidthRight, height: step)) {
+            bottom += step
+        }
+        if bottom - rect.minY < needAfterRight, bottom + step <= bounds.maxY + 0.5 {
+            bottom = max(rect.maxY, bottom - step)
+        }
+        var current = CGRect(
+            x: rect.minX,
+            y: rect.minY,
+            width: maxWidthRight,
+            height: max(rect.height, min(needAfterRight, bottom - rect.minY))
+        )
+        if heightNeeded(current.width) <= current.height + 0.5 { return current }
+
+        // 4) 靠右下角导致右+下仍放不下时，再向左、向上借用纯底色空白处，尽量少压缩字号
+        var left = current.minX
+        while heightNeeded(current.maxX - left) > current.height + 0.5,
+              isFree(CGRect(x: left - step, y: current.minY, width: step, height: current.height)) {
+            left -= step
+        }
+        if heightNeeded(current.maxX - left) > current.height + 0.5, left - step >= bounds.minX - 0.5 {
+            left = min(current.minX, left + step)
+        }
+        current = CGRect(x: left, y: current.minY, width: current.maxX - left, height: current.height)
+        let needAfterLeft = heightNeeded(current.width)
+        if needAfterLeft <= current.height + 0.5 { return current }
+
+        var top = current.minY
+        while current.maxY - top < needAfterLeft,
+              isFree(CGRect(x: current.minX, y: top - step, width: current.width, height: step)) {
+            top -= step
+        }
+        if current.maxY - top < needAfterLeft, top - step >= bounds.minY - 0.5 {
+            top = min(current.minY, top + step)
+        }
+        return CGRect(
+            x: current.minX,
+            y: top,
+            width: current.width,
+            height: max(current.height, min(needAfterLeft, current.maxY - top))
+        )
+    }
+
+    /// 单段译文位于宽敞选区内时，向四周纯底色区域舒展底色块，供自适应字号在空间充沛时放大阅读
+    public static func expandIntoBlankCanvas(
+        _ rect: CGRect,
+        within bounds: CGRect,
+        step: CGFloat,
+        isBlank: (CGRect) -> Bool
+    ) -> CGRect {
+        guard step > 0 else { return rect }
+        func isFree(_ strip: CGRect) -> Bool {
+            bounds.insetBy(dx: -0.5, dy: -0.5).contains(strip) && isBlank(strip)
+        }
+
+        var right = rect.maxX
+        while isFree(CGRect(x: right, y: rect.minY, width: step, height: rect.height)) { right += step }
+        if right + step <= bounds.maxX + 0.5 { right = max(rect.maxX, right - step) }
+
+        var left = rect.minX
+        while isFree(CGRect(x: left - step, y: rect.minY, width: step, height: rect.height)) { left -= step }
+        if left - step >= bounds.minX - 0.5 { left = min(rect.minX, left + step) }
+
+        let w = max(rect.width, right - left)
+        var bottom = rect.maxY
+        while isFree(CGRect(x: left, y: bottom, width: w, height: step)) { bottom += step }
+        if bottom + step <= bounds.maxY + 0.5 { bottom = max(rect.maxY, bottom - step) }
+
+        var top = rect.minY
+        while isFree(CGRect(x: left, y: top - step, width: w, height: step)) { top -= step }
+        if top - step >= bounds.minY - 0.5 { top = min(rect.minY, top + step) }
+
+        return CGRect(x: left, y: top, width: w, height: max(rect.height, bottom - top))
+    }
+
+    /// 计算自适应字号上下界（像素单位）：不再用过死的比例提前截断上限，由真实 CoreText 排版尺寸决定能放下的最佳阅读字号
+    public static func adaptiveFontRange(
+        boxSize: CGSize,
+        baseLineHeight: CGFloat,
+        scale sc: CGFloat,
+        isSingleBlock: Bool
+    ) -> (minPt: CGFloat, maxPt: CGFloat, preferredPt: CGFloat) {
+        let s = max(1.0, sc)
+        let origPt = max(10.0 * s, baseLineHeight * 0.82)
+        let minPt = min(origPt, 6.0 * s)
+        // 仅限制字号不超过文本框自身高度与合理最大展示字号，避免紧框被二次折扣压小
+        let hardMax: CGFloat = isSingleBlock
+            ? min(max(origPt * 3.0, 44.0 * s), 56.0 * s)
+            : min(max(origPt * 2.0, 24.0 * s), 42.0 * s)
+        let maxPt = max(minPt, min(hardMax, boxSize.height))
+        let preferredPt = min(hardMax, max(13.5 * s, origPt * 1.15))
+        return (minPt, maxPt, preferredPt)
+    }
+
+    /// 随底色块尺寸自适应计算内边距：极窄/极矮小框紧凑留白（不贴边且把空间留给字形），宽敞大框给出舒展呼吸边距
+    public static func adaptiveTextInsets(for rectSize: CGSize, scale sc: CGFloat, isSingleBlock: Bool) -> (dx: CGFloat, dy: CGFloat) {
+        let s = max(1.0, sc)
+        let dx: CGFloat
+        let dy: CGFloat
+        if isSingleBlock {
+            dx = rectSize.width < 90 * s ? min(4 * s, max(2.0 * s, rectSize.width * 0.045)) : min(14 * s, max(4 * s, rectSize.width * 0.045))
+            dy = rectSize.height < 36 * s ? min(3 * s, max(1.5 * s, rectSize.height * 0.07)) : min(10 * s, max(2.5 * s, rectSize.height * 0.055))
+        } else {
+            dx = rectSize.width < 70 * s ? min(3.5 * s, max(2.0 * s, rectSize.width * 0.045)) : (4 * s)
+            dy = rectSize.height < 32 * s ? min(2.5 * s, max(1.2 * s, rectSize.height * 0.06)) : (2 * s)
+        }
+        return (dx, dy)
+    }
+
+    /// 在 `[minPt, maxPt]` 区间内二分求解可完整容纳译文的最大字号
+    public static func bestFittingFontSize(
+        minPt: CGFloat,
+        maxPt: CGFloat,
+        iterations: Int = 12,
+        fits: (CGFloat) -> Bool
+    ) -> CGFloat {
+        guard maxPt > minPt + 0.05 else { return minPt }
+        if fits(maxPt) { return maxPt }
+        var lo = minPt, hi = maxPt, best = minPt
+        for _ in 0..<max(1, iterations) {
+            let mid = (lo + hi) * 0.5
+            if fits(mid) {
+                best = mid
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        return best
+    }
+
+    /// 随字号松紧自适应调整多行行距：空间充沛时舒展易读，被迫缩小时收紧行距把空间留给字形本身
+    public static func adaptiveLineSpacing(pointSize pt: CGFloat, baseLineHeight: CGFloat, scale sc: CGFloat) -> CGFloat {
+        let s = max(1.0, sc)
+        let origPt = max(10.0 * s, baseLineHeight * 0.82)
+        let ratio = min(1.0, max(0.0, pt / max(1.0, origPt)))
+        let factor = 0.05 + 0.13 * ratio // 紧缩时 ~0.06×pt，正常/放大时 ~0.18×pt
+        return max(0.6 * s, pt * factor)
     }
 }
