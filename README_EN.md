@@ -44,7 +44,7 @@ All in one menu bar app. Captures stay on your Mac by default; source-available 
 
 ## See it in action
 
-These clips were recorded in MSnip using sample field notes, maps, code and configuration files.
+These clips were recorded in MSnip using sample field notes, maps, a color test card, code and configuration files.
 
 [Translate in place](#translate-in-place) · [Math to LaTeX](#math-to-latex) · [One-click redaction](#one-click-redaction) · [Table OCR](#table-ocr) · [Scrolling capture](#scrolling-capture)<br/>
 [Find recent screenshots in the menu bar](#find-recent-screenshots-in-the-menu-bar) · [Select items on the Shelf](#top-shelf) · [Image collage](#image-collage) · [Record and trim](#record-and-trim) · [Draw while recording](#draw-while-recording)
@@ -102,31 +102,24 @@ Click the Shelf’s collage button to see the three maps in a row. Choose **Grid
 
 ### Record and trim
 
-Press `⌥R`, drag around the atlas and press `↩` to start the countdown; you can still click the map tabs inside the recording area. Click the scissors to stop, drag the blue handles to trim both ends and save the MP4. [Download the trimmed MP4 (4 seconds)](docs/showcase/outputs/coast-atlas-en.mp4?raw=true)
+Press `⌥R`, drag around the test card and press `↩` to start recording. Click Copper, then Indigo. Click the scissors to open the timeline, drag the blue handles to trim the start and end, then save the MP4.
 
-![Selecting the atlas, recording two tab changes, then clicking the scissors and trimming both ends of the recording](docs/showcase/record-and-trim-en.webp)
+![MSnip records the card changing from Moss to Copper to Indigo, then trims both ends on the timeline](docs/showcase/record-and-trim-en.webp)
+
+To try it yourself, unzip the test page, open the HTML file in a browser and choose **English**. [Download the offline test page (ZIP)](docs/showcase/recording-test.zip?raw=true) · [Download the trimmed MP4 (8 seconds)](docs/showcase/outputs/swatch-recording-en.mp4?raw=true)
 
 ### Draw while recording
 
-Click the pen on the recording toolbar and drag to mark what you’re talking about. The pen circles the top of the rocket. The last shot plays back the exported MP4 with the same circle in place. [Launch photo courtesy of NASA](https://www.nasa.gov/mission/apollo-11/)
+Click the pen on the recording toolbar. Hold `⇧` as you draw to keep the stroke on screen. Watch the circle around `#345BC4` in the live recording and again in the exported MP4.
 
-![A red stroke circles the top of the Apollo 11 rocket while the timer runs, then the same mark appears in the exported MP4](docs/showcase/apollo-11/recording-ink.webp)
+![The recording pen circles the Indigo hex code, then the exported MP4 plays back the same stroke](docs/showcase/recording-ink-en.webp)
 
 <details>
 <summary>Watch the full North Ridge tour here (35 seconds)</summary>
 
-![The full trail workflow, from annotation, table OCR and scrolling capture to the Shelf, collage and video trimming](docs/showcase/north-ridge-tour.webp)
+![Annotate the trail map, copy a table, stitch a log and collage the maps, then record and trim the color test card](docs/showcase/north-ridge-tour.webp)
 
 [Download the North Ridge MP4](docs/showcase/tour.mp4?raw=true)
-
-</details>
-
-<details>
-<summary>Watch the full Apollo 11 tour here (18 seconds)</summary>
-
-![The full Apollo 11 recording, trimming and OCR workflow, including copying the launch and splashdown dates](docs/showcase/apollo-11/apollo-11-tour.webp)
-
-[Download the Apollo 11 MP4](docs/showcase/apollo-11/tour.mp4?raw=true)
 
 </details>
 

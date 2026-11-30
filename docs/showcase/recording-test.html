@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>录屏测试卡 · MSnip</title>
+  <style>
+    :root { font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #182428; background: #dce5e5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; min-height: 100svh; display: grid; place-items: center; padding: 20px; }
+    .sheet { --ink: #256c56; width: min(660px, 100%); padding: 24px; background: #fbfcfa; border: 1px solid #a9b9b8; border-radius: 6px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    h1 { margin: 0; font-size: 23px; line-height: 1.25; letter-spacing: -.025em; }
+    .language { font-size: 14px; color: #43575b; text-underline-offset: 3px; padding: 8px 0 8px 12px; }
+    .sample { display: grid; grid-template-columns: 1.08fr 1fr; align-items: stretch; border: 1px solid #c8d4d1; }
+    .proof { min-height: 196px; display: grid; grid-template-rows: 1fr 24px; background: var(--ink); overflow: hidden; }
+    .target { place-self: center; border: 2px solid white; border-radius: 50%; width: 94px; height: 94px; display: grid; place-items: center; }
+    .target::before { content: ""; width: 42%; height: 42%; background: white; border-radius: 50%; }
+    .ramp { display: grid; grid-template-columns: repeat(4, 1fr); }
+    .ramp i { background: white; opacity: .14; }
+    .ramp i:nth-child(2) { opacity: .33; }
+    .ramp i:nth-child(3) { opacity: .56; }
+    .ramp i:nth-child(4) { opacity: .79; }
+    .specimen { min-width: 0; display: grid; align-content: center; justify-content: start; gap: 15px; padding: 24px 30px; }
+    h2 { font-size: clamp(30px, 5vw, 43px); letter-spacing: -.035em; line-height: 1.1; margin: 0; }
+    #hex { width: max-content; font: 600 clamp(20px, 3.4vw, 26px)/1.2 "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; }
+    fieldset { margin: 18px 0 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; min-width: 0; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    label { cursor: pointer; position: relative; min-width: 0; }
+    .choice { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; border: 1px solid #bdcbca; border-radius: 4px; color: #314347; font-size: 17px; font-weight: 550; }
+    .chip { width: 17px; height: 17px; flex: none; border-radius: 50%; background: var(--chip); display: grid; place-items: center; }
+    input:checked + .choice { border-color: #283d40; box-shadow: inset 0 0 0 1px #283d40; color: #182428; }
+    input:checked + .choice .chip::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: white; }
+    input:focus-visible + .choice, .language:focus-visible { outline: 3px solid #245d9f; outline-offset: 3px; }
+    @media (max-width: 460px) {
+      body { padding: 12px; }
+      .sheet { padding: 14px; }
+      .proof { min-height: 146px; grid-template-rows: 1fr 16px; }
+      .target { width: 68px; height: 68px; }
+      .specimen { padding: 12px; gap: 12px; }
+      .choice { gap: 6px; font-size: 15px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="sheet">
+    <header>
+      <h1>录屏测试卡</h1>
+      <a class="language" href="#en" lang="en" hreflang="en">English</a>
+    </header>
+    <section class="sample" aria-labelledby="shade">
+      <div class="proof" aria-hidden="true">
+        <span class="target"></span>
+        <div class="ramp"><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="specimen" aria-live="polite" aria-atomic="true">
+        <h2 id="shade">苔绿</h2>
+        <span id="hex">#256C56</span>
+      </div>
+    </section>
+    <fieldset>
+      <legend class="visually-hidden">选择色卡</legend>
+      <label><input class="visually-hidden" type="radio" name="color" value="moss" checked><span class="choice"><i class="chip" aria-hidden="true"></i><span class="name">苔绿</span></span></label>
+      <label><input class="visually-hidden" type="radio" name="color" value="copper"><span class="choice"><i class="chip" aria-hidden="true"></i><span class="name">铜橙</span></span></label>
+      <label><input class="visually-hidden" type="radio" name="color" value="indigo"><span class="choice"><i class="chip" aria-hidden="true"></i><span class="name">靛蓝</span></span></label>
+    </fieldset>
+  </main>
+  <script>
+    const colors = {
+      moss: { hex: '#256C56', zh: '苔绿', en: 'Moss' },
+      copper: { hex: '#B05A25', zh: '铜橙', en: 'Copper' },
+      indigo: { hex: '#345BC4', zh: '靛蓝', en: 'Indigo' }
+    };
+    const sheet = document.querySelector('.sheet');
+    const choices = Array.from(sheet.querySelectorAll('input[name="color"]'));
+    const languageLink = sheet.querySelector('.language');
+
+    function render() {
+      const english = location.hash === '#en';
+      const lang = english ? 'en' : 'zh';
+      const title = english ? 'Recording test card' : '录屏测试卡';
+      document.documentElement.lang = english ? 'en' : 'zh-Hans';
+      document.title = `${title} · MSnip`;
+      sheet.querySelector('h1').textContent = title;
+      sheet.querySelector('legend').textContent = english ? 'Choose a swatch' : '选择色卡';
+      languageLink.href = english ? '#zh' : '#en';
+      languageLink.lang = languageLink.hreflang = english ? 'zh-Hans' : 'en';
+      languageLink.textContent = english ? '中文' : 'English';
+      for (const input of choices) {
+        const color = colors[input.value];
+        const label = input.closest('label');
+        label.style.setProperty('--chip', color.hex);
+        label.querySelector('.name').textContent = color[lang];
+        if (input.checked) {
+          sheet.style.setProperty('--ink', color.hex);
+          document.getElementById('shade').textContent = color[lang];
+          document.getElementById('hex').textContent = color.hex;
+        }
+      }
+    }
+    sheet.querySelector('fieldset').addEventListener('change', render);
+    window.addEventListener('hashchange', render);
+    render();
+  </script>
+</body>
+</html>
