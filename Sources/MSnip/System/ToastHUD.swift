@@ -224,15 +224,15 @@ private final class ToastCardView: NSView {
 
         let interactive = (actionTitle != nil)
         let hasSub = !(self.subtitle ?? "").isEmpty
-        let titleW = (trimmed as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: interactive ? 14.0 : 13.5, weight: .semibold)]).width
-        let subW: CGFloat = hasSub
-            ? ((self.subtitle! as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .regular)]).width)
-            : 0
-        let textW = min(380, ceil(max(titleW, subW)))
-        let leftW: CGFloat = (preview != nil) ? 78 : (interactive ? 58 : 48)
+        let titleFont = NSFont.systemFont(ofSize: interactive ? 14.0 : 13.5, weight: .semibold)
+        let subFont = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+        let titleW = GeekTheme.measureTextWidth(trimmed, font: titleFont)
+        let subW: CGFloat = hasSub ? GeekTheme.measureTextWidth(self.subtitle!, font: subFont) : 0
+        let textW = min(580, ceil(max(titleW, subW)) + 4)
+        let leftW: CGFloat = (preview != nil) ? 77 : ((swatch != nil) ? 47 : (interactive ? 58 : 50))
         let rightW: CGFloat = actionTitle.map {
-            ceil(($0 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold)]).width + 32) + 46
-        } ?? 20
+            ceil(GeekTheme.measureTextWidth($0, font: .systemFont(ofSize: 12.5, weight: .semibold)) + 28) + 56
+        } ?? 16
         let cardW = max(interactive ? 440 : 216, leftW + textW + rightW)
         let cardH: CGFloat = interactive ? 64 : 44
         self.panelSize = NSSize(
@@ -286,8 +286,8 @@ private final class ToastCardView: NSView {
             height: bounds.height - Self.shadowPadTop - Self.shadowPadBot
         )
         guard let act = actionTitle, cardRect.width > 0 else { return }
-        let actSz = (act as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold)])
-        let btnW = ceil(actSz.width + 28), btnH: CGFloat = 34
+        let actW = GeekTheme.measureTextWidth(act, font: .systemFont(ofSize: 12.5, weight: .semibold))
+        let btnW = ceil(actW + 28), btnH: CGFloat = 34
         closeBtnRect = CGRect(x: cardRect.maxX - 34, y: round(cardRect.midY - 12), width: 24, height: 24)
         actionBtnRect = CGRect(x: closeBtnRect.minX - btnW - 8, y: round(cardRect.midY - btnH * 0.5), width: btnW, height: btnH)
     }
@@ -519,22 +519,23 @@ enum FloatingTooltipHUD {
     }
 
     private static func present(text: String, anchorScreenRect: NSRect, animated: Bool) {
-        let bv = bubbleView ?? TooltipBubbleView()
-        bubbleView = bv
-        bv.text = text
-        let sz = bv.fittingPanelSize
-        bv.frame = NSRect(origin: .zero, size: sz)
-
         let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: anchorScreenRect.midX, y: anchorScreenRect.midY)) })
             ?? NSScreen.main ?? NSScreen.screens.first
         let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let pad = TooltipBubbleView.shadowPad
         let gap: CGFloat = 6
 
+        let bv = bubbleView ?? TooltipBubbleView()
+        bubbleView = bv
+        bv.text = text
+        bv.maxCardWidth = min(560, max(240, vf.width - 24))
+        let sz = bv.fittingPanelSize
+
         let cardW = sz.width - pad * 2
         let cardH = sz.height - pad * 2
         let idealCardX = round(anchorScreenRect.midX - cardW * 0.5)
-        let clampedCardX = min(max(vf.minX + 8, idealCardX), vf.maxX - cardW - 8)
+        let maxCardX = max(vf.minX + 8, vf.maxX - cardW - 8)
+        let clampedCardX = min(max(vf.minX + 8, idealCardX), maxCardX)
         let aboveCardY = round(anchorScreenRect.maxY + gap)
         let belowCardY = round(anchorScreenRect.minY - gap - cardH)
         let cardY = (aboveCardY + cardH <= vf.maxY - 6) ? aboveCardY : max(vf.minY + 6, belowCardY)
@@ -544,6 +545,7 @@ enum FloatingTooltipHUD {
         if let existing = panel {
             p = existing
         } else {
+            bv.frame = NSRect(origin: .zero, size: sz)
             let np = NSPanel(
                 contentRect: frame,
                 styleMask: [.borderless, .nonactivatingPanel],
@@ -582,22 +584,69 @@ enum FloatingTooltipHUD {
         }
         lastVisibleAt = CACurrentMediaTime()
     }
+
+    #if DEBUG
+    static func debugMakeBubbleView(text: String, maxCardWidth: CGFloat = 560) -> NSView {
+        let bv = TooltipBubbleView()
+        bv.text = text
+        bv.maxCardWidth = maxCardWidth
+        bv.frame = NSRect(origin: .zero, size: bv.fittingPanelSize)
+        return bv
+    }
+    #endif
 }
 
 private final class TooltipBubbleView: NSView {
     static let shadowPad: CGFloat = 8
-    private static let padX: CGFloat = 9
+    private static let padX: CGFloat = 10
     private static let padY: CGFloat = 5
     private static let font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+    private static let textColor = NSColor(srgbRed: 0.96, green: 0.97, blue: 0.99, alpha: 1.0)
 
     var text: String = ""
+    var maxCardWidth: CGFloat = 560
     override var isFlipped: Bool { true }
 
+    private func layoutMetrics() -> (cardSize: CGSize, isMultiline: Bool, textSize: CGSize) {
+        let maxTextW = max(120, maxCardWidth - Self.padX * 2)
+        if !text.contains("\n") {
+            let singleW = GeekTheme.measureTextWidth(text, font: Self.font)
+            if ceil(singleW) + 2 <= maxTextW {
+                let lineH = ceil(Self.font.ascender - Self.font.descender)
+                let cardW = ceil(singleW) + Self.padX * 2 + 2
+                let cardH = max(24, lineH + Self.padY * 2)
+                return (CGSize(width: cardW, height: cardH), false, CGSize(width: ceil(singleW), height: lineH))
+            }
+        }
+        let attrs = Self.multilineAttributes()
+        let br = (text as NSString).boundingRect(
+            with: NSSize(width: maxTextW, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attrs
+        )
+        let textW = min(maxTextW, ceil(br.width) + 2)
+        let textH = ceil(br.height)
+        return (
+            CGSize(width: textW + Self.padX * 2, height: max(24, textH + Self.padY * 2)),
+            true,
+            CGSize(width: textW, height: textH)
+        )
+    }
+
+    private static func multilineAttributes() -> [NSAttributedString.Key: Any] {
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byWordWrapping
+        para.lineSpacing = 2.5
+        return [
+            .font: Self.font,
+            .foregroundColor: Self.textColor,
+            .paragraphStyle: para
+        ]
+    }
+
     var fittingPanelSize: NSSize {
-        let sz = (text as NSString).size(withAttributes: [.font: Self.font])
-        let w = min(380, ceil(sz.width) + Self.padX * 2)
-        let h = ceil(sz.height) + Self.padY * 2
-        return NSSize(width: w + Self.shadowPad * 2, height: h + Self.shadowPad * 2)
+        let c = layoutMetrics().cardSize
+        return NSSize(width: c.width + Self.shadowPad * 2, height: c.height + Self.shadowPad * 2)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -617,15 +666,31 @@ private final class TooltipBubbleView: NSView {
         ctx.strokePath()
         ctx.restoreGState()
 
-        let para = NSMutableParagraphStyle(); para.lineBreakMode = .byTruncatingTail
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: Self.font,
-            .foregroundColor: NSColor(srgbRed: 0.96, green: 0.97, blue: 0.99, alpha: 1.0),
-            .paragraphStyle: para
-        ]
-        let ns = text as NSString
-        let sz = ns.size(withAttributes: attrs)
-        let tr = CGRect(x: r.minX + Self.padX, y: round(r.midY - sz.height * 0.5), width: max(10, r.width - Self.padX * 2), height: sz.height + 2)
-        ns.draw(in: tr, withAttributes: attrs)
+        let (_, isMultiline, textSz) = layoutMetrics()
+        if !isMultiline {
+            // 单行提示直绘 CTLine（绝不截断成省略号），水平与垂直均按字形真实光学中心对齐
+            let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: Self.textColor]
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+            let drawW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+            let drawX = GeekTheme.snap(r.midX - drawW * 0.5)
+            ctx.saveGState()
+            ctx.textMatrix = .identity
+            ctx.translateBy(x: 0, y: r.minY + r.maxY)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.textPosition = CGPoint(x: drawX, y: GeekTheme.snap(r.midY - Self.font.capHeight * 0.5))
+            CTLineDraw(line, ctx)
+            ctx.restoreGState()
+        } else {
+            // 超长或含换行符的提示自动折行完整显示，永不出省略号
+            let attrs = Self.multilineAttributes()
+            let drawW = max(10, r.width - Self.padX * 2 + 1)
+            let tr = CGRect(
+                x: r.minX + Self.padX,
+                y: round(r.midY - textSz.height * 0.5),
+                width: drawW,
+                height: textSz.height + 4
+            )
+            (text as NSString).draw(with: tr, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs)
+        }
     }
 }

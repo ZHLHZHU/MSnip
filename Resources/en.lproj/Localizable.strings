@@ -904,8 +904,27 @@
 "开始录制选区画面 (↩)" = "Start recording the selection (↩)";
 "开始录制" = "Record";
 "取消 (Esc)" = "Cancel (Esc)";
-"画笔标记中（默认激光渐隐，按住 ⇧ 常驻，右键或 ⌥+点此清屏）" = "Drawing (strokes fade like a laser; hold ⇧ to keep them; right-click or ⌥-click here to clear)";
-"开启录屏实时画笔标记（按住 ⌥ 点此清屏）" = "Draw on screen while recording (⌥-click here to clear)";
+"关闭录屏标注工具条（回到框内正常点击操作 · ⌥+点击清空全部）" = "Hide the annotation bar (click inside the frame again · ⌥-click to clear all)";
+"开启录屏实时标注工具条（画笔 / 荧光笔 / 箭头 / 框选 / 序号 / 文字 / 聚光灯 / 激光渐隐）" = "Show the live annotation bar (pen, highlighter, arrow, shapes, steps, text, spotlight, fade)";
+
+/* Recording/RecordingAnnotationViews.swift */
+"输入文字，回车确认…" = "Type a label, then press Return…";
+"渐隐" = "Fade";
+"渐隐模式已开启：新画的标记 2.6 秒后自动淡出（按 F 切换常驻）" = "Auto-fade is on: new marks fade out after 2.6 s (press F to keep)";
+"常驻模式：新画的标记持续保留，直到撤销或清屏（按 F 开启激光渐隐）" = "Pinned mode: new marks stay until undone or cleared (press F for laser fade)";
+"细线条" = "Thin stroke";
+"标准线条" = "Medium stroke";
+"粗线条" = "Thick stroke";
+"撤销上一步 (⌘Z / 右键)" = "Undo last mark (⌘Z / right-click)";
+"清空全部标注 (C · 可 ⌘Z 撤回)" = "Clear all annotations (C · undoable with ⌘Z)";
+"画笔 (%@)" = "Pen (%@)";
+"荧光笔 (%@ · 按住 ⇧ 水平高亮)" = "Highlighter (%@ · hold ⇧ for horizontal)";
+"箭头 (%@ · 按住 ⇧ 锁定角度)" = "Arrow (%@ · hold ⇧ to snap angle)";
+"矩形框 (%@ · 按住 ⇧ 正方形)" = "Rectangle (%@ · hold ⇧ for square)";
+"椭圆框 (%@ · 按住 ⇧ 正圆)" = "Ellipse (%@ · hold ⇧ for circle)";
+"步骤序号 (%@ · 点击打点 / 拖拽拉出箭头)" = "Step badge (%@ · click to stamp / drag for pointer)";
+"文字标签 (%@ · 点击画面输入)" = "Text callout (%@ · click frame to type)";
+"聚光灯高亮 (%@ · 框选聚焦区域)" = "Spotlight (%@ · drag to highlight focus area)";
 "继续录制 (Space)" = "Resume (Space)";
 "暂停录制 (Space)" = "Pause (Space)";
 "结束录制并打开首尾裁剪预览 (MP4)" = "Stop and trim the start and end (MP4)";
@@ -930,7 +949,9 @@
 "正在录制 %@ · 框内可直接点击操作" = "Recording %@ · You can keep clicking inside the frame";
 "录制时间过短或未采集到有效画面" = "The recording is too short or captured no frames";
 "即将录制 %@ · %@ 秒后开始（↩ 立即开始 · Esc 取消）" = "Recording %@ in %@ s (↩ to start now · Esc to cancel)";
-"画笔标记模式 · 拖动绘制激光红线（按住 ⇧ 常驻，右键清屏）" = "Drawing mode · Drag to draw a fading red line (hold ⇧ to keep it, right-click to clear)";
+"渐隐 2.6s" = "Fade 2.6s";
+"常驻" = "Pinned";
+"标注模式（%@）· 滚轮调粗细 · 右键撤销 · Esc 退出标注" = "Annotating (%@) · Scroll to resize · Right-click to undo · Esc to exit";
 
 /* OCR/CloudOCRService.swift */
 "OCR 接口返回错误：%@" = "OCR service error: %@";

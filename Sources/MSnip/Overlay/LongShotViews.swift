@@ -89,13 +89,9 @@ final class LongShotBorderView: NSView {
         ctx.restoreGState()
 
         // 2) 顶部清爽浅色白底状态胶囊徽标
-        let nsText = statusText as NSString
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold),
-            .foregroundColor: MSnipUITheme.inkPrimary
-        ]
-        let tSz = nsText.size(withAttributes: attrs)
-        let pillW = min(bounds.width - 8, ceil(tSz.width + 28))
+        let statusFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        let tW = GeekTheme.measureTextWidth(statusText, font: statusFont)
+        let pillW = min(bounds.width - 8, ceil(tW) + 32)
         let pillH: CGFloat = 24
         let pillY = pinPillInsideTop ? round(frameRect.minY + 8) : max(2, frameRect.minY - pillH - 5)
         let pillX = pinPillInsideTop ? round(frameRect.minX + 8) : frameRect.minX
@@ -119,8 +115,8 @@ final class LongShotBorderView: NSView {
 
         GeekTheme.drawText(
             statusText,
-            in: CGRect(x: pillRect.minX + 21, y: pillRect.minY, width: max(20, pillRect.width - 28), height: pillH),
-            font: .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold),
+            in: CGRect(x: pillRect.minX + 21, y: pillRect.minY, width: max(20, pillRect.width - 29), height: pillH),
+            font: statusFont,
             color: MSnipUITheme.inkPrimary
         )
         ctx.restoreGState()

@@ -78,4 +78,69 @@ func testWindowCapsuleAndRecordingHUD() {
     // 验证底部居中快捷键角标与波纹过期自动消退
     let expiredOut = compositor.compositeIfNeeded(onto: darkBg, at: 4.0)
     check(expiredOut === darkBg, "点击波纹与按键角标超时消退后应恢复零拷贝直通")
+
+    // 4) 录屏多工具实时标注合成（矩形 / 箭头 / 荧光笔 / 步骤序号 / 胶囊文字 / 聚光灯 / 渐隐自动消退与逻辑比例缩放）
+    let richComp = RecordingOverlayCompositor(isEnabled: false)
+    richComp.setLogicalSize(CGSize(width: 160, height: 80))
+    let items: [RecordingLiveAnnotation] = [
+        RecordingLiveAnnotation(
+            kind: .spotlight(CGRect(x: 0.25, y: 0.2, width: 0.5, height: 0.6)),
+            color: RGBAColor.presets[0], lineWidth: 3, isAutoFade: false, updatedAt: 1.0
+        ),
+        RecordingLiveAnnotation(
+            kind: .rect(CGRect(x: 0.1, y: 0.1, width: 0.3, height: 0.4)),
+            color: RGBAColor(255, 59, 48), lineWidth: 4, isAutoFade: false, updatedAt: 1.0
+        ),
+        RecordingLiveAnnotation(
+            kind: .arrow(from: CGPoint(x: 0.15, y: 0.8), to: CGPoint(x: 0.45, y: 0.5)),
+            color: RGBAColor(0, 122, 255), lineWidth: 4, isAutoFade: true, updatedAt: 1.0
+        ),
+        RecordingLiveAnnotation(
+            kind: .highlighter([CGPoint(x: 0.5, y: 0.25), CGPoint(x: 0.85, y: 0.25)]),
+            color: RGBAColor(255, 204, 0), lineWidth: 4, isAutoFade: false, updatedAt: 1.0
+        ),
+        RecordingLiveAnnotation(
+            kind: .step(center: CGPoint(x: 0.75, y: 0.65), tail: CGPoint(x: 0.60, y: 0.55), number: 1),
+            color: RGBAColor(52, 199, 89), lineWidth: 4, isAutoFade: false, updatedAt: 1.0
+        ),
+        RecordingLiveAnnotation(
+            kind: .text(origin: CGPoint(x: 0.05, y: 0.6), content: "重点"),
+            color: RGBAColor(255, 59, 48), lineWidth: 4, isAutoFade: false, updatedAt: 1.0
+        )
+    ]
+    richComp.setAnnotations(items)
+    check(richComp.hasActiveVisuals(at: 1.2), "存在录屏多工具标注时 hasActiveVisuals 应为 true")
+    let annotatedFrame = richComp.compositeIfNeeded(onto: darkBg, at: 1.2)
+    check(annotatedFrame !== darkBg && annotatedFrame.width == darkBg.width, "多工具录屏标注应成功合成到视频帧")
+
+    // 验证聚光灯遮罩使框外像素变暗、框内保持原亮度
+    let brightCtx = CGContext(
+        data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+        space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )!
+    brightCtx.setFillColor(CGColor(srgbRed: 0.90, green: 0.90, blue: 0.90, alpha: 1.0))
+    brightCtx.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+    let brightImg = brightCtx.makeImage()!
+    let spotComp = RecordingOverlayCompositor(isEnabled: false)
+    spotComp.setLogicalSize(CGSize(width: 200, height: 100))
+    spotComp.setAnnotations([
+        RecordingLiveAnnotation(
+            kind: .spotlight(CGRect(x: 0.3, y: 0.2, width: 0.4, height: 0.6)),
+            color: RGBAColor.presets[0], lineWidth: 3, isAutoFade: true, updatedAt: 2.0
+        )
+    ])
+    let spotOut = spotComp.compositeIfNeeded(onto: brightImg, at: 2.2)
+    let spotSampler = PixelSampler(cgImage: spotOut)
+    let outsidePx = spotSampler.sampleRGB(px: 10, py: 50)
+    let insidePx = spotSampler.sampleRGB(px: 100, py: 50)
+    check(insidePx.0 > 215 && outsidePx.0 < 140, "聚光灯应压暗框外区域并保持聚焦区原亮，实际 inside=\(insidePx) outside=\(outsidePx)")
+    check(!spotComp.hasActiveVisuals(at: 6.0), "渐隐聚光灯超过 2.6s 后应自动过期并恢复零拷贝")
+
+    // 验证拖拽草稿态（isDraft = true）在鼠标按住期间不会提前过期
+    let draftLaser = RecordingLiveAnnotation(
+        kind: .pen([CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.8, y: 0.8)]),
+        color: RGBAColor.presets[0], lineWidth: 3, isAutoFade: true, updatedAt: 1.0, isDraft: true
+    )
+    check(draftLaser.isVisible(at: 10.0, fadeDuration: 2.6), "拖拽草稿态的渐隐笔迹在松手前不应超时消失")
+    check(draftLaser.opacity(at: 10.0, fadeDuration: 2.6) == 1.0, "拖拽草稿态的不透明度应保持 1.0")
 }

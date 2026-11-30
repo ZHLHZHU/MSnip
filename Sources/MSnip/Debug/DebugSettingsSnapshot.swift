@@ -142,6 +142,21 @@ enum DebugSettingsSnapshot {
         rec.isEncoding = true
         writePNG(rec, named: "\(suffix)-bar-rec-encoding", to: dir, background: bg)
 
+        let recAnn = RecordingAnnotationBarView()
+        recAnn.canUndo = true; recAnn.canClear = true
+        writePNG(recAnn, named: "\(suffix)-bar-rec-annotate", to: dir, background: bg)
+        recAnn.activeTool = .arrow; recAnn.autoFade = true; recAnn.canRedo = true
+        writePNG(recAnn, named: "\(suffix)-bar-rec-annotate-fade", to: dir, background: bg)
+
+        let tipSingle = FloatingTooltipHUD.debugMakeBubbleView(
+            text: L("开启录屏实时标注工具条（画笔 / 荧光笔 / 箭头 / 框选 / 序号 / 文字 / 聚光灯 / 激光渐隐）")
+        )
+        writePNG(tipSingle, named: "\(suffix)-bar-tooltip-long", to: dir, background: bg)
+        let tipWrap = FloatingTooltipHUD.debugMakeBubbleView(
+            text: L("正在页内原位翻译：按住画面对比原图，按 ↩ 复制翻译图（再次点击还原 · ⌥+点击打开双栏面板）")
+        )
+        writePNG(tipWrap, named: "\(suffix)-bar-tooltip-wrap", to: dir, background: bg)
+
         let long = LongShotControlBarView()
         writePNG(long, named: "\(suffix)-bar-longshot", to: dir, background: bg)
 

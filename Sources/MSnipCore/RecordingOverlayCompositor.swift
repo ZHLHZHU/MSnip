@@ -37,12 +37,19 @@ public final class RecordingOverlayCompositor: @unchecked Sendable {
 
     private let lock = NSLock()
     private var _isEnabled: Bool
+    private var _logicalSize: CGSize = .zero
     private var ripples: [ClickRipple] = []
     private var latestKeyBadge: KeyBadge?
-    private var liveStrokes: [RecordingLiveStroke] = []
+    private var liveAnnotations: [RecordingLiveAnnotation] = []
 
     public init(isEnabled: Bool = true) {
         self._isEnabled = isEnabled
+    }
+
+    public func setLogicalSize(_ size: CGSize) {
+        lock.lock()
+        _logicalSize = size
+        lock.unlock()
     }
 
     public var isEnabled: Bool {
@@ -81,32 +88,49 @@ public final class RecordingOverlayCompositor: @unchecked Sendable {
         latestKeyBadge = KeyBadge(label: label, timestamp: timestamp)
     }
 
+    /// 用当前标注快照原子替换合成层列表（预览与编码共用同一时间轴，天然同步撤销 / 重做 / 清空）
+    public func setAnnotations(_ items: [RecordingLiveAnnotation]) {
+        lock.lock()
+        liveAnnotations = items
+        lock.unlock()
+    }
+
     public func beginLiveStroke(normalizedPoint pt: CGPoint, isLaser: Bool, at timestamp: TimeInterval) {
         lock.lock()
         defer { lock.unlock() }
-        if liveStrokes.count >= 40 { liveStrokes.removeFirst() }
-        liveStrokes.append(RecordingLiveStroke(points: [pt], isLaser: isLaser, updatedAt: timestamp))
+        if liveAnnotations.count >= 80 { liveAnnotations.removeFirst() }
+        liveAnnotations.append(RecordingLiveAnnotation(
+            kind: .pen([pt]),
+            color: RGBAColor(245, 59, 89),
+            lineWidth: 3.2,
+            isAutoFade: isLaser,
+            updatedAt: timestamp
+        ))
     }
 
     public func appendLiveStrokePoint(_ pt: CGPoint, at timestamp: TimeInterval) {
         lock.lock()
         defer { lock.unlock() }
-        guard !liveStrokes.isEmpty else { return }
-        liveStrokes[liveStrokes.count - 1].points.append(pt)
-        liveStrokes[liveStrokes.count - 1].updatedAt = timestamp
+        guard !liveAnnotations.isEmpty else { return }
+        let idx = liveAnnotations.count - 1
+        if case .pen(var pts) = liveAnnotations[idx].kind {
+            pts.append(pt)
+            liveAnnotations[idx].kind = .pen(pts)
+            liveAnnotations[idx].updatedAt = timestamp
+        }
     }
 
     public func clearLiveStrokes() {
         lock.lock()
-        liveStrokes.removeAll()
+        liveAnnotations.removeAll()
         lock.unlock()
     }
 
-    /// 快速探测当前时间点是否存在活跃点击波纹、按键角标或实时画笔笔迹（用于 MP4 无特效帧零拷贝 CVPixelBuffer 直通）
+    /// 快速探测当前时间点是否存在活跃点击波纹、按键角标或实时标注（用于 MP4 无特效帧零拷贝 CVPixelBuffer 直通）
     public func hasActiveVisuals(at timestamp: TimeInterval) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        if liveStrokes.contains(where: { !$0.isLaser || (timestamp >= $0.updatedAt && (timestamp - $0.updatedAt) <= Self.laserStrokeDuration) }) {
+        if liveAnnotations.contains(where: { $0.isVisible(at: timestamp, fadeDuration: Self.laserStrokeDuration) }) {
             return true
         }
         guard _isEnabled else { return false }
@@ -122,19 +146,20 @@ public final class RecordingOverlayCompositor: @unchecked Sendable {
     struct Overlay {
         let ripples: [ClickRipple]
         let badge: KeyBadge?
-        let strokes: [RecordingLiveStroke]
+        let annotations: [RecordingLiveAnnotation]
+        let logicalSize: CGSize
         let timestamp: TimeInterval
     }
 
     /// 一次取出同一时间点的可见元素，绘制期间不占用交互事件锁。
     func activeOverlay(at timestamp: TimeInterval) -> Overlay? {
         lock.lock(); defer { lock.unlock() }
-        liveStrokes.removeAll { $0.isLaser && timestamp - $0.updatedAt > Self.laserStrokeDuration }
+        liveAnnotations.removeAll { $0.isAutoFade && !$0.isDraft && timestamp - $0.updatedAt > Self.laserStrokeDuration }
         ripples.removeAll { timestamp - $0.timestamp > Self.rippleDuration }
         let visibleRipples = _isEnabled ? ripples.filter { timestamp >= $0.timestamp } : []
         let badge = latestKeyBadge.flatMap { _isEnabled && (0...Self.keyBadgeDuration).contains(timestamp - $0.timestamp) ? $0 : nil }
-        guard !visibleRipples.isEmpty || badge != nil || !liveStrokes.isEmpty else { return nil }
-        return Overlay(ripples: visibleRipples, badge: badge, strokes: liveStrokes, timestamp: timestamp)
+        guard !visibleRipples.isEmpty || badge != nil || !liveAnnotations.isEmpty else { return nil }
+        return Overlay(ripples: visibleRipples, badge: badge, annotations: liveAnnotations, logicalSize: _logicalSize, timestamp: timestamp)
     }
 
     public func compositeIfNeeded(onto frame: CGImage, at timestamp: TimeInterval) -> CGImage {
@@ -188,29 +213,17 @@ public final class RecordingOverlayCompositor: @unchecked Sendable {
             ctx.restoreGState()
         }
 
-        // 2) 渲染录屏实时演示画笔/激光笔迹
-        for stroke in snapshot.strokes where stroke.points.count >= 2 {
-            let alpha: CGFloat
-            if stroke.isLaser {
-                let age = max(0, timestamp - stroke.updatedAt)
-                let fadeStart = Self.laserStrokeDuration - 0.75
-                alpha = age > fadeStart ? CGFloat(max(0, (Self.laserStrokeDuration - age) / 0.75)) : 1.0
-            } else {
-                alpha = 1.0
-            }
-            guard alpha > 0.02 else { continue }
-            ctx.saveGState()
-            ctx.setLineCap(.round); ctx.setLineJoin(.round)
-            let path = CGMutablePath()
-            for (idx, p) in stroke.points.enumerated() {
-                let pt = CGPoint(x: p.x * CGFloat(w), y: p.y * CGFloat(h))
-                if idx == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
-            }
-            ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.72 * alpha))
-            ctx.setLineWidth(5.8 * uiScale); ctx.addPath(path); ctx.strokePath()
-            ctx.setStrokeColor(CGColor(srgbRed: 0.96, green: 0.23, blue: 0.35, alpha: alpha))
-            ctx.setLineWidth(3.2 * uiScale); ctx.addPath(path); ctx.strokePath()
-            ctx.restoreGState()
+        // 2) 渲染录屏实时演示标注（画笔 / 激光 / 荧光笔 / 箭头 / 矩形 / 椭圆 / 步骤序号 / 文字 / 聚光灯）
+        if !snapshot.annotations.isEmpty {
+            let drawScale = snapshot.logicalSize.width > 1.0 ? (CGFloat(w) / snapshot.logicalSize.width) : uiScale
+            RecordingAnnotationRenderer.draw(
+                snapshot.annotations,
+                at: timestamp,
+                fadeDuration: Self.laserStrokeDuration,
+                in: ctx,
+                size: CGSize(width: w, height: h),
+                scale: drawScale
+            )
         }
 
         // 3) 渲染底部居中的修饰快捷键回显胶囊（如 `⌘C` / `⇧⌘P`）

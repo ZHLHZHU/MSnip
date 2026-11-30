@@ -23,12 +23,14 @@ final class RegionRecordingSession {
     var onComplete: ((Outcome) -> Void)?
 
     var borderWindow: NSPanel?
-    var drawWindow: NSPanel?
+    var drawWindow: RecordingDrawPanel?
     var controlWindow: NSPanel?
+    var annotationBarWindow: NSPanel?
     var trimController: RecordingTrimWindowController?
     let borderView = LongShotBorderView()
     let drawOverlayView = RecordingDrawOverlayView()
     let controlBar = RecordingControlBarView()
+    let annotationBar = RecordingAnnotationBarView()
     let streamSampler = RegionStreamSampler()
     let overlayCompositor = RecordingOverlayCompositor(isEnabled: true)
     var recordingOptions = RecordingOptions()
@@ -74,6 +76,7 @@ final class RegionRecordingSession {
         controlBar.format = defaultFormat
         controlBar.interactionHUDEnabled = interactionHUD
         overlayCompositor.isEnabled = interactionHUD
+        overlayCompositor.setLogicalSize(selectionLocalTopLeft.size)
         borderView.statusStyle = .ready
         borderView.statusText = L("选区录屏就绪 · 选择 GIF/MP4 后点击开始录制")
 
@@ -86,9 +89,10 @@ final class RegionRecordingSession {
             height: screenRect.height + LongShotBorderView.sidePad + LongShotBorderView.topBadgeSpace
         )
         let bWin = Self.makePanel(frame: bFrame, ignoresMouse: true, contentView: borderView)
-        let dWin = Self.makePanel(frame: screenRect, ignoresMouse: true, contentView: drawOverlayView)
+        let dWin = Self.makeDrawPanel(frame: screenRect, contentView: drawOverlayView)
         let cWin = Self.makePanel(frame: controlBar.frame, ignoresMouse: false, contentView: controlBar)
-        self.borderWindow = bWin; self.drawWindow = dWin; self.controlWindow = cWin
+        let aWin = Self.makePanel(frame: annotationBar.frame, ignoresMouse: false, contentView: annotationBar)
+        self.borderWindow = bWin; self.drawWindow = dWin; self.controlWindow = cWin; self.annotationBarWindow = aWin
         setupDrawOverlayCallbacks()
         repositionControlWindow(around: screenRect, on: screen)
         controlBar.onAction = { [weak self] act in self?.handleBarAction(act) }
@@ -230,7 +234,11 @@ final class RegionRecordingSession {
             pauseFlagBox?.value = false
             controlBar.isPaused = false
             borderView.statusStyle = .recording
-            borderView.statusText = L("正在录制 %@ · 框内可直接点击操作", controlBar.format.badgeTitle)
+            if controlBar.isDrawingActive {
+                refreshDrawingStatusTextIfActive()
+            } else {
+                borderView.statusText = L("正在录制 %@ · 框内可直接点击操作", controlBar.format.badgeTitle)
+            }
         }
     }
 
@@ -246,6 +254,12 @@ final class RegionRecordingSession {
 
     func finalizeRecording(saveMode: RecordingSaveMode) {
         guard let enc = encoder, !controlBar.isEncoding else { return }
+        drawOverlayView.commitOrCancelTextBeforeExit()
+        if controlBar.isDrawingActive {
+            controlBar.isDrawingActive = false
+            drawWindow?.ignoresMouseEvents = true
+            annotationBarWindow?.orderOut(nil)
+        }
         let finalDur = max(0.15, currentActiveDuration())
         tickTimer?.invalidate(); tickTimer = nil
         streamSampler.stop()
@@ -376,7 +390,8 @@ extension RegionRecordingSession {
         borderWindow?.orderOut(nil); borderWindow = nil
         drawWindow?.orderOut(nil); drawWindow = nil
         controlWindow?.orderOut(nil); controlWindow = nil
-        drawOverlayView.clearAll(notify: false)
+        annotationBarWindow?.orderOut(nil); annotationBarWindow = nil
+        drawOverlayView.resetSession()
         trimController?.cancelAndClose()
         trimController = nil
         initialFrame = nil
@@ -384,34 +399,84 @@ extension RegionRecordingSession {
     }
 
     func setupDrawOverlayCallbacks() {
-        drawOverlayView.onBeginStroke = { [weak self] pt, isLaser in
-            guard let self, self.controlBar.isRecording, !self.paused else { return }
-            self.overlayCompositor.beginLiveStroke(normalizedPoint: pt, isLaser: isLaser, at: self.currentActiveDuration())
+        drawOverlayView.timeProvider = { [weak self] in
+            self?.currentActiveDuration() ?? CACurrentMediaTime()
         }
-        drawOverlayView.onAppendStrokePoint = { [weak self] pt in
-            guard let self, self.controlBar.isRecording, !self.paused else { return }
-            self.overlayCompositor.appendLiveStrokePoint(pt, at: self.currentActiveDuration())
+        drawOverlayView.onAnnotationsChanged = { [weak self] items in
+            self?.overlayCompositor.setAnnotations(items)
         }
-        drawOverlayView.onClearStrokes = { [weak self] in
-            self?.overlayCompositor.clearLiveStrokes()
+        drawOverlayView.onStateChanged = { [weak self] in
+            self?.syncAnnotationBarState()
         }
+        annotationBar.onAction = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .selectTool(let tool):
+                self.drawOverlayView.activeTool = tool
+            case .toggleAutoFade:
+                self.drawOverlayView.autoFade.toggle()
+            case .selectStrokeWidth(let w):
+                self.drawOverlayView.lineWidth = w
+            case .selectColor(let idx):
+                self.drawOverlayView.colorIndex = idx
+            case .undo:
+                self.drawOverlayView.undo()
+            case .redo:
+                self.drawOverlayView.redo()
+            case .clearAll:
+                self.drawOverlayView.clearAll(notify: true)
+            }
+            self.refreshDrawingStatusTextIfActive()
+        }
+    }
+
+    func syncAnnotationBarState() {
+        annotationBar.activeTool = drawOverlayView.activeTool
+        annotationBar.autoFade = drawOverlayView.autoFade
+        annotationBar.lineWidth = drawOverlayView.lineWidth
+        annotationBar.colorIndex = drawOverlayView.colorIndex
+        annotationBar.nextStepNumber = drawOverlayView.nextStepNumber
+        annotationBar.canUndo = drawOverlayView.canUndo
+        annotationBar.canRedo = drawOverlayView.canRedo
+        annotationBar.canClear = drawOverlayView.hasAnnotations
+        if controlBar.isDrawingActive, let scr = targetScreen {
+            repositionAnnotationBarWindow(around: Self.toAppKitScreenRect(localTopLeft: localCaptureRect, on: scr), on: scr)
+        }
+    }
+
+    func refreshDrawingStatusTextIfActive() {
+        guard controlBar.isDrawingActive else { return }
+        let modeText = drawOverlayView.autoFade ? L("渐隐 2.6s") : L("常驻")
+        borderView.statusText = L("标注模式（%@）· 滚轮调粗细 · 右键撤销 · Esc 退出标注", modeText)
     }
 
     func toggleLiveDrawingMode() {
         let next = !controlBar.isDrawingActive
+        if !next { drawOverlayView.commitOrCancelTextBeforeExit() }
         controlBar.isDrawingActive = next
         drawWindow?.ignoresMouseEvents = !next
-        borderView.statusText = next
-            ? L("画笔标记模式 · 拖动绘制激光红线（按住 ⇧ 常驻，右键清屏）")
-            : L("正在录制 %@ · 框内可直接点击操作", controlBar.format.badgeTitle)
+        if next {
+            syncAnnotationBarState()
+            refreshDrawingStatusTextIfActive()
+        } else {
+            annotationBarWindow?.orderOut(nil)
+            borderView.statusText = paused
+                ? L("录制已暂停 · 点击继续或完成导出")
+                : L("正在录制 %@ · 框内可直接点击操作", controlBar.format.badgeTitle)
+        }
         if let scr = targetScreen {
-            repositionControlWindow(around: Self.toAppKitScreenRect(localTopLeft: localCaptureRect, on: scr), on: scr)
+            let sr = Self.toAppKitScreenRect(localTopLeft: localCaptureRect, on: scr)
+            repositionControlWindow(around: sr, on: scr)
+            if next {
+                repositionAnnotationBarWindow(around: sr, on: scr)
+                annotationBarWindow?.orderFrontRegardless()
+            }
         }
     }
 
     func presentTrimSheet(videoURL: URL, format: RecordingFormat) {
         FloatingTooltipHUD.hideAll()
-        borderWindow?.orderOut(nil); drawWindow?.orderOut(nil); controlWindow?.orderOut(nil)
+        borderWindow?.orderOut(nil); drawWindow?.orderOut(nil); controlWindow?.orderOut(nil); annotationBarWindow?.orderOut(nil)
         if let m = localKeyMonitor { NSEvent.removeMonitor(m); localKeyMonitor = nil }
         if let g = globalKeyMonitor { NSEvent.removeMonitor(g); globalKeyMonitor = nil }
         if let gm = globalMouseMonitor { NSEvent.removeMonitor(gm); globalMouseMonitor = nil }
@@ -511,7 +576,13 @@ extension RegionRecordingSession {
     func installKeyMonitors() {
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
             guard let self else { return ev }
-            if ev.keyCode == 53 { self.cancel(); return nil }
+            if self.drawOverlayView.isEditingText { return ev }
+            if ev.keyCode == 53 {
+                if self.controlBar.isDrawingActive { self.toggleLiveDrawingMode() }
+                else { self.cancel() }
+                return nil
+            }
+            if self.controlBar.isDrawingActive, self.handleDrawingKeyEvent(ev) { return nil }
             if ev.keyCode == 49, self.controlBar.isRecording { self.togglePause(); return nil }
             if ev.keyCode == 36 || ev.keyCode == 76 {
                 if self.controlBar.isRecording { self.finalizeRecording(saveMode: .copy) }
@@ -523,13 +594,18 @@ extension RegionRecordingSession {
         }
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] ev in
             if ev.keyCode == 53 {
-                Task { @MainActor in self?.cancel() }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if self.drawOverlayView.isEditingText { return }
+                    if self.controlBar.isDrawingActive { self.toggleLiveDrawingMode() }
+                    else { self.cancel() }
+                }
                 return
             }
             let badge = Self.formatSafeShortcutBadge(event: ev)
             guard let badge else { return }
             Task { @MainActor [weak self] in
-                guard let self, self.controlBar.isRecording, !self.paused else { return }
+                guard let self, self.controlBar.isRecording, !self.paused, !self.drawOverlayView.isEditingText else { return }
                 self.overlayCompositor.recordKeyBadge(badge, at: self.currentActiveDuration())
             }
         }
@@ -537,8 +613,9 @@ extension RegionRecordingSession {
             let isRight = (ev.type == .rightMouseDown)
             let pt = NSEvent.mouseLocation
             Task { @MainActor [weak self] in
-                guard let self, self.controlBar.isRecording, !self.paused, let scr = self.targetScreen else { return }
+                guard let self, self.controlBar.isRecording, !self.paused, !self.controlBar.isDrawingActive, let scr = self.targetScreen else { return }
                 if let cWin = self.controlWindow, cWin.frame.contains(pt) { return }
+                if let aWin = self.annotationBarWindow, aWin.isVisible, aWin.frame.contains(pt) { return }
                 let capScreen = Self.toAppKitScreenRect(localTopLeft: self.localCaptureRect, on: scr)
                 guard capScreen.width > 1, capScreen.height > 1, capScreen.contains(pt) else { return }
                 let nx = (pt.x - capScreen.minX) / capScreen.width
@@ -551,6 +628,34 @@ extension RegionRecordingSession {
                 )
             }
         }
+    }
+
+    private func handleDrawingKeyEvent(_ ev: NSEvent) -> Bool {
+        let flags = ev.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let ch = ev.charactersIgnoringModifiers?.lowercased() ?? ""
+        if flags == .command && ch == "z" {
+            drawOverlayView.undo(); return true
+        }
+        if flags == [.command, .shift] && ch == "z" {
+            drawOverlayView.redo(); return true
+        }
+        guard flags.isEmpty else { return false }
+        if let digit = Int(ch), digit >= 1, digit <= RecordingAnnotationTool.allCases.count,
+           let tool = RecordingAnnotationTool(rawValue: digit - 1) {
+            drawOverlayView.activeTool = tool
+            refreshDrawingStatusTextIfActive()
+            return true
+        }
+        if ch == "f" {
+            drawOverlayView.autoFade.toggle()
+            refreshDrawingStatusTextIfActive()
+            return true
+        }
+        if ch == "c" {
+            drawOverlayView.clearAll(notify: true)
+            return true
+        }
+        return false
     }
 
     /// 仅格式化带修饰符（⌘/⌃/⌥）的组合快捷键或特殊功能键，绝不回显普通打字字符以保护密码隐私
@@ -593,10 +698,46 @@ extension RegionRecordingSession {
         let belowY = screenRect.minY - barH - 10
         let barY = belowY >= vis.minY + 6 ? belowY : min(screenRect.maxY + 36, vis.maxY - barH - 6)
         cWin.setFrame(NSRect(origin: NSPoint(x: round(barX - pad), y: round(barY - pad)), size: sz), display: true)
+        if controlBar.isDrawingActive {
+            repositionAnnotationBarWindow(around: screenRect, on: screen)
+        }
+    }
+
+    func repositionAnnotationBarWindow(around screenRect: NSRect, on screen: NSScreen) {
+        guard let aWin = annotationBarWindow, let cWin = controlWindow else { return }
+        let sz = annotationBar.frame.size
+        let pad = RecordingAnnotationBarView.shadowPad
+        let barW = sz.width - pad * 2
+        let barH = sz.height - pad * 2
+        let cPad = RecordingControlBarView.shadowPad
+        let ctrlVisible = cWin.frame.insetBy(dx: cPad, dy: cPad)
+        let vis = screen.visibleFrame
+        let barX = min(max(vis.minX + 8, ctrlVisible.maxX - barW), vis.maxX - barW - 8)
+        let belowCtrlY = ctrlVisible.minY - barH - 6
+        let aboveCtrlY = ctrlVisible.maxY + 6
+        let barY: CGFloat
+        if belowCtrlY >= vis.minY + 6 {
+            barY = belowCtrlY
+        } else if aboveCtrlY + barH <= vis.maxY - 6 {
+            barY = aboveCtrlY
+        } else {
+            barY = max(vis.minY + 6, min(screenRect.minY + 10, vis.maxY - barH - 6))
+        }
+        aWin.setFrame(NSRect(origin: NSPoint(x: round(barX - pad), y: round(barY - pad)), size: sz), display: true)
     }
 
     static func toAppKitScreenRect(localTopLeft r: CGRect, on screen: NSScreen) -> NSRect {
         NSRect(x: screen.frame.minX + r.minX, y: screen.frame.maxY - r.maxY, width: r.width, height: r.height)
+    }
+
+    static func makeDrawPanel(frame: NSRect, contentView: NSView) -> RecordingDrawPanel {
+        let p = RecordingDrawPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.animationBehavior = .none; p.isFloatingPanel = true; p.level = .screenSaver
+        p.hidesOnDeactivate = false; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
+        p.ignoresMouseEvents = true; p.acceptsMouseMovedEvents = true
+        p.contentView = contentView
+        return p
     }
 
     static func makePanel(frame: NSRect, ignoresMouse: Bool, contentView: NSView) -> NSPanel {
