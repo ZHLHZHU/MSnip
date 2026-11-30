@@ -117,9 +117,11 @@ final class LongShotBorderView: NSView {
 
         MSnipUITheme.drawStatusDot(ctx: ctx, center: CGPoint(x: pillRect.minX + 11.5, y: pillRect.midY), color: accent, halo: true)
 
-        nsText.draw(
-            at: CGPoint(x: round(pillRect.minX + 21), y: round(pillRect.minY + (pillH - tSz.height) * 0.5)),
-            withAttributes: attrs
+        GeekTheme.drawText(
+            statusText,
+            in: CGRect(x: pillRect.minX + 21, y: pillRect.minY, width: max(20, pillRect.width - 28), height: pillH),
+            font: .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold),
+            color: MSnipUITheme.inkPrimary
         )
         ctx.restoreGState()
 
@@ -400,18 +402,14 @@ final class LongShotControlBarView: NSView {
                 ToolbarView.drawButtonBg(ctx: ctx, rect: r, active: running, hovered: hov)
                 let sym = running ? "pause.fill" : "play.fill"
                 let fg = running ? MSnipUITheme.accent : MSnipUITheme.inkPrimary
-                let iconR = CGRect(x: r.minX + 8, y: r.minY, width: 14, height: r.height)
-                ToolbarView.drawSymbol(sym, in: iconR, alpha: 0.95, tint: fg)
-                let label = (running ? L("停止滚动") : L("自动滚动")) as NSString
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-                    .foregroundColor: fg
-                ]
-                let sz = label.size(withAttributes: attrs)
-                label.draw(
-                    at: CGPoint(x: round(iconR.maxX + 4), y: round(r.minY + (r.height - sz.height) * 0.5)),
-                    withAttributes: attrs
-                )
+                let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+                let label = running ? L("停止滚动") : L("自动滚动")
+                let symW = GeekTheme.symbolEntry(sym, pointSize: 11.0, weight: .semibold)?.pointSize.width ?? 10
+                let textW = GeekTheme.measureTextWidth(label, font: font)
+                let gap: CGFloat = 5.5
+                let sx = GeekTheme.snap(r.midX - (symW + gap + textW) * 0.5)
+                GeekTheme.drawSymbol(sym, pointSize: 11.0, weight: .semibold, in: CGRect(x: sx, y: r.minY, width: symW, height: r.height), alpha: 0.95, tint: fg)
+                GeekTheme.drawText(label, in: CGRect(x: sx + symW + gap, y: r.minY, width: textW + 2, height: r.height), font: font, color: fg)
             }
         ))
         x += autoW + 8
@@ -441,18 +439,14 @@ final class LongShotControlBarView: NSView {
         let okRect = CGRect(x: x + 2, y: y, width: 76, height: h)
         list.append(ButtonSlot(rect: okRect, tip: L("完成并复制长图到剪贴板 (⌘↩ / ↩)"), action: .finishCopy) { ctx, r, hov in
             MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: r, radius: 6.5, hovered: hov)
-            let iconR = CGRect(x: r.minX + 10, y: r.minY, width: 14, height: r.height)
-            ToolbarView.drawSymbol("checkmark", in: iconR, alpha: 1.0, tint: .white)
-            let txt = L("完成") as NSString
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-                .foregroundColor: NSColor.white
-            ]
-            let sz = txt.size(withAttributes: attrs)
-            txt.draw(
-                at: CGPoint(x: round(iconR.maxX + 4), y: round(r.minY + (r.height - sz.height) * 0.5)),
-                withAttributes: attrs
-            )
+            let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+            let txt = L("完成")
+            let symW = GeekTheme.symbolEntry("checkmark", pointSize: 11.5, weight: .bold)?.pointSize.width ?? 11
+            let textW = GeekTheme.measureTextWidth(txt, font: font)
+            let gap: CGFloat = 5.0
+            let sx = GeekTheme.snap(r.midX - (symW + gap + textW) * 0.5)
+            GeekTheme.drawSymbol("checkmark", pointSize: 11.5, weight: .bold, in: CGRect(x: sx, y: r.minY, width: symW, height: r.height), alpha: 1.0, tint: .white)
+            GeekTheme.drawText(txt, in: CGRect(x: sx + symW + gap, y: r.minY, width: textW + 2, height: r.height), font: font, color: .white)
         })
         slots = list
     }

@@ -377,16 +377,24 @@ private final class ToastCardView: NSView {
             titleNs.draw(in: CGRect(x: textX, y: topY, width: maxTextW, height: titleSz.height + 2), withAttributes: titleAttrs)
             subNs.draw(in: CGRect(x: textX, y: topY + titleSz.height + 2, width: maxTextW, height: subSz.height + 2), withAttributes: subAttrs)
         } else {
-            titleNs.draw(in: CGRect(x: textX, y: round(cardRect.midY - titleSz.height * 0.5), width: maxTextW, height: titleSz.height + 2), withAttributes: titleAttrs)
+            GeekTheme.drawText(
+                cleanMessage,
+                in: CGRect(x: textX, y: cardRect.minY, width: maxTextW, height: cardRect.height),
+                font: .systemFont(ofSize: hasAction ? 14.0 : 13.5, weight: .semibold),
+                color: titleColor
+            )
         }
 
         // 4) 右侧醒目圆角主按钮 + 轻量关闭钮
         if let act = actionTitle {
             MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: actionBtnRect, radius: 8.5, hovered: hoveredAction)
-            let actAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold), .foregroundColor: NSColor.white]
-            let actNs = act as NSString
-            let actSz = actNs.size(withAttributes: actAttrs)
-            actNs.draw(at: CGPoint(x: round(actionBtnRect.midX - actSz.width * 0.5), y: round(actionBtnRect.midY - actSz.height * 0.5)), withAttributes: actAttrs)
+            GeekTheme.drawText(
+                act,
+                in: actionBtnRect.insetBy(dx: 6, dy: 0),
+                font: .systemFont(ofSize: 12.5, weight: .semibold),
+                color: .white,
+                align: .center
+            )
             if hoveredClose {
                 ctx.setFillColor((isDark ? NSColor.white.withAlphaComponent(0.12) : MSnipUITheme.hoverFill).cgColor)
                 ctx.fillEllipse(in: closeBtnRect)

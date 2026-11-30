@@ -107,7 +107,7 @@ final class RecordingTrimWindowController: NSObject, NSWindowDelegate {
         let lbl = NSTextField(labelWithString: "")
         lbl.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         lbl.textColor = .secondaryLabelColor
-        lbl.frame = NSRect(x: 24 + playW, y: 23, width: 220, height: 20)
+        ResultWindowChrome.placeCenteredNonFlipped(lbl, x: 24 + playW, width: 220, centerY: play.frame.midY)
         root.addSubview(lbl)
 
         let saveBtn = NSButton(title: L("保存"), target: self, action: #selector(exportSave))

@@ -143,11 +143,12 @@ final class OverlayCaliperLayerView: NSView {
         ctx.addPath(p); ctx.fillPath()
         ctx.restoreGState()
 
-        let ns = text as NSString
-        let sz = ns.size(withAttributes: badgeAttrs)
-        ns.draw(
-            at: CGPoint(x: round(rect.midX - sz.width * 0.5), y: round(rect.midY - sz.height * 0.5)),
-            withAttributes: badgeAttrs
+        GeekTheme.drawText(
+            text,
+            in: rect.insetBy(dx: 2, dy: 0),
+            font: .monospacedDigitSystemFont(ofSize: 11.0, weight: .bold),
+            color: .white,
+            align: .center
         )
     }
 }
@@ -443,8 +444,6 @@ final class OverlaySaveMenuView: NSView {
         ctx.fill(CGRect(x: 10, y: sepY, width: bounds.width - 20, height: 1))
         ctx.restoreGState()
 
-        let para = NSMutableParagraphStyle()
-        para.lineBreakMode = .byTruncatingTail
         for (i, row) in rows.enumerated() {
             let hov = (hoveredIdx == i)
             if hov {
@@ -453,21 +452,16 @@ final class OverlaySaveMenuView: NSView {
             let iconRect = CGRect(x: row.rect.minX + 7, y: row.rect.minY, width: 16, height: row.rect.height)
             ToolbarView.drawSymbol(row.symbol, in: iconRect, alpha: 0.94, tint: hov ? MSnipUITheme.accent : row.tint)
 
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 12.0, weight: hov ? .semibold : .medium),
-                .foregroundColor: hov ? MSnipUITheme.accent : MSnipUITheme.inkPrimary,
-                .paragraphStyle: para
-            ]
-            let ns = row.title as NSString
-            let sz = ns.size(withAttributes: attrs)
-            ns.draw(
+            GeekTheme.drawText(
+                row.title,
                 in: CGRect(
                     x: round(iconRect.maxX + 6),
-                    y: round(row.rect.midY - sz.height * 0.5),
-                    width: row.rect.maxX - iconRect.maxX - 14,
-                    height: sz.height + 2
+                    y: row.rect.minY,
+                    width: max(24, row.rect.maxX - iconRect.maxX - 14),
+                    height: row.rect.height
                 ),
-                withAttributes: attrs
+                font: .systemFont(ofSize: 12.0, weight: hov ? .semibold : .medium),
+                color: hov ? MSnipUITheme.accent : MSnipUITheme.inkPrimary
             )
         }
     }

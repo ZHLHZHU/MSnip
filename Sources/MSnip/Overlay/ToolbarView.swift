@@ -274,8 +274,6 @@ final class ToolbarView: NSView {
 
 /// 悬浮工具栏（Daylight Porcelain 清爽浅色白底风格）的按钮底色、SF Symbol 位图缓存、拖拽手柄与主操作胶囊绘制
 extension ToolbarView {
-    private static var symbolMaskCache: [String: (cg: CGImage, size: NSSize)] = [:]
-
     static let inkDark = MSnipUITheme.inkPrimary
     static let accentBlue = MSnipUITheme.accent
 
@@ -332,34 +330,7 @@ extension ToolbarView {
     }
 
     static func drawSymbol(_ name: String, in rect: CGRect, alpha: CGFloat = 0.94, tint: NSColor = ToolbarView.inkDark) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let entry: (cg: CGImage, size: NSSize)
-        if let cached = symbolMaskCache[name] {
-            entry = cached
-        } else {
-            guard let baseImg = MSnipUITheme.systemSymbol(name) else { return }
-            let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
-            let configured = baseImg.withSymbolConfiguration(cfg) ?? baseImg
-            guard let cg = configured.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-            let created = (cg: cg, size: configured.size)
-            symbolMaskCache[name] = created
-            entry = created
-        }
-
-        let size = entry.size
-        let dst = CGRect(
-            x: round(rect.midX - size.width * 0.5),
-            y: round(rect.midY - size.height * 0.5),
-            width: size.width,
-            height: size.height
-        )
-        ctx.saveGState()
-        ctx.translateBy(x: 0, y: dst.minY + dst.maxY)
-        ctx.scaleBy(x: 1, y: -1)
-        ctx.clip(to: dst, mask: entry.cg)
-        ctx.setFillColor(tint.withAlphaComponent(alpha).cgColor)
-        ctx.fill(dst)
-        ctx.restoreGState()
+        GeekTheme.drawSymbol(name, pointSize: 13.5, weight: .medium, in: rect, alpha: alpha, tint: tint)
     }
 
     static func drawEyedropperItem(
@@ -425,13 +396,13 @@ extension ToolbarView {
         ctx.setLineWidth(1.8)
         ctx.strokeEllipse(in: thumbRect.insetBy(dx: 0.5, dy: 0.5))
 
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold),
-            .foregroundColor: MSnipUITheme.inkPrimary
-        ]
-        let ns = readout as NSString
-        let sz = ns.size(withAttributes: attrs)
-        ns.draw(at: CGPoint(x: round(labelX), y: round(cy - sz.height * 0.5)), withAttributes: attrs)
+        let readoutFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        GeekTheme.drawText(
+            readout,
+            in: CGRect(x: round(labelX), y: 0, width: max(20, GeekTheme.measureTextWidth(readout, font: readoutFont) + 4), height: boundsH),
+            font: readoutFont,
+            color: MSnipUITheme.inkPrimary
+        )
         ctx.restoreGState()
     }
 
@@ -443,12 +414,13 @@ extension ToolbarView {
             x += 46
             list.append(HitItem(rect: rect, tooltip: L("录屏输出格式：%@", fmt.badgeTitle), enabled: true, draw: { ctx, r, hov in
                 Self.drawButtonBg(ctx: ctx, rect: r, active: active, hovered: hov)
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
-                    .foregroundColor: active ? Self.accentBlue : MSnipUITheme.inkSecondary
-                ]
-                let ns = fmt.badgeTitle as NSString; let sz = ns.size(withAttributes: attrs)
-                ns.draw(at: CGPoint(x: round(r.midX - sz.width * 0.5), y: round(r.midY - sz.height * 0.5)), withAttributes: attrs)
+                GeekTheme.drawText(
+                    fmt.badgeTitle,
+                    in: r,
+                    font: .monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+                    color: active ? Self.accentBlue : MSnipUITheme.inkSecondary,
+                    align: .center
+                )
             }, action: .selectRecordingFormat(fmt)))
         }
         let hudTip = recordingHUDEnabled
@@ -465,12 +437,12 @@ extension ToolbarView {
         x += 98
         list.append(HitItem(rect: recRect, tooltip: L("开始录制当前选区 (↩ / 双击选区)"), enabled: true, draw: { ctx, r, hov in
             MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: r, radius: 7.0, color: MSnipUITheme.danger, hovered: hov)
-            let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white]
-            let ns = L("开始录制") as NSString; let sz = ns.size(withAttributes: attrs)
-            let pairW = 7.0 + 6.0 + ceil(sz.width)
-            let sx = round(r.midX - pairW * 0.5)
+            let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+            let label = L("开始录制")
+            let tw = GeekTheme.measureTextWidth(label, font: font)
+            let sx = GeekTheme.snap(r.midX - (7.0 + 6.0 + tw) * 0.5)
             MSnipUITheme.drawStatusDot(ctx: ctx, center: CGPoint(x: sx + 3.5, y: r.midY), color: .white, halo: false)
-            ns.draw(at: CGPoint(x: sx + 13, y: round(r.midY - sz.height * 0.5 - 0.5)), withAttributes: attrs)
+            GeekTheme.drawText(label, in: CGRect(x: sx + 13, y: r.minY, width: tw + 2, height: r.height), font: font, color: .white)
         }, action: .confirmBeginRecording))
     }
 }

@@ -417,23 +417,18 @@ final class OverlayHudPillView: NSView {
         ctx.setStrokeColor(MSnipUITheme.borderStrong.cgColor)
         ctx.setLineWidth(1.0)
         ctx.addPath(pill); ctx.strokePath()
-        (currentText as NSString).draw(
-            at: CGPoint(x: round(8), y: round((bounds.height - textSize.height) * 0.5)),
-            withAttributes: Self.textAttrs
+        GeekTheme.drawText(
+            currentText,
+            in: bounds.insetBy(dx: 4, dy: 0),
+            font: .monospacedDigitSystemFont(ofSize: 12.0, weight: .semibold),
+            color: MSnipUITheme.inkPrimary,
+            align: .center
         )
     }
 }
 
 /// 独立 GPU 缓存的快捷键提示卡（内容仅在模式切换时绘制一次，避让移动零 `blur: 22` 重绘）
 final class OverlayShortcutTipsView: NSView {
-    private static let headerTitleAttrs: [NSAttributedString.Key: Any] = [
-        .font: NSFont.systemFont(ofSize: 12.0, weight: .bold),
-        .foregroundColor: MSnipUITheme.accent
-    ]
-    private static let headerHintAttrs: [NSAttributedString.Key: Any] = [
-        .font: NSFont.systemFont(ofSize: 11.0, weight: .medium),
-        .foregroundColor: MSnipUITheme.inkMuted
-    ]
     private static let keycapKeyAttrs: [NSAttributedString.Key: Any] = [
         .font: NSFont.systemFont(ofSize: 12.5, weight: .bold),
         .foregroundColor: MSnipUITheme.inkPrimary
@@ -507,17 +502,16 @@ final class OverlayShortcutTipsView: NSView {
         ctx.addPath(path); ctx.strokePath()
 
         let padX: CGFloat = 18
-        (L("快捷键操作") as NSString).draw(at: CGPoint(x: padX, y: 9), withAttributes: Self.headerTitleAttrs)
-        let hideHint = L("按 %@ 隐藏", hideKey) as NSString
-        let hideSz = hideHint.size(withAttributes: Self.headerHintAttrs)
-        hideHint.draw(at: CGPoint(x: round(rect.width - padX - hideSz.width), y: 9), withAttributes: Self.headerHintAttrs)
+        let hdrH: CGFloat = 31
+        GeekTheme.drawText(L("快捷键操作"), in: CGRect(x: padX, y: 0, width: rect.width * 0.5, height: hdrH), font: .systemFont(ofSize: 12.0, weight: .bold), color: MSnipUITheme.accent)
+        GeekTheme.drawText(L("按 %@ 隐藏", hideKey), in: CGRect(x: padX, y: 0, width: rect.width - padX * 2, height: hdrH), font: .systemFont(ofSize: 11.0, weight: .medium), color: MSnipUITheme.inkMuted, align: .right)
         ctx.setFillColor(MSnipUITheme.borderHairline.cgColor)
         ctx.fill(CGRect(x: padX, y: 31, width: rect.width - padX * 2, height: 1))
 
         let keySpineRightX = round(padX + maxKeyCapW), descLeftX = round(keySpineRightX + 14)
         for (idx, row) in rows.enumerated() {
             let rowTopY = round(41 + CGFloat(idx) * 32)
-            let kSz = Self.cachedSize(row.key, isKey: true), dSz = Self.cachedSize(row.desc, isKey: false)
+            let kSz = Self.cachedSize(row.key, isKey: true)
             let capW = max(26, ceil(kSz.width + 16))
             let capRect = CGRect(x: keySpineRightX - capW, y: rowTopY, width: capW, height: 24)
             let capPath = CGPath(roundedRect: capRect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
@@ -526,8 +520,8 @@ final class OverlayShortcutTipsView: NSView {
             ctx.setStrokeColor(MSnipUITheme.borderStrong.cgColor)
             ctx.setLineWidth(1.0)
             ctx.addPath(capPath); ctx.strokePath()
-            (row.key as NSString).draw(at: CGPoint(x: round(capRect.minX + (capW - kSz.width) * 0.5), y: round(capRect.minY + (24 - kSz.height) * 0.5)), withAttributes: Self.keycapKeyAttrs)
-            (row.desc as NSString).draw(at: CGPoint(x: descLeftX, y: round(rowTopY + (24 - dSz.height) * 0.5)), withAttributes: Self.keycapDescAttrs)
+            GeekTheme.drawText(row.key, in: capRect.insetBy(dx: 4, dy: 0), font: .systemFont(ofSize: 12.5, weight: .bold), color: MSnipUITheme.inkPrimary, align: .center)
+            GeekTheme.drawText(row.desc, in: CGRect(x: descLeftX, y: rowTopY, width: max(40, rect.width - descLeftX - padX), height: 24), font: .systemFont(ofSize: 13.5, weight: .medium), color: MSnipUITheme.inkPrimary)
         }
     }
 }

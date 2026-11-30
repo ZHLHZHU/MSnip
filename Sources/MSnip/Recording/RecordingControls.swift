@@ -277,32 +277,24 @@ final class RecordingControlBarView: NSView {
 
     private static func drawIconAndLabel(symbol: String, symPt: CGFloat, text: String, in rect: CGRect, color: NSColor) {
         let font = NSFont.systemFont(ofSize: 12.0, weight: .semibold)
-        let sz = (text as NSString).size(withAttributes: [.font: font])
-        let iconW: CGFloat = 11, gap: CGFloat = 5
-        let sx = round(rect.midX - (iconW + gap + ceil(sz.width)) * 0.5)
-        if let base = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
-            let img = base.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: symPt, weight: .bold)) ?? base
-            let isz = img.size
-            let tinted = NSImage(size: isz, flipped: false) { b in img.draw(in: b); color.setFill(); b.fill(using: .sourceAtop); return true }
-            let dst = CGRect(x: round(sx + (iconW - isz.width) * 0.5), y: round(rect.midY - isz.height * 0.5), width: isz.width, height: isz.height)
-            tinted.draw(in: dst, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
-        }
-        drawOpticalLabel(text, in: CGRect(x: sx + iconW + gap, y: rect.minY, width: ceil(sz.width), height: rect.height), font: font, color: color)
+        let symW = GeekTheme.symbolEntry(symbol, pointSize: symPt, weight: .bold)?.pointSize.width ?? 10
+        let textW = GeekTheme.measureTextWidth(text, font: font)
+        let gap: CGFloat = 5.0
+        let sx = GeekTheme.snap(rect.midX - (symW + gap + textW) * 0.5)
+        GeekTheme.drawSymbol(symbol, pointSize: symPt, weight: .bold, in: CGRect(x: sx, y: rect.minY, width: symW, height: rect.height), alpha: 1.0, tint: color)
+        GeekTheme.drawText(text, in: CGRect(x: sx + symW + gap, y: rect.minY, width: max(12, rect.maxX - (sx + symW + gap) - 4), height: rect.height), font: font, color: color)
     }
 
     private static func drawDotAndLabel(text: String, in rect: CGRect, color: NSColor) {
         let font = NSFont.systemFont(ofSize: 12.0, weight: .semibold)
-        let sz = (text as NSString).size(withAttributes: [.font: font])
-        let sx = round(rect.midX - (7 + 6 + ceil(sz.width)) * 0.5)
+        let textW = GeekTheme.measureTextWidth(text, font: font)
+        let sx = GeekTheme.snap(rect.midX - (7 + 6 + textW) * 0.5)
         MSnipUITheme.drawStatusDot(ctx: NSGraphicsContext.current!.cgContext, center: CGPoint(x: sx + 3.5, y: rect.midY), color: color, halo: false)
-        drawOpticalLabel(text, in: CGRect(x: sx + 13, y: rect.minY, width: ceil(sz.width), height: rect.height), font: font, color: color)
+        GeekTheme.drawText(text, in: CGRect(x: sx + 13, y: rect.minY, width: max(12, rect.maxX - (sx + 13) - 4), height: rect.height), font: font, color: color)
     }
 
-    private static func drawOpticalLabel(_ text: String, in rect: CGRect, font: NSFont, color: NSColor, yBias: CGFloat = -0.5) {
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-        let ns = text as NSString
-        let sz = ns.size(withAttributes: attrs)
-        ns.draw(at: CGPoint(x: round(rect.midX - sz.width * 0.5), y: round(rect.midY - sz.height * 0.5 + yBias)), withAttributes: attrs)
+    private static func drawOpticalLabel(_ text: String, in rect: CGRect, font: NSFont, color: NSColor, yBias: CGFloat = 0) {
+        GeekTheme.drawText(text, in: rect.offsetBy(dx: 0, dy: yBias), font: font, color: color, align: .center)
     }
 }
 

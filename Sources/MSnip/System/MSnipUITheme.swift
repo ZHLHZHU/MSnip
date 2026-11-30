@@ -254,30 +254,21 @@ final class LightDropdownPill: NSView {
 
         var leftX: CGFloat = 9
         if let sym = symbolName {
-            let iconRect = CGRect(x: leftX, y: 0, width: 14, height: bounds.height)
-            ToolbarView.drawSymbol(sym, in: iconRect, alpha: 0.92, tint: ResultTheme.accent)
-            leftX += 18
+            let w = max(14, GeekTheme.symbolEntry(sym, pointSize: 12.0, weight: .medium)?.pointSize.width ?? 14)
+            GeekTheme.drawSymbol(sym, pointSize: 12.0, weight: .medium, in: CGRect(x: leftX, y: 0, width: w, height: bounds.height), alpha: 0.92, tint: ResultTheme.accent)
+            leftX += w + 5
         }
 
         let currentTitle = customDisplayTitle ?? (items.indices.contains(selectedIndex) ? items[selectedIndex] : L("未选择"))
-        let para = NSMutableParagraphStyle()
-        para.lineBreakMode = .byTruncatingTail
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: ResultTheme.inkPrimary,
-            .paragraphStyle: para
-        ]
         let textMaxW = max(24, bounds.width - leftX - 20)
-        let sz = (currentTitle as NSString).size(withAttributes: attrs)
-        let textRect = CGRect(
-            x: round(leftX),
-            y: round((bounds.height - sz.height) * 0.5),
-            width: textMaxW,
-            height: sz.height + 2
+        GeekTheme.drawText(
+            currentTitle,
+            in: CGRect(x: leftX, y: 0, width: textMaxW, height: bounds.height),
+            font: .systemFont(ofSize: 12, weight: .medium),
+            color: ResultTheme.inkPrimary
         )
-        (currentTitle as NSString).draw(in: textRect, withAttributes: attrs)
 
-        ToolbarView.drawSmallChevron(ctx: ctx, x: bounds.width - 10, centerY: bounds.midY + 0.5, active: hovered)
+        ToolbarView.drawSmallChevron(ctx: ctx, x: bounds.width - 10, centerY: bounds.midY, active: hovered)
         ctx.restoreGState()
     }
 }

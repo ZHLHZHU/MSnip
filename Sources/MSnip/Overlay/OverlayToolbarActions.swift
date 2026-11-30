@@ -461,15 +461,12 @@ final class OverlayCornerSliderView: NSView {
 
         // 4) 百分比数字读数
         let pct = Int((ratio * 100).rounded())
-        let pctStr = "\(pct)%" as NSString
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold),
-            .foregroundColor: pct > 0 ? MSnipUITheme.accent : MSnipUITheme.inkSecondary
-        ]
-        let sz = pctStr.size(withAttributes: attrs)
-        pctStr.draw(
-            at: CGPoint(x: round(trackMaxX + 7), y: round(cy - sz.height * 0.5)),
-            withAttributes: attrs
+        let pctFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        GeekTheme.drawText(
+            "\(pct)%",
+            in: CGRect(x: round(trackMaxX + 7), y: 0, width: max(30, resetRect.minX - trackMaxX - 9), height: bounds.height),
+            font: pctFont,
+            color: pct > 0 ? MSnipUITheme.accent : MSnipUITheme.inkSecondary
         )
 
         // 5) 右端一键归零微按钮

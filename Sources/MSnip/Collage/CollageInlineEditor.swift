@@ -138,22 +138,23 @@ final class CollageInlineEditorView: NSView {
 
     func layoutEditor() {
         let tw = topControlsView.bounds.width, th = topControlsView.bounds.height
-        let cy = round((th - 25) * 0.5)
+        let btnH: CGFloat = 26
+        let cy = round((th - btnH) * 0.5)
         // 按钮宽度取设计宽度与文字所需宽度的较大者（英文等较长译文不截断）
         let backW = backBtn?.widthFitting(atLeast: 56) ?? 56
-        backBtn?.frame = NSRect(x: 2, y: cy, width: backW, height: 25)
+        backBtn?.frame = NSRect(x: 2, y: cy, width: backW, height: btnH)
 
         var rx = tw - 10
         switch mode {
         case .sourceItem:
             let pw = primaryBtn?.widthFitting(atLeast: 108) ?? 108
-            rx -= pw; primaryBtn?.frame = NSRect(x: rx, y: cy, width: pw, height: 25)
+            rx -= pw; primaryBtn?.frame = NSRect(x: rx, y: cy, width: pw, height: btnH)
         case .stitchedCollage:
             let pw = primaryBtn?.widthFitting(atLeast: 82) ?? 82
-            rx -= pw; primaryBtn?.frame = NSRect(x: rx, y: cy, width: pw, height: 25)
+            rx -= pw; primaryBtn?.frame = NSRect(x: rx, y: cy, width: pw, height: btnH)
             for b in [saveOutBtn, pinOutBtn, copyOutBtn] {
                 let bw = b?.widthFitting(atLeast: 54) ?? 54
-                rx -= bw + 5; b?.frame = NSRect(x: rx, y: cy, width: bw, height: 25)
+                rx -= bw + 5; b?.frame = NSRect(x: rx, y: cy, width: bw, height: btnH)
             }
         }
 
@@ -162,10 +163,12 @@ final class CollageInlineEditorView: NSView {
         let geoW = geoWidths.reduce(0, +) + CGFloat(max(0, geoBtns.count - 1)) * 5
         var gx = max(backW + 84, rx - geoW - 12)
         for (b, bw) in zip(geoBtns, geoWidths) {
-            b.frame = NSRect(x: gx, y: cy, width: bw, height: 25); gx += bw + 5
+            b.frame = NSRect(x: gx, y: cy, width: bw, height: btnH); gx += bw + 5
         }
         let titleMaxW = max(60, (geoBtns.first?.frame.minX ?? rx) - backW - 14)
-        titleLabel?.frame = NSRect(x: backW + 8, y: round((th - 18) * 0.5), width: titleMaxW, height: 18)
+        if let tLbl = titleLabel {
+            GeekTheme.placeCentered(tLbl, x: backW + 8, width: titleMaxW, centerY: th * 0.5)
+        }
 
         let w = bounds.width, h = bounds.height
         let showSub = (annotationCanvas?.activeTool != nil)

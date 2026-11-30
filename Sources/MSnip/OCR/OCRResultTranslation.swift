@@ -379,28 +379,23 @@ final class OCRPillButton: NSView {
         }
 
         if title.isEmpty, let sym = symbolName {
-            let ir = CGRect(x: round((bounds.width - 14) * 0.5), y: 0, width: 14, height: bounds.height)
-            ToolbarView.drawSymbol(sym, in: ir, alpha: 0.96, tint: fg)
+            GeekTheme.drawSymbol(sym, pointSize: 13.0, weight: .medium, in: bounds, alpha: 0.96, tint: fg)
             ctx.restoreGState()
             return
         }
 
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: (isPrimaryAccent || isToggledOn) ? .semibold : .medium),
-            .foregroundColor: fg
-        ]
-        let tSz = (title as NSString).size(withAttributes: attrs)
-        var startX = (bounds.width - tSz.width - (symbolName != nil ? 16 : 0)) * 0.5
+        let font = NSFont.systemFont(ofSize: 12, weight: (isPrimaryAccent || isToggledOn) ? .semibold : .medium)
+        let symEntry = symbolName.flatMap { GeekTheme.symbolEntry($0, pointSize: 12.0, weight: .medium) }
+        let iconW = symEntry?.pointSize.width ?? 0
+        let gap: CGFloat = symEntry != nil ? 5.0 : 0
+        let textW = GeekTheme.measureTextWidth(title, font: font)
+        var startX = max(6, GeekTheme.snap((bounds.width - (iconW + gap + textW)) * 0.5))
 
-        if let sym = symbolName {
-            let ir = CGRect(x: round(startX), y: 0, width: 14, height: bounds.height)
-            ToolbarView.drawSymbol(sym, in: ir, alpha: 0.96, tint: fg)
-            startX += 16
+        if let sym = symbolName, symEntry != nil {
+            GeekTheme.drawSymbol(sym, pointSize: 12.0, weight: .medium, in: CGRect(x: startX, y: 0, width: iconW, height: bounds.height), alpha: 0.96, tint: fg)
+            startX += iconW + gap
         }
-        (title as NSString).draw(
-            at: CGPoint(x: round(startX), y: round((bounds.height - tSz.height) * 0.5)),
-            withAttributes: attrs
-        )
+        GeekTheme.drawText(title, in: CGRect(x: startX, y: 0, width: max(12, bounds.width - startX - 6), height: bounds.height), font: font, color: fg)
         ctx.restoreGState()
     }
 }
@@ -451,14 +446,12 @@ final class OCRModeSegmentView: NSView {
             (L("合并段落"), CGRect(x: 2 + halfW, y: 0, width: halfW, height: bounds.height), mode == .mergeParagraphs)
         ]
         for (txt, rect, active) in labels {
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 11.5, weight: active ? .semibold : .medium),
-                .foregroundColor: active ? ResultTheme.inkPrimary : ResultTheme.inkSecondary
-            ]
-            let sz = (txt as NSString).size(withAttributes: attrs)
-            (txt as NSString).draw(
-                at: CGPoint(x: round(rect.minX + (rect.width - sz.width) * 0.5), y: round((rect.height - sz.height) * 0.5)),
-                withAttributes: attrs
+            GeekTheme.drawText(
+                txt,
+                in: rect.insetBy(dx: 4, dy: 0),
+                font: .systemFont(ofSize: 11.5, weight: active ? .semibold : .medium),
+                color: active ? ResultTheme.inkPrimary : ResultTheme.inkSecondary,
+                align: .center
             )
         }
         ctx.restoreGState()

@@ -175,4 +175,24 @@ enum ResultWindowChrome {
         view.needsDisplay = true
         for sub in view.subviews { invalidateSubtree(sub) }
     }
+
+    /// 将无标题栏（`fullSizeContentView`）窗口的原生交通灯垂直居中到自定义顶栏高度 `barHeight`
+    @MainActor
+    static func alignTrafficLights(in window: NSWindow?, barHeight: CGFloat, customX: [CGFloat]? = nil) {
+        guard let window else { return }
+        let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        for (i, kind) in kinds.enumerated() {
+            guard let btn = window.standardWindowButton(kind), let sup = btn.superview else { continue }
+            let cy = max(0, round(sup.bounds.height - barHeight * 0.5 - btn.frame.height * 0.5))
+            let x = (customX?.indices.contains(i) == true) ? customX![i] : btn.frame.origin.x
+            btn.setFrameOrigin(NSPoint(x: x, y: cy))
+        }
+    }
+
+    /// 在非翻转（`isFlipped == false`）容器内将单行 `NSTextField` 按真实文字高度垂直居中到 `centerY`
+    @MainActor
+    static func placeCenteredNonFlipped(_ field: NSTextField, x: CGFloat, width: CGFloat, centerY: CGFloat) {
+        let naturalH = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 600, height: 40)).height ?? 16)
+        field.frame = NSRect(x: x, y: GeekTheme.snap(centerY - naturalH * 0.5), width: width, height: naturalH)
+    }
 }

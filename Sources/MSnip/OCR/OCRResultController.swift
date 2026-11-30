@@ -129,6 +129,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
         applyWindowTheme(dark: ResultWindowChrome.prefersDarkAppearance)
         NSApp.activate(ignoringOtherApps: true)
         win.makeKeyAndOrderFront(nil)
+        ResultWindowChrome.alignTrafficLights(in: win, barHeight: 42)
 
         let targetImg = cgImage
         if let pre = preRecognized {
@@ -257,7 +258,12 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
     func windowDidResize(_ notification: Notification) { relayoutContent() }
 
     func windowDidEndLiveResize(_ notification: Notification) {
+        ResultWindowChrome.alignTrafficLights(in: window, barHeight: 42)
         if let f = window?.frame { ResultWindowKind.ocr.saveFrame(f) }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        ResultWindowChrome.alignTrafficLights(in: window, barHeight: 42)
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -462,7 +468,8 @@ extension OCRResultController {
         guard let root = window?.contentView else { return }
         let W = root.bounds.width, H = root.bounds.height
         let pad: CGFloat = 14
-        let topH: CGFloat = 48, botH: CGFloat = 48
+        let topH: CGFloat = 42, botH: CGFloat = 48
+        ResultWindowChrome.alignTrafficLights(in: window, barHeight: topH)
 
         let topY = round(H - topH + (topH - 28) * 0.5)
         let pinTopSz = pinTopButton.intrinsicContentSize
@@ -518,7 +525,7 @@ extension OCRResultController {
             let csz = qrCopyBtn.intrinsicContentSize
             rightBtnX -= csz.width
             qrCopyBtn.frame = NSRect(x: rightBtnX, y: 4, width: csz.width, height: 28)
-            qrValueLabel.frame = NSRect(x: 10, y: 9, width: max(40, rightBtnX - 18), height: 18)
+            ResultWindowChrome.placeCenteredNonFlipped(qrValueLabel, x: 10, width: max(40, rightBtnX - 18), centerY: qh * 0.5)
             availTopY = qrBannerBox.frame.minY - 6
         }
 
@@ -533,7 +540,8 @@ extension OCRResultController {
             transScrollView.frame = NSRect(x: 8, y: 8, width: rightW - 16, height: dstH - 4)
 
             let sw = transControlStrip.bounds.width
-            transHeaderLabel.sizeToFit(); transHeaderLabel.frame.origin = NSPoint(x: 10, y: 10)
+            transHeaderLabel.sizeToFit()
+            transHeaderLabel.frame.origin = NSPoint(x: 10, y: GeekTheme.snap((stripH - transHeaderLabel.frame.height) * 0.5))
             let cfgSz = transConfigBtn.intrinsicContentSize
             transConfigBtn.frame = NSRect(x: sw - cfgSz.width - 4, y: 4, width: cfgSz.width, height: 28)
             let rtSz = retranslateBtn.intrinsicContentSize

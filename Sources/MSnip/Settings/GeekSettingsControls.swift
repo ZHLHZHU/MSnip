@@ -450,15 +450,20 @@ final class GeekInputBox: NSView, NSViewToolTipOwner {
         field.setGeekPlaceholder(placeholder)
         field.lineBreakMode = .byTruncatingTail
         field.cell?.isScrollable = true; field.cell?.wraps = false
-        let fh = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 400, height: 40)).height ?? 18)
-        field.frame = NSRect(x: 10, y: GeekTheme.snap((frame.height - fh) * 0.5 - 0.25), width: frame.width - 20, height: fh)
+        layoutField()
         addSubview(field)
         refreshTooltipRect()
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    private func layoutField() {
+        let fh = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 400, height: 40)).height ?? 18)
+        field.frame = NSRect(x: 10, y: GeekTheme.snap((bounds.height - fh) * 0.5 - 0.25), width: max(20, bounds.width - 20), height: fh)
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        layoutField()
         refreshTooltipRect()
     }
 
@@ -710,7 +715,7 @@ final class GeekProgressSlider: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let r = trackRange
         let trackH: CGFloat = 4.0
-        let trackY = round((bounds.height - trackH) * 0.5)
+        let trackY = GeekTheme.snap((bounds.height - trackH) * 0.5)
         let trackRect = CGRect(x: r.minX, y: trackY, width: r.maxX - r.minX, height: trackH)
         let trackPath = CGPath(roundedRect: trackRect, cornerWidth: 2.0, cornerHeight: 2.0, transform: nil)
 
@@ -739,7 +744,7 @@ final class GeekProgressSlider: NSView {
         // 4) 圆形滑块手柄
         let knobD: CGFloat = (dragging || hovered) ? 15.0 : 13.5
         let knobX = r.minX + fillW - knobD * 0.5
-        let knobY = round((bounds.height - knobD) * 0.5)
+        let knobY = GeekTheme.snap((bounds.height - knobD) * 0.5)
         let knobRect = CGRect(x: knobX, y: knobY, width: knobD, height: knobD)
         ctx.saveGState()
         ctx.setShadow(offset: CGSize(width: 0, height: 1.0), blur: 3.0, color: NSColor.black.withAlphaComponent(dragging ? 0.28 : 0.18).cgColor)

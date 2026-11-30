@@ -270,7 +270,11 @@ extension ToolbarView {
         label: String,
         tip: String
     ) -> HitItem {
-        let w: CGFloat = 58
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let symW = GeekTheme.symbolEntry("checkmark", pointSize: 11.5, weight: .bold)?.pointSize.width ?? 11
+        let textW = GeekTheme.measureTextWidth(label, font: font)
+        let gap: CGFloat = 4.5
+        let w: CGFloat = max(58, ceil(symW + gap + textW + 18))
         let rect = CGRect(x: x + 2, y: y, width: w, height: h)
         x += w + 4
         return HitItem(
@@ -279,18 +283,9 @@ extension ToolbarView {
             enabled: true,
             draw: { ctx, r, hov in
                 MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: r, radius: 6.5, hovered: hov)
-                let iconRect = CGRect(x: r.minX + 6, y: r.minY, width: 15, height: r.height)
-                Self.drawSymbol("checkmark", in: iconRect, alpha: 1.0, tint: .white)
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-                    .foregroundColor: NSColor.white
-                ]
-                let ns = label as NSString
-                let sz = ns.size(withAttributes: attrs)
-                ns.draw(
-                    at: CGPoint(x: round(iconRect.maxX + 2), y: round(r.minY + (r.height - sz.height) * 0.5)),
-                    withAttributes: attrs
-                )
+                let sx = GeekTheme.snap(r.midX - (symW + gap + textW) * 0.5)
+                GeekTheme.drawSymbol("checkmark", pointSize: 11.5, weight: .bold, in: CGRect(x: sx, y: r.minY, width: symW, height: r.height), alpha: 1.0, tint: .white)
+                GeekTheme.drawText(label, in: CGRect(x: sx + symW + gap, y: r.minY, width: textW + 2, height: r.height), font: font, color: .white)
             },
             action: .confirmCopy
         )
@@ -492,13 +487,13 @@ final class ToolbarSubbarView: NSView {
                 x += 64
                 list.append(Slot(rect: r, tip: L("切换圆角胶囊底色标签 (K / ⌘B)"), action: .toggleTextCapsule) { ctx, rect, hov in
                     ToolbarView.drawButtonBg(ctx: ctx, rect: rect, active: capOn, hovered: hov)
-                    let str = L("胶囊底") as NSString
-                    let attrs: [NSAttributedString.Key: Any] = [
-                        .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-                        .foregroundColor: capOn ? ToolbarView.accentBlue : ToolbarView.inkDark
-                    ]
-                    let sz = str.size(withAttributes: attrs)
-                    str.draw(at: CGPoint(x: round(rect.midX - sz.width * 0.5), y: round(rect.midY - sz.height * 0.5)), withAttributes: attrs)
+                    GeekTheme.drawText(
+                        L("胶囊底"),
+                        in: rect.insetBy(dx: 4, dy: 0),
+                        font: .systemFont(ofSize: 11, weight: .semibold),
+                        color: capOn ? ToolbarView.accentBlue : ToolbarView.inkDark,
+                        align: .center
+                    )
                 })
             }
 
@@ -533,26 +528,32 @@ final class ToolbarSubbarView: NSView {
         let usesColor = (activeTool != .mosaic && activeTool != .gaussianBlur && activeTool != .eraser && activeTool != .spotlight)
         if activeTool == .mosaic || activeTool == .gaussianBlur {
             x = addSeparator(at: x)
-            let redRect = CGRect(x: x, y: y, width: 78, height: h); x += 80
+            let redFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
+            let redLabel = L("一键隐码")
+            let redSymW = GeekTheme.symbolEntry("eye.slash", pointSize: 12.0, weight: .medium)?.pointSize.width ?? 14
+            let redTextW = GeekTheme.measureTextWidth(redLabel, font: redFont)
+            let redW = max(78, ceil(redSymW + 5 + redTextW + 14))
+            let redRect = CGRect(x: x, y: y, width: redW, height: h); x += redW + 2
             list.append(Slot(rect: redRect, tip: L("一键智能隐私打码：自动识别并遮盖 API Key、邮箱、手机号、身份证与 IP"), action: .autoRedact) { ctx, rect, hov in
                 ToolbarView.drawButtonBg(ctx: ctx, rect: rect, active: false, hovered: hov)
-                ToolbarView.drawSymbol("eye.slash", in: CGRect(x: rect.minX + 4, y: rect.minY, width: 16, height: rect.height), alpha: 0.92, tint: ToolbarView.accentBlue)
-                let s = L("一键隐码") as NSString
-                let a: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: ToolbarView.accentBlue]
-                let sz = s.size(withAttributes: a)
-                s.draw(at: CGPoint(x: round(rect.minX + 23), y: round(rect.midY - sz.height * 0.5 - 0.5)), withAttributes: a)
+                let sx = GeekTheme.snap(rect.midX - (redSymW + 5 + redTextW) * 0.5)
+                GeekTheme.drawSymbol("eye.slash", pointSize: 12.0, weight: .medium, in: CGRect(x: sx, y: rect.minY, width: redSymW, height: rect.height), alpha: 0.92, tint: ToolbarView.accentBlue)
+                GeekTheme.drawText(redLabel, in: CGRect(x: sx + redSymW + 5, y: rect.minY, width: redTextW + 2, height: rect.height), font: redFont, color: ToolbarView.accentBlue)
             })
         } else if activeTool == .eraser {
             x = addSeparator(at: x)
-            let clrRect = CGRect(x: x, y: y, width: 66, height: h)
-            x += 68
+            let clrFont = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+            let clrLabel = L("清空")
+            let clrSymW = GeekTheme.symbolEntry("trash", pointSize: 12.0, weight: .medium)?.pointSize.width ?? 13
+            let clrTextW = GeekTheme.measureTextWidth(clrLabel, font: clrFont)
+            let clrW = max(66, ceil(clrSymW + 5 + clrTextW + 16))
+            let clrRect = CGRect(x: x, y: y, width: clrW, height: h)
+            x += clrW + 2
             list.append(Slot(rect: clrRect, tip: L("清空当前全部标注（可用 ⌘Z 撤销）"), action: .clearAnnotations) { ctx, rect, hov in
                 ToolbarView.drawButtonBg(ctx: ctx, rect: rect, active: false, hovered: hov)
-                ToolbarView.drawSymbol("trash", in: CGRect(x: rect.minX + 4, y: rect.minY, width: 16, height: rect.height), alpha: 0.9, tint: MSnipUITheme.danger)
-                let s = L("清空") as NSString
-                let a: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11.5, weight: .semibold), .foregroundColor: MSnipUITheme.danger]
-                let sz = s.size(withAttributes: a)
-                s.draw(at: CGPoint(x: round(rect.minX + 24), y: round(rect.midY - sz.height * 0.5 - 0.5)), withAttributes: a)
+                let sx = GeekTheme.snap(rect.midX - (clrSymW + 5 + clrTextW) * 0.5)
+                GeekTheme.drawSymbol("trash", pointSize: 12.0, weight: .medium, in: CGRect(x: sx, y: rect.minY, width: clrSymW, height: rect.height), alpha: 0.9, tint: MSnipUITheme.danger)
+                GeekTheme.drawText(clrLabel, in: CGRect(x: sx + clrSymW + 5, y: rect.minY, width: clrTextW + 2, height: rect.height), font: clrFont, color: MSnipUITheme.danger)
             })
         } else if usesColor {
             x = addSeparator(at: x)

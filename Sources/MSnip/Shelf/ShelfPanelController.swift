@@ -401,7 +401,7 @@ extension ShelfPanelController {
 
         leftNavBtn?.frame = NSRect(x: 3, y: 7, width: 22, height: h - 14)
         rightNavBtn?.frame = NSRect(x: railX - 25, y: 7, width: 22, height: h - 14)
-        emptyLabel?.frame = NSRect(x: 14, y: round(h * 0.5 - 9), width: railX - 28, height: 18)
+        if let el = emptyLabel { GeekTheme.placeCentered(el, x: 14, width: railX - 28, centerY: h * 0.5) }
         applyScrollFrame(railX: railX, height: h, hasOverflow: !(leftNavBtn?.isHidden ?? true) || !(rightNavBtn?.isHidden ?? true))
     }
 

@@ -80,6 +80,7 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
         applyWindowTheme(dark: ResultWindowChrome.prefersDarkAppearance)
         NSApp.activate(ignoringOtherApps: true)
         win.makeKeyAndOrderFront(nil)
+        ResultWindowChrome.alignTrafficLights(in: win, barHeight: 42)
         runRecognition()
     }
 
@@ -170,7 +171,12 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
     func windowDidResize(_ notification: Notification) { relayout() }
 
     func windowDidEndLiveResize(_ notification: Notification) {
+        ResultWindowChrome.alignTrafficLights(in: window, barHeight: 42)
         if let f = window?.frame { ResultWindowKind.latex.saveFrame(f) }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        ResultWindowChrome.alignTrafficLights(in: window, barHeight: 42)
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -367,7 +373,8 @@ extension LatexResultController {
 
     func relayout() {
         guard let root = window?.contentView else { return }
-        let W = root.bounds.width, H = root.bounds.height, pad: CGFloat = 14, topH: CGFloat = 48, botH: CGFloat = 48
+        let W = root.bounds.width, H = root.bounds.height, pad: CGFloat = 14, topH: CGFloat = 42, botH: CGFloat = 48
+        ResultWindowChrome.alignTrafficLights(in: window, barHeight: topH)
 
         let pinTopSz = pinTopButton.intrinsicContentSize
         let topY = round(H - topH + (topH - pinTopSz.height) * 0.5)
@@ -408,7 +415,7 @@ extension LatexResultController {
             noticeBanner.frame = NSRect(x: 10, y: topCursor, width: rightW - 20, height: bh)
             let actSz = noticeActionBtn.intrinsicContentSize
             noticeActionBtn.frame = NSRect(x: noticeBanner.bounds.width - actSz.width - 6, y: round((bh - actSz.height) * 0.5), width: actSz.width, height: actSz.height)
-            noticeLabel.frame = NSRect(x: 10, y: 8, width: noticeActionBtn.frame.minX - 16, height: 16)
+            ResultWindowChrome.placeCenteredNonFlipped(noticeLabel, x: 10, width: noticeActionBtn.frame.minX - 16, centerY: bh * 0.5)
             topCursor -= 8
         }
 
