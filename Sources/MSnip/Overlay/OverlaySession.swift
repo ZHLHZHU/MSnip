@@ -359,6 +359,10 @@ struct OverlayAutoSnapState {
     var smoothedSpeed: CGFloat = 0
     var settleTimer: Timer?
     var isGliding: Bool = false
+    /// 画面上的高亮框正从 `glideFrom` 过渡到真实目标（见 `SnapGlide`）；时间用 `CACurrentMediaTime`
+    var glideFrom: CGRect = .zero
+    var glideStart: CFTimeInterval = 0
+    var glideDuration: TimeInterval = 0
     var vsyncLink: CADisplayLink?
     var lastPolledScreenPoint: CGPoint?
 

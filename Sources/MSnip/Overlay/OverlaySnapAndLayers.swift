@@ -50,7 +50,7 @@ extension OverlayView {
             autoSnap.discardHoverProbe()
             autoSnap.activeWindowRect = fast.winRect
             autoSnap.confirmedPoint = fast.isComplete ? localPoint : nil
-            applyDetectedSnapStack(fast.hierarchy)
+            applyDetectedSnapStack(fast.hierarchy, animated: !crossedWindow)
         }
         if fast.isComplete || fastWindowOnly == true { return }
         let current = hoveredAutoRect
@@ -95,9 +95,16 @@ extension OverlayView {
                 self.scheduleTrailingSnapSettle(after: delay)
                 return
             }
+            let sameWindow: Bool = {
+                switch (self.autoSnap.activeWindowRect, winRect) {
+                case (nil, nil): return true
+                case (let a?, let b?): return Self.isSameRegion(a, b, tol: 8)
+                default: return false
+                }
+            }()
             self.autoSnap.confirmedPoint = localPoint
             self.autoSnap.activeWindowRect = winRect
-            self.applyDetectedSnapStack(stable)
+            self.applyDetectedSnapStack(stable, animated: sameWindow)
         }
     }
 
@@ -119,16 +126,33 @@ extension OverlayView {
         autoSnap.settleTimer = t
     }
 
-    private func applyDetectedSnapStack(_ hierarchy: AutoSnapHierarchy) {
+    /// `animated` 为 false（首帧、跨窗口、系统栏）时直接到位
+    private func applyDetectedSnapStack(_ hierarchy: AutoSnapHierarchy, animated: Bool) {
         guard let target = hierarchy.preferredRect else { return }
-        let previous = autoSnap.displayedRect
         if hoveredAutoRect != target { autoSnap.scrollAccumulator = 0 }
         autoSnap.stack = hierarchy.rects
         autoSnap.index = hierarchy.preferredIndex
-        // 自动切换只画真实边界。插值产生的中间框对应不到可截取的区域。
-        stopSnapGlide(cancelPendingQuery: false)
-        autoSnap.displayedRect = target
-        invalidateAutoSnapTransition(from: previous, to: target)
+        glideDisplayedSnap(to: target, kind: animated ? .hover : nil)
+    }
+
+    /// 真实目标已立即生效（点击、尺寸标注与截取都用它），这里只让画面上的框追过去：
+    /// 能过渡时从当前画面位置起播（中途换目标会顺势转向），结束时精确落在目标边界上；否则直接到位
+    private func glideDisplayedSnap(to target: CGRect, kind: SnapGlide.Kind?) {
+        let previous = autoSnap.displayedRect
+        if let from = previous, let kind,
+           let duration = SnapGlide.duration(from: from, to: target, kind: kind,
+                                              reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+            autoSnap.glideFrom = from
+            autoSnap.glideStart = CACurrentMediaTime()
+            autoSnap.glideDuration = duration
+            autoSnap.isGliding = true
+            if !isOverlayVSyncActive { startOverlayVSync() }
+            invalidateAutoSnapTransition(from: previous, to: from)
+        } else {
+            stopSnapGlide(cancelPendingQuery: false)
+            autoSnap.displayedRect = target
+            invalidateAutoSnapTransition(from: previous, to: target)
+        }
     }
 
     func stepAutoSnapTier(by step: Int) {
@@ -141,8 +165,7 @@ extension OverlayView {
         autoSnap.manualTierIndex = nextIdx
         autoSnap.tierAnchorPoint = lastMousePoint
         if let target = hoveredAutoRect {
-            startSnapGlideToTarget()
-            invalidateAutoSnapTransition(from: autoSnap.displayedRect, to: target)
+            glideDisplayedSnap(to: target, kind: .tierChange)
         }
     }
 
@@ -196,23 +219,11 @@ extension OverlayView {
         return L("区域")
     }
 
-    private func startSnapGlideToTarget() {
-        guard let target = hoveredAutoRect else { return }
-        if autoSnap.displayedRect == nil {
-            autoSnap.displayedRect = target
-            invalidateAutoSnapTransition(from: nil, to: target)
-            return
-        }
-        autoSnap.isGliding = true
-        if !isOverlayVSyncActive { startOverlayVSync() }
-    }
-
     @objc private func onOverlayVSyncTick(_ link: CADisplayLink) {
-        let dt = min(0.05, max(0.004, link.duration))
-        stepOverlayVSync(dt: dt)
+        stepOverlayVSync()
     }
 
-    private func stepOverlayVSync(dt: TimeInterval) {
+    private func stepOverlayVSync() {
         let screenPt = NSEvent.mouseLocation
         let sf = snapshot.screen.frame
         if sf.contains(screenPt) {
@@ -231,34 +242,20 @@ extension OverlayView {
             clearAllChromeHover()
         }
         if autoSnap.isGliding {
-            advanceSnapGlide(dt: dt)
+            advanceSnapGlide()
         }
     }
 
-    private func advanceSnapGlide(dt: TimeInterval) {
-        guard selection == nil, let target = hoveredAutoRect, var cur = autoSnap.displayedRect else {
+    private func advanceSnapGlide() {
+        guard selection == nil, let target = hoveredAutoRect else {
             stopSnapGlide(cancelPendingQuery: false)
             return
         }
-        let prevDisplayed = cur
-        // 干脆利落的 35ms 高速阻尼（对标 PixPin 即指即吸手感，不拖泥带水）
-        let k = CGFloat(1.0 - pow(1e-12, dt))
-        cur.origin.x += (target.origin.x - cur.origin.x) * k
-        cur.origin.y += (target.origin.y - cur.origin.y) * k
-        cur.size.width += (target.size.width - cur.size.width) * k
-        cur.size.height += (target.size.height - cur.size.height) * k
-
-        let maxErr = max(
-            max(abs(target.origin.x - cur.origin.x), abs(target.origin.y - cur.origin.y)),
-            max(abs(target.size.width - cur.size.width), abs(target.size.height - cur.size.height))
-        )
-        if maxErr < 1.0 {
-            autoSnap.displayedRect = target
-            stopSnapGlide(cancelPendingQuery: false)
-        } else {
-            autoSnap.displayedRect = cur
-        }
-        invalidateAutoSnapTransition(from: prevDisplayed, to: autoSnap.displayedRect)
+        let previous = autoSnap.displayedRect
+        let progress = autoSnap.glideDuration > 0 ? (CACurrentMediaTime() - autoSnap.glideStart) / autoSnap.glideDuration : 1
+        autoSnap.displayedRect = SnapGlide.frame(from: autoSnap.glideFrom, to: target, progress: progress)
+        if progress >= 1 { stopSnapGlide(cancelPendingQuery: false) }
+        invalidateAutoSnapTransition(from: previous, to: autoSnap.displayedRect)
     }
 
     private static func isSameRegion(_ a: CGRect, _ b: CGRect, tol: CGFloat) -> Bool {
