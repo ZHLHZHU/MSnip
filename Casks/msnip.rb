@@ -1,9 +1,9 @@
 cask "msnip" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "1.0.4"
-  sha256 arm:   "9a00cfe65154bb3b02c079b13aeefec80888a961333bcaf0ebe7e7fd2cb6b091",
-         intel: "d01f5b161beead8b76738f2939c402990daf243cffacbd0e22071f9a8b262e78"
+  version "1.0.5"
+  sha256 arm:   "cd3754c5ad9c815481ee8251df820be466a3a6163be9cdba9d120f8b12d9f95a",
+         intel: "44221e86da5846691196b7460571abd8a2edb2bbebcf3f65b3477234036ea573"
 
   url "https://github.com/xy-tuoren/MSnip/releases/download/v#{version}/MSnip-v#{version}-macOS-#{arch}.zip"
   name "MSnip"
