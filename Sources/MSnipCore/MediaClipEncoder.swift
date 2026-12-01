@@ -405,6 +405,7 @@ final class GIFDiskSpooler: @unchecked Sendable {
                       space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
                   ) else { return false }
             ctx.interpolationQuality = .high
+            ctx.setBlendMode(.copy) // 复用的缓冲中，透明像素也必须覆盖上一帧。
             ctx.draw(src, in: CGRect(x: 0, y: 0, width: outW, height: outH))
             return true
         }
@@ -450,72 +451,77 @@ final class GIFDiskSpooler: @unchecked Sendable {
             scratchRGBA.removeAll(keepingCapacity: false)
             return copy
         }()
-        defer { cleanup(markCancelled: false) }
+        var saved = false
+        defer {
+            cleanup(markCancelled: false)
+            if !saved { try? FileManager.default.removeItem(at: outputURL) }
+        }
 
-        guard !frames.isEmpty,
-              let readHandle = try? FileHandle(forReadingFrom: spoolFileURL),
-              let dest = CGImageDestinationCreateWithURL(
-                  outputURL as CFURL, UTType.gif.identifier as CFString, frames.count, nil
-              ) else {
-            if !frames.isEmpty { MSnipLog.error(.recording, "GIF finalize: cannot open spool or create destination (frames=\(frames.count))") }
-            try? FileManager.default.removeItem(at: outputURL)
+        guard let first = frames.first, let readHandle = try? FileHandle(forReadingFrom: spoolFileURL) else {
+            if !frames.isEmpty { MSnipLog.error(.recording, "GIF finalize: cannot open spool (frames=\(frames.count))") }
             return nil
         }
         defer { try? readHandle.close() }
-
-        // 小动图沿用全局调色板和帧间压缩。较大的录制让 ImageIO 逐帧取色，避免缓存整段 RGBA。
-        let rawBytes = frames.reduce(0) { $0 + $1.width * $1.height * 4 }
-        var gifProperties: [CFString: Any] = [kCGImagePropertyGIFLoopCount: 0]
-        if rawBytes > 16 * 1024 * 1024 { gifProperties[kCGImagePropertyGIFHasGlobalColorMap] = false }
-        CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary: gifProperties] as CFDictionary)
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        func cancelled() -> Bool { lock.withLock { isCancelled } }
+        func readFrame(_ i: Int) -> SparseGIF.Frame? {
+            let m = frames[i]
+            guard !cancelled(), (try? readHandle.seek(toOffset: m.offset)) != nil,
+                  let chunk = try? readHandle.read(upToCount: m.byteCount), chunk.count == m.byteCount else { return nil }
+            let raw = m.compressed ? (try? (chunk as NSData).decompressed(using: .lz4) as Data) : chunk
+            guard let raw, raw.count == m.width * m.height * 4,
+                  let provider = CGDataProvider(data: raw as CFData),
+                  let image = CGImage(width: m.width, height: m.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                      bytesPerRow: m.width * 4, space: cs,
+                                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                      provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+            let rawDelay = (i + 1 < frames.count) ? (frames[i + 1].time - m.time) : max(0.10, totalElapsed - m.time)
+            let delay = min(1.5, max(0.06, rawDelay))
+            let timing = [kCGImagePropertyGIFDelayTime: delay, kCGImagePropertyGIFUnclampedDelayTime: delay]
+            return SparseGIF.Frame(rgba: raw, image: image, properties: [kCGImagePropertyGIFDictionary: timing] as CFDictionary)
+        }
 
+        let budget = 16 * 1024 * 1024
+        let useLocalPalette = frames.reduce(0) { $0 + $1.width * $1.height * 4 } > budget
+        // LZ4 至少压到 RGBA 的 1/8 才值得尝试，直接从暂存索引排除高细节录屏。
+        let sparseCandidate = useLocalPalette && frames.allSatisfy { frame in
+            frame.width == first.width && frame.height == first.height && frame.byteCount <= first.width * first.height / 2
+        }
+        if sparseCandidate, let data = SparseGIF.encode(frameCount: frames.count, byteBudget: budget, read: readFrame), !cancelled() {
+            do {
+                try data.write(to: outputURL, options: .atomic)
+                saved = !cancelled()
+                return saved ? outputURL : nil
+            } catch {
+                MSnipLog.error(.recording, "GIF sparse output write failed", error: error)
+                return nil
+            }
+        }
+
+        guard !cancelled() else { return nil }
+        guard let dest = CGImageDestinationCreateWithURL(outputURL as CFURL, UTType.gif.identifier as CFString, frames.count, nil) else {
+            MSnipLog.error(.recording, "GIF finalize: cannot create destination (frames=\(frames.count))")
+            return nil
+        }
+        var gifProperties: [CFString: Any] = [kCGImagePropertyGIFLoopCount: 0]
+        if useLocalPalette { gifProperties[kCGImagePropertyGIFHasGlobalColorMap] = false }
+        CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary: gifProperties] as CFDictionary)
         for i in frames.indices {
-            let cancelled: Bool = { lock.lock(); defer { lock.unlock() }; return isCancelled }()
-            if cancelled { try? FileManager.default.removeItem(at: outputURL); return nil }
-
-            let ok: Bool = autoreleasepool {
-                let m = frames[i]
-                guard (try? readHandle.seek(toOffset: m.offset)) != nil,
-                      let chunk = try? readHandle.read(upToCount: m.byteCount),
-                      chunk.count == m.byteCount else { return false }
-                let rawData: Data = m.compressed
-                    ? ((try? (chunk as NSData).decompressed(using: .lz4) as Data) ?? Data())
-                    : chunk
-                guard rawData.count == m.width * m.height * 4,
-                      let provider = CGDataProvider(data: rawData as CFData),
-                      let cg = CGImage(
-                          width: m.width, height: m.height, bitsPerComponent: 8, bitsPerPixel: 32,
-                          bytesPerRow: m.width * 4, space: cs,
-                          bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                          provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
-                      ) else { return false }
-
-                let rawDelay = (i + 1 < frames.count) ? (frames[i + 1].time - m.time) : max(0.10, totalElapsed - m.time)
-                let clampedDelay = min(1.5, max(0.06, rawDelay))
-                let frameProps: [CFString: Any] = [
-                    kCGImagePropertyGIFDictionary: [
-                        kCGImagePropertyGIFDelayTime: clampedDelay,
-                        kCGImagePropertyGIFUnclampedDelayTime: clampedDelay
-                    ]
-                ]
-                CGImageDestinationAddImage(dest, cg, frameProps as CFDictionary)
+            let ok = autoreleasepool {
+                guard let frame = readFrame(i) else { return false }
+                CGImageDestinationAddImage(dest, frame.image, frame.properties)
                 return true
             }
             if !ok {
-                MSnipLog.error(.recording, "GIF finalize: frame \(i)/\(frames.count) unreadable from spool")
-                try? FileManager.default.removeItem(at: outputURL)
+                if !cancelled() { MSnipLog.error(.recording, "GIF finalize: frame \(i)/\(frames.count) unreadable from spool") }
                 return nil
             }
         }
         let finalized = CGImageDestinationFinalize(dest)
-        let cancelledEnd: Bool = { lock.lock(); defer { lock.unlock() }; return isCancelled }()
-        if !finalized || cancelledEnd {
-            if !finalized && !cancelledEnd { MSnipLog.error(.recording, "GIF CGImageDestinationFinalize failed (frames=\(frames.count))") }
-            try? FileManager.default.removeItem(at: outputURL)
-            return nil
-        }
-        return outputURL
+        let wasCancelled = cancelled()
+        if !finalized && !wasCancelled { MSnipLog.error(.recording, "GIF CGImageDestinationFinalize failed (frames=\(frames.count))") }
+        saved = finalized && !wasCancelled
+        return saved ? outputURL : nil
     }
 
     func cleanup(markCancelled: Bool = true) {
