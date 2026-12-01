@@ -31,8 +31,9 @@ struct ScrollRevisitIndex {
     }
 
     /// 正文末段仍在变化，直接取自最新视口。
+    /// 给出 `near` 时只在它前后 `maxDistance` 以内找，返回离它最近的位置；为 nil 时从头找（位置未知，如刚失配）。
     func previousOffset(of frame: ScrollFrameDigest, frontier: ScrollFrameDigest, frontierOffset: Int,
-                        fixedTop: Int, fixedBottom: Int) -> Int? {
+                        fixedTop: Int, fixedBottom: Int, near: Int?, maxDistance: Int) -> Int? {
         let tailY = committed.count - frontierOffset
         // 行特征经过上下平滑，避开紧贴固定栏的像素。
         let top = fixedTop + 2, bottom = frame.rows.count - fixedBottom - 2
@@ -53,26 +54,40 @@ struct ScrollRevisitIndex {
         let sparse = probes.count < 3
         let rowStep = sparse ? 1 : max(1, body.count / 96)
         let allowedChanged = sparse ? 0 : (body.count + rowStep - 1) / rowStep / 8
-        for offset in 0..<frontierOffset {
+        func matches(at offset: Int) -> Bool {
             var misses = 0
             for (y, band) in probes {
                 if stored(offset + y).difference(from: query[y], band: band) > 6 ||
                     stored(offset + y + 3).difference(from: query[y + 3], band: band) > 6 {
                     misses += 1
-                    if misses > allowedMisses { break }
+                    if misses > allowedMisses { return false }
                 }
             }
-            guard misses <= allowedMisses else { continue }
             let checkRows = stride(from: body.lowerBound, to: body.upperBound, by: rowStep)
             var changed = 0
             for y in checkRows {
                 let past = stored(offset + y)
                 if bands.contains(where: { past.difference(from: query[y], band: $0) > 8 }) {
                     changed += 1
-                    if changed > allowedChanged { break }
+                    if changed > allowedChanged { return false }
                 }
             }
-            if changed <= allowedChanged { return offset }
+            return true
+        }
+        guard let near else {
+            for offset in 0..<frontierOffset where matches(at: offset) { return offset }
+            return nil
+        }
+        // 由近及远：从预测位置（限制在可回看范围内）向两侧交替展开
+        let lo = max(0, near > Int.min + maxDistance ? near - maxDistance : 0)
+        let hi = min(frontierOffset - 1, near < Int.max - maxDistance ? near + maxDistance : frontierOffset - 1)
+        guard lo <= hi else { return nil }
+        let start = min(max(near, lo), hi)
+        var step = 0
+        while start - step >= lo || start + step <= hi {
+            if start - step >= lo, matches(at: start - step) { return start - step }
+            if step > 0, start + step <= hi, matches(at: start + step) { return start + step }
+            step += 1
         }
         return nil
     }

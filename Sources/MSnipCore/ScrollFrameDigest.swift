@@ -52,13 +52,29 @@ struct ScrollFrameDigest {
         return ScrollFrameDigest(image: det, sampler: PixelSampler(cgImage: det), rows: rows)
     }
 
+    /// 右缘滚动条区域宽度：行特征与像素核对都避开它，拼接时在这里去掉浮层滑块
+    static func scrollerZoneWidth(forWidth w: Int) -> Int { min(max(10, w / 18), 42) }
+
+    /// 两帧右缘滚动条区域是否有像素不同（行特征不覆盖这一条）
+    static func scrollerZoneDiffers(_ a: ScrollFrameDigest, _ b: ScrollFrameDigest) -> Bool {
+        let w = min(a.sampler.width, b.sampler.width), h = min(a.sampler.height, b.sampler.height)
+        let x0 = w - scrollerZoneWidth(forWidth: w)
+        for y in stride(from: 0, to: h, by: 2) {
+            for x in stride(from: x0, to: w, by: 2) {
+                let p = a.sampler.sampleRGB(px: x, py: y), q = b.sampler.sampleRGB(px: x, py: y)
+                if abs(p.0 - q.0) + abs(p.1 - q.1) + abs(p.2 - q.2) > 12 { return true }
+            }
+        }
+        return false
+    }
+
     static func build(for image: CGImage, detach: Bool = false) -> ScrollFrameDigest {
         let owned = detach
             ? (ScrollStripCanvas.detachCopy(image, rect: CGRect(x: 0, y: 0, width: image.width, height: image.height)) ?? image)
             : image
         let sampler = PixelSampler(cgImage: owned)
         let w = sampler.width, h = sampler.height
-        let rightMargin = min(max(10, w / 18), 42)
+        let rightMargin = scrollerZoneWidth(forWidth: w)
         let x0 = min(4, w / 16)
         let x1 = max(x0 + 16, w - rightMargin)
         let span = max(16, x1 - x0)
@@ -166,11 +182,14 @@ struct ScrollFrameDigest {
     ) -> (matchTop: Int, matchBottom: Int, stickyTop: Int, stickyBottom: Int) {
         let limit = height * 30 / 100
 
-        func scanEdge(fromBottom: Bool) -> (span: Int, isSticky: Bool) {
+        func scanEdge(fromBottom: Bool) -> (span: Int, sticky: Int) {
             var strictSpan = 0
             var strictTextured = 0
             var totalTextured = 0
             var flickerRun = 0
+            // 只有一个分区变化的行可能是固定栏里闪烁的光标，也可能是滚走的一小段短文字（终端里常见）。
+            // 跨过这种行之后，要再遇到两帧同一位置都有的文字或边，才算仍在固定栏里；否则退回跨过之前
+            var unconfirmed = false
             for offset in 0..<limit {
                 let y = fromBottom ? (height - 1 - offset) : offset
                 let changed = a[y].changedBandCount(to: b[y], threshold: 10)
@@ -178,27 +197,81 @@ struct ScrollFrameDigest {
                 if changed == 0 && a[y].fullDiff(to: b[y]) <= 6 {
                     flickerRun = 0
                     if isTex { totalTextured += 1 }
+                    if unconfirmed {
+                        let next = fromBottom ? y - 1 : y + 1
+                        let fixedEdge = next >= 0 && next < height && a[y].fullDiff(to: a[next]) > 6 && b[y].fullDiff(to: b[next]) > 6
+                        guard isTex || fixedEdge else { continue }
+                        unconfirmed = false
+                    }
                     strictSpan = offset + 1
                     strictTextured = totalTextured
                 } else if changed <= 1 && flickerRun < 36 {
                     flickerRun += 1
                     if isTex { totalTextured += 1 }
+                    unconfirmed = true
                 } else {
                     break
                 }
             }
-            let isSticky = strictSpan >= 10 && strictTextured >= max(3, strictSpan / 14)
-            return (strictSpan, isSticky)
+            // 固定栏只算到最后一行有内容的地方（文字，或两帧同一位置都有的栏边、分隔线）：栏下面连着的空白正文
+            // 两帧里也一模一样，算进来会把正文锁成固定区，留白多的页面上唯一一行文字落在里面就再也对不上。
+            // 正文里的边会随滚动移位，不会在两帧的同一行同时出现
+            var stickySpan = 0, stickyTextured = 0, textured = 0
+            for offset in 0..<strictSpan {
+                let y = fromBottom ? (height - 1 - offset) : offset
+                let next = fromBottom ? y - 1 : y + 1
+                let isTex = a[y].grad >= 3
+                if isTex { textured += 1 }
+                let fixedEdge = next >= 0 && next < height && a[y].fullDiff(to: a[next]) > 6 && b[y].fullDiff(to: b[next]) > 6
+                if isTex || fixedEdge { stickySpan = offset + 1; stickyTextured = textured }
+            }
+            // 裁掉的那段空白须与静止区外的正文同色才是正文留白；颜色不同是固定栏自己的底色（栏边很淡时认不出边），保留
+            if stickySpan + 1 < strictSpan {
+                let mid = (stickySpan + strictSpan) / 2, ref = strictSpan + 2
+                let midY = fromBottom ? height - 1 - mid : mid, refY = fromBottom ? height - 1 - ref : ref
+                let blankIsContent = refY >= 0 && refY < height
+                    && (a[midY].fullDiff(to: a[refY]) <= 3 || b[midY].fullDiff(to: b[refY]) <= 3)
+                if !blankIsContent { stickySpan = strictSpan; stickyTextured = strictTextured }
+            } else {
+                stickySpan = strictSpan; stickyTextured = strictTextured
+            }
+            let isSticky = stickySpan >= 10 && stickyTextured >= max(3, stickySpan / 14)
+            return (strictSpan, isSticky ? stickySpan : 0)
         }
 
         let top = scanEdge(fromBottom: false)
         let bot = scanEdge(fromBottom: true)
-        return (
-            matchTop: top.span,
-            matchBottom: bot.span,
-            stickyTop: top.isSticky ? top.span : 0,
-            stickyBottom: bot.isSticky ? bot.span : 0
-        )
+        return (matchTop: top.span, matchBottom: bot.span, stickyTop: top.sticky, stickyBottom: bot.sticky)
+    }
+
+    /// 行特征经过上下 `[1, 2, 1]` 平滑，固定栏紧贴正文的那一行会被旁边滚动的内容带动而判为变化，
+    /// 静止区因此少算一行（深色正文贴浅色栏时最明显），漏下的栏边参与比对会让位移偏一像素。
+    /// 这里用原始像素逐行确认，把真正没变的边界行补回静止区。
+    static func refineStaticMargins(
+        _ m: (matchTop: Int, matchBottom: Int, stickyTop: Int, stickyBottom: Int),
+        a: ScrollFrameDigest,
+        b: ScrollFrameDigest,
+        height: Int
+    ) -> (matchTop: Int, matchBottom: Int, stickyTop: Int, stickyBottom: Int) {
+        let w = min(a.sampler.width, b.sampler.width)
+        func rowUnchanged(_ y: Int) -> Bool {
+            guard y >= 0, y < height, w > 0 else { return false }
+            for x in stride(from: 0, to: w, by: 2) {
+                let p = a.sampler.sampleRGB(px: x, py: y), q = b.sampler.sampleRGB(px: x, py: y)
+                if abs(p.0 - q.0) + abs(p.1 - q.1) + abs(p.2 - q.2) > 3 { return false }
+            }
+            return true
+        }
+        func extend(_ span: Int, fromBottom: Bool) -> Int {
+            guard span > 0 else { return 0 }
+            var s = span
+            while s < span + 2, s < height / 2, rowUnchanged(fromBottom ? height - 1 - s : s) { s += 1 }
+            return s
+        }
+        let top = extend(m.matchTop, fromBottom: false), bottom = extend(m.matchBottom, fromBottom: true)
+        // 固定栏一直连到静止区边界时，才随静止区补回那一行
+        return (top, bottom, m.stickyTop > 0 && m.stickyTop == m.matchTop ? top : m.stickyTop,
+                m.stickyBottom > 0 && m.stickyBottom == m.matchBottom ? bottom : m.stickyBottom)
     }
 
     /// 根据已知位移 `dy > 0` 探测视口内的局部悬浮静态障碍行（如 ChatGPT 的悬浮 `↓` 置底键、角落 FAB），
@@ -293,6 +366,11 @@ struct ScrollUndoSnapshot {
 /// 滚动长截图无损切片画布存储（维护已提交洁净条带 + 动态可替换尾段，全程保留源帧 Display P3 / ICC 色域）
 struct ScrollStripCanvas {
     private(set) var revisitIndex = ScrollRevisitIndex()
+    /// 浮层滑块让下面的内容变亮（深色页面上的浅色滑块）记正，变暗记负。从右缘是纯底色的行里学到，
+    /// 用来判断文字一直写到右边缘、压在滑块下面的行
+    private var scrollerPolarity = 0
+    /// 量到的滑块高度。拼接步长小于它时，两帧的滑块会盖住同一批正文行，哪一份都不干净
+    private(set) var scrollerThumbHeight = 0
     var strips: [CGImage] = []
     var previewStrips: [CGImage] = []
     var bodyHeightPx: Int = 0
@@ -304,6 +382,8 @@ struct ScrollStripCanvas {
 
     mutating func removeAll() {
         revisitIndex = ScrollRevisitIndex()
+        scrollerPolarity = 0
+        scrollerThumbHeight = 0
         strips.removeAll()
         previewStrips.removeAll()
         bodyHeightPx = 0
@@ -311,8 +391,13 @@ struct ScrollStripCanvas {
         previewTailStrip = nil
     }
 
-    mutating func appendBodyStrip(from frame: ScrollFrameDigest, y: Int, height: Int, width: Int) {
-        guard height > 0, let s = Self.detachCopy(frame.image, rect: CGRect(x: 0, y: y, width: width, height: height)) else { return }
+    /// `alternate` 是同一段正文在另一帧里的样子：本帧第 y 行对应它的第 `y + alternateShift` 行，只取 `alternateBody` 范围内的行。
+    /// 滚动时浮层滚动条的滑块盖在右缘内容上，两帧里滑块位置不同，逐行改用没被盖住的那一份
+    mutating func appendBodyStrip(from frame: ScrollFrameDigest, y: Int, height: Int, width: Int,
+                                  alternate: ScrollFrameDigest? = nil, alternateShift: Int = 0, alternateBody: Range<Int> = 0..<0) {
+        guard height > 0, let s = Self.detachStrip(frame, y: y, height: height, width: width, alternate: alternate,
+                                                   shift: alternateShift, alternateBody: alternateBody,
+                                                   polarity: &scrollerPolarity, thumbHeight: &scrollerThumbHeight) else { return }
         revisitIndex.append(frame.rows[y..<(y + s.height)])
         strips.append(s)
         previewStrips.append(Self.makePreviewSlice(s))
@@ -482,6 +567,83 @@ struct ScrollStripCanvas {
         return ctx.makeImage()
     }
 
+    /// 复制正文条带，并把右缘滚动条区域里被浮层滑块盖住的行换成另一帧里干净的同一行
+    static func detachStrip(_ frame: ScrollFrameDigest, y: Int, height: Int, width: Int,
+                            alternate: ScrollFrameDigest?, shift: Int, alternateBody: Range<Int>,
+                            polarity: inout Int, thumbHeight: inout Int) -> CGImage? {
+        guard let alt = alternate, alt.image.width == frame.image.width, !alternateBody.isEmpty else {
+            return detachCopy(frame.image, rect: CGRect(x: 0, y: y, width: width, height: height))
+        }
+        guard let cropped = frame.image.cropping(to: CGRect(x: 0, y: y, width: width, height: height)),
+              cropped.width > 0, cropped.height > 0 else { return nil }
+        let w = cropped.width, h = cropped.height
+        guard let ctx = CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+            space: resolvedColorSpace(for: frame.image), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .none
+        ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        let zoneW = ScrollFrameDigest.scrollerZoneWidth(forWidth: w), x0 = w - zoneW
+        var checks = [ScrollerRowCheck?](repeating: nil, count: h)
+        for r in 0..<h {
+            let ay = y + r + shift
+            guard alternateBody.contains(ay), ay < alt.sampler.height else { continue }
+            let c = ScrollerRowCheck(frame.sampler, row: y + r, other: alt.sampler, row: ay, x0: x0, width: w)
+            if c.differs { checks[r] = c }
+        }
+        // 一份是纯底色的行能确定谁盖着滑块，顺便学滑块的明暗方向
+        var covered = [Bool?](repeating: nil, count: h)
+        for r in 0..<h {
+            guard let c = checks[r], let sure = c.confidentFrameCovered else { continue }
+            covered[r] = sure
+            polarity += (c.frameBrighter > 0) == sure ? 1 : -1
+        }
+        polarity = max(-64, min(64, polarity))
+        // 压着文字的行分不出谁干净：同一个滑块在一帧里是连续的一段，沿用这段不同行里最近的确定结论；
+        // 整段都没有底色行时才看明暗方向
+        func nearestConfident(_ r: Int) -> Bool? {
+            var d = 1, upOpen = true, downOpen = true
+            while upOpen || downOpen {
+                if upOpen {
+                    if r - d < 0 || checks[r - d] == nil { upOpen = false } else if let v = checks[r - d]?.confidentFrameCovered { return v }
+                }
+                if downOpen {
+                    if r + d >= h || checks[r + d] == nil { downOpen = false } else if let v = checks[r + d]?.confidentFrameCovered { return v }
+                }
+                d += 1
+            }
+            return nil
+        }
+        for r in 0..<h where checks[r] != nil && covered[r] == nil {
+            covered[r] = nearestConfident(r) ?? checks[r]?.frameCovered(polarity: polarity)
+        }
+        // 连续被同一帧滑块盖住的行数就是滑块高度（条带比滑块短时只量到条带高，之后的条带会逐步变长）
+        var run = 0, previous: Bool?
+        for r in 0..<h {
+            if let v = covered[r] { run = v == previous ? run + 1 : 1; previous = v; thumbHeight = max(thumbHeight, min(run, frame.sampler.height / 2)) }
+            else { run = 0; previous = nil }
+        }
+        var runStart = -1
+        func flush(until r: Int) {
+            guard runStart >= 0 else { return }
+            let n = r - runStart
+            if let piece = alt.image.cropping(to: CGRect(x: x0, y: y + runStart + shift, width: zoneW, height: n)) {
+                ctx.draw(piece, in: CGRect(x: x0, y: h - r, width: zoneW, height: n))
+            }
+            runStart = -1
+        }
+        for r in 0..<h {
+            if covered[r] == true {
+                if runStart < 0 { runStart = r }
+            } else {
+                flush(until: r)
+            }
+        }
+        flush(until: h)
+        return ctx.makeImage()
+    }
+
     static func makePreviewSlice(_ src: CGImage, maxWidthPx: Int = 340) -> CGImage {
         guard src.width > maxWidthPx else { return src }
         let ratio = CGFloat(maxWidthPx) / CGFloat(src.width)
@@ -533,5 +695,42 @@ struct ScrollStripCanvas {
             ctx.draw(tex, in: CGRect(x: 0, y: dstY, width: CGFloat(outW), height: CGFloat(ph) * scale))
         }
         return ctx.makeImage()
+    }
+}
+
+/// 同一行正文在两帧里右缘区域的比较：哪一份被浮层滚动条的滑块盖住
+struct ScrollerRowCheck {
+    let differs: Bool
+    /// 横向相邻像素差之和：滑块会多出左右两条边
+    let frameEdges: Int
+    let otherEdges: Int
+    /// 不一样的像素上，本帧比另一帧亮多少（各通道差之和）
+    let frameBrighter: Int
+
+    init(_ a: PixelSampler, row ay: Int, other b: PixelSampler, row by: Int, x0: Int, width: Int) {
+        var pa = a.sampleRGB(px: max(0, x0 - 2), py: ay), pb = b.sampleRGB(px: max(0, x0 - 2), py: by)
+        var differs = false, edgesA = 0, edgesB = 0, brighter = 0
+        for x in x0..<width {
+            let qa = a.sampleRGB(px: x, py: ay), qb = b.sampleRGB(px: x, py: by)
+            let d = (qa.0 - qb.0) + (qa.1 - qb.1) + (qa.2 - qb.2)
+            if abs(qa.0 - qb.0) + abs(qa.1 - qb.1) + abs(qa.2 - qb.2) > 12 { differs = true; brighter += d }
+            edgesA += abs(qa.0 - pa.0) + abs(qa.1 - pa.1) + abs(qa.2 - pa.2)
+            edgesB += abs(qb.0 - pb.0) + abs(qb.1 - pb.1) + abs(qb.2 - pb.2)
+            pa = qa; pb = qb
+        }
+        self.differs = differs; frameEdges = edgesA; otherEdges = edgesB; frameBrighter = brighter
+    }
+
+    /// 一份是纯底色、另一份多出明显的边时能确定谁盖着滑块；都有文字时为 nil
+    var confidentFrameCovered: Bool? {
+        if otherEdges <= 24, frameEdges > otherEdges + 48 { return true }
+        if frameEdges <= 24, otherEdges > frameEdges + 48 { return false }
+        return nil
+    }
+
+    func frameCovered(polarity: Int) -> Bool {
+        if let sure = confidentFrameCovered { return sure }
+        if polarity != 0 { return (frameBrighter > 0) == (polarity > 0) }
+        return otherEdges + 24 < frameEdges
     }
 }
