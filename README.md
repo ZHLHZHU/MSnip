@@ -6,7 +6,7 @@
 
 <sub>麦截，取「Mac 截图」的谐音</sub>
 
-**不到 3 MB 的原生 macOS 截图工具**
+**约 3 MB 的原生 macOS 截图工具**
 
 截图标注 · 桌面贴图 · 滚动长截图 · 暂存架与拼图 · GIF / MP4 录屏 · OCR · 翻译 · 公式识别<br/>
 都在一个菜单栏应用里。截图默认不出本机，源码公开，个人免费。
@@ -17,7 +17,7 @@
   <a href="https://github.com/xy-tuoren/MSnip/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/xy-tuoren/MSnip?style=flat-square&color=E3B341"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-111827?style=flat-square&logo=apple&logoColor=white">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-native-F05138?style=flat-square&logo=swift&logoColor=white">
-  <img alt="App size under 3 MB" src="https://img.shields.io/badge/app_size-%3C3_MB-6366F1?style=flat-square">
+  <img alt="App size about 3 MB" src="https://img.shields.io/badge/app_size-~3_MB-6366F1?style=flat-square">
   <img alt="Idle CPU 0%" src="https://img.shields.io/badge/idle_CPU-0%25-0EA5E9?style=flat-square">
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-10B981?style=flat-square">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-PolyForm_Noncommercial-D97706?style=flat-square"></a>
@@ -49,7 +49,7 @@ brew install --cask xy-tuoren/msnip/msnip
 
 前往 [Releases](https://github.com/xy-tuoren/MSnip/releases/latest) 下载对应芯片压缩包（左上角苹果菜单 ›「关于本机」中写有 Apple M 为 Apple 芯片，Intel 为 Intel 芯片）：
 
-- `MSnip-v*-macOS-arm64.zip`：Apple 芯片（M1 及以上，Zip 约 1.4 MB / 解压 2.9 MB）
+- `MSnip-v*-macOS-arm64.zip`：Apple 芯片（M1 及以上，Zip 约 1.5 MB / 解压约 3 MB）
 - `MSnip-v*-macOS-x86_64.zip`：Intel 芯片（Zip 约 1.7 MB / 解压 3.8 MB）
 
 解压拖入「应用程序」即可。安装包暂未经过 Apple 公证，浏览器下载后首次打开若提示「已损坏」或「无法验证开发者」，在终端执行一次 `xattr -cr /Applications/MSnip.app` 即可。
@@ -231,7 +231,7 @@ MSnip 常驻菜单栏、不占程序坞，零第三方依赖，待机 CPU 为 0%
 | **自动识别并打码敏感信息** | — | — | — | — | ✓ | **✓** |
 | **终端里粘贴为图片路径** | — | — | — | — | — | **✓** |
 
-- **按需选择**：只需要基础截图贴图选系统自带或 Snipaste；需要云空间与团队分享链接选 CleanShot X；需要跨 Windows + Mac 选 Snipaste 或 PixPin；如果希望在**一个不到 3 MB、无账号无遥测的纯原生应用**里同时拥有长截图、录屏裁剪、离线 OCR/翻译、公式识别、一键打码与终端 AI 贴图路径，MSnip 正好适合。
+- **按需选择**：只需要基础截图贴图选系统自带或 Snipaste；需要云空间与团队分享链接选 CleanShot X；需要跨 Windows + Mac 选 Snipaste 或 PixPin；如果希望在**一个约 3 MB、无账号无遥测的纯原生应用**里同时拥有长截图、录屏裁剪、离线 OCR/翻译、公式识别、一键打码与终端 AI 贴图路径，MSnip 正好适合。
 
 ## 快捷键
 
@@ -319,7 +319,7 @@ MSnip 常驻菜单栏、不占程序坞，零第三方依赖，待机 CPU 为 0%
 </details>
 
 <details>
-<summary><strong>为什么只有不到 3 MB？</strong></summary>
+<summary><strong>为什么只有约 3 MB？</strong></summary>
 
 很多截图工具会自带 Electron / Qt 运行时、浏览器内核或 `ffmpeg`。MSnip 只用 macOS 自带的框架（AppKit、ScreenCaptureKit、Vision、VideoToolbox、Accelerate、Translation），编译时按体积优化并裁掉无用符号，应用图标也是程序生成的 40 KB 调色板矢量图。打包脚本会检查体积，超过上限就不允许出包。
 
@@ -351,7 +351,7 @@ open "msnip://capture"     # 也支持 translate、ocr、silent-ocr、shelf、lo
 ```bash
 swift build                          # 编译检查
 swift run MSnipTests                 # 运行全部单元测试
-bash scripts/bundle.sh               # 打包本机架构版本（< 3 MB）
+bash scripts/bundle.sh               # 打包本机架构版本（约 3 MB）
 bash scripts/bundle.sh --arch x86_64 # 交叉编译 Intel 版本（≤ 4 MB）
 ```
 
@@ -367,7 +367,7 @@ scripts/            # bundle.sh / generate-icon.swift / install.sh / notarize.sh
 
 | 项目 | 数值 | 说明 |
 | :--- | :--- | :--- |
-| Apple 芯片版（arm64） | 2.9 MB（Zip 1.4 MB） | 打包脚本硬上限 3 MB |
+| Apple 芯片版（arm64） | 约 3.0 MB（Zip 1.5 MB） | 打包脚本硬上限 3.1 MB |
 | Intel 版（x86_64） | 3.8 MB（Zip 1.7 MB） | 打包脚本硬上限 4 MB |
 | 应用图标 | 40 KB | 纯代码生成的现代 PNG 图标集 |
 | 第三方依赖 / 待机 CPU | 0 / 0% | 纯事件驱动零轮询；截图与录屏结束立即释放位图与临时文件 |

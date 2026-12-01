@@ -4,7 +4,7 @@
 
 # MSnip
 
-**A native macOS screenshot tool in under 3 MB**
+**A native macOS screenshot tool in about 3 MB**
 
 Capture & annotate · Pin to desktop · Scrolling capture · Shelf & collage · GIF / MP4 recording · OCR · Translation · Math to LaTeX<br/>
 All in one menu bar app. Captures stay on your Mac by default; source-available and free for personal use.
@@ -15,7 +15,7 @@ All in one menu bar app. Captures stay on your Mac by default; source-available 
   <a href="https://github.com/xy-tuoren/MSnip/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/xy-tuoren/MSnip?style=flat-square&color=E3B341"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-111827?style=flat-square&logo=apple&logoColor=white">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-native-F05138?style=flat-square&logo=swift&logoColor=white">
-  <img alt="App size under 3 MB" src="https://img.shields.io/badge/app_size-%3C3_MB-6366F1?style=flat-square">
+  <img alt="App size about 3 MB" src="https://img.shields.io/badge/app_size-~3_MB-6366F1?style=flat-square">
   <img alt="Idle CPU 0%" src="https://img.shields.io/badge/idle_CPU-0%25-0EA5E9?style=flat-square">
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-10B981?style=flat-square">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-PolyForm_Noncommercial-D97706?style=flat-square"></a>
@@ -47,7 +47,7 @@ Upgrade later with `brew upgrade --cask msnip` (on Homebrew 7+, if an upgrade co
 
 Download from [Releases](https://github.com/xy-tuoren/MSnip/releases/latest) (check Apple menu › About This Mac: "Apple M…" means Apple silicon, "Intel" means Intel):
 
-- `MSnip-v*-macOS-arm64.zip`: Apple silicon (M1 and later, ~1.4 MB zip / 2.9 MB unpacked)
+- `MSnip-v*-macOS-arm64.zip`: Apple silicon (M1 and later, ~1.5 MB zip / ~3 MB unpacked)
 - `MSnip-v*-macOS-x86_64.zip`: Intel Macs (~1.7 MB zip / 3.8 MB unpacked)
 
 Unzip and drag into Applications. Because the app is not notarized by Apple yet, if macOS says it is damaged or from an unidentified developer on first launch, run `xattr -cr /Applications/MSnip.app` once.
@@ -229,7 +229,7 @@ MSnip lives in the menu bar and stays out of the Dock, with zero third-party dep
 | **Detect and redact sensitive info automatically** | — | — | — | — | ✓ | **✓** |
 | **Paste as an image path in terminals** | — | — | — | — | — | **✓** |
 
-- **Which one fits**: macOS built-in or Snipaste is great for basic captures and pins; CleanShot X adds cloud hosting and share links; Snipaste and PixPin cover Windows + Mac; **MSnip fits** when you want scrolling capture, recording + trimming, offline OCR & translation, LaTeX, automatic redaction and AI terminal path pasting together in one source-available native app under 3 MB with no account or telemetry.
+- **Which one fits**: macOS built-in or Snipaste is great for basic captures and pins; CleanShot X adds cloud hosting and share links; Snipaste and PixPin cover Windows + Mac; **MSnip fits** when you want scrolling capture, recording + trimming, offline OCR & translation, LaTeX, automatic redaction and AI terminal path pasting together in one source-available native app of about 3 MB with no account or telemetry.
 
 ## Keyboard shortcuts
 
@@ -317,7 +317,7 @@ They may want the same shortcuts. Settings › Shortcuts can scan for conflicts 
 </details>
 
 <details>
-<summary><strong>How is it under 3 MB?</strong></summary>
+<summary><strong>How is it only about 3 MB?</strong></summary>
 
 Many screenshot tools ship an Electron or Qt runtime, a browser engine or `ffmpeg`. MSnip uses only frameworks that come with macOS (AppKit, ScreenCaptureKit, Vision, VideoToolbox, Accelerate, Translation), is compiled for size with unused symbols stripped, and draws its 40 KB palette-optimized icon in code. The packaging script refuses to produce a build over the size limit.
 
@@ -349,7 +349,7 @@ Zero third-party dependencies: algorithms and models live in `MSnipCore` (UI-fre
 ```bash
 swift build                          # compile check
 swift run MSnipTests                 # run all unit tests
-bash scripts/bundle.sh               # package for this Mac's architecture (< 3 MB)
+bash scripts/bundle.sh               # package for this Mac's architecture (about 3 MB)
 bash scripts/bundle.sh --arch x86_64 # cross-compile the Intel build (≤ 4 MB)
 ```
 
@@ -365,7 +365,7 @@ scripts/            # bundle.sh / generate-icon.swift / install.sh / notarize.sh
 
 | Item | Value | Notes |
 | :--- | :--- | :--- |
-| Apple silicon app (arm64) | 2.9 MB (1.4 MB zipped) | capped at 3 MB by the build script |
+| Apple silicon app (arm64) | ~3.0 MB (1.5 MB zipped) | capped at 3.1 MB by the build script |
 | Intel app (x86_64) | 3.8 MB (1.7 MB zipped) | capped at 4 MB by the build script |
 | App icon | 40 KB | modern PNG icon set generated in code |
 | Third-party dependencies / Idle CPU | 0 / 0% | event-driven with zero polling; full-screen bitmaps and temp files are freed immediately |
