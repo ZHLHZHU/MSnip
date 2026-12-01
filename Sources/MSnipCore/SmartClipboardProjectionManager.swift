@@ -124,7 +124,8 @@ public final class SmartClipboardProjectionManager {
     }
 
     private func handleEditorCommandVPressed() {
-        guard isActiveEditorContext(pid: activeEditorPID) else { return }
+        // 先确认剪贴板仍是本次截图：用户用菜单或带 ⌃ 的快捷键复制了别的内容时，不能再把旧截图路径写回剪贴板
+        guard isActiveEditorContext(pid: activeEditorPID), checkOwnershipOrClear() else { return }
         if lastMode == .terminalImageAndPath {
             if pendingRevertWork != nil { scheduleOpaqueEditorRevert(expectedPID: activeEditorPID) }
             return

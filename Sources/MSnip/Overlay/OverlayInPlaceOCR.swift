@@ -239,15 +239,13 @@ extension OverlayView {
         ToastHUD.show(message: msg, subtitle: fallbackNote, actionTitle: L("双栏对照窗 ›")) { [weak self] in self?.exportAndFinish(mode: .extractText) }
     }
 
-    /// 选区锁定后静默探测二维码/条码，命中即弹出一键打开链接/复制码值提示（未命中零干扰）；
-    /// 仅对码区尺寸范围（≤ 640pt 且面积 ≤ 640×640）触发，避免大段图文普通截图无故拉起 Vision 子进程
+    /// 选区锁定后静默探测二维码/条码，命中即弹出一键打开链接/复制码值提示（未命中零干扰）。
+    /// 框整张海报这类大选区时码常在其中，因此仍扫到 1400pt；识字子进程闲置 25 秒后自动退出
     func scheduleSilentBarcodeScan(for rect: CGRect) {
         barcodeScanTask?.cancel()
         barcodeScanTask = nil
         guard !isRecordingMode, quickLaunchMode == .standard,
-              rect.width >= 36, rect.height >= 36,
-              max(rect.width, rect.height) <= 640,
-              rect.width * rect.height <= 640 * 640 else { return }
+              rect.width >= 36, rect.height >= 36, rect.width <= 1400, rect.height <= 1400 else { return }
         let s = max(1.0, snapshot.scaleFactor)
         let pxRect = CGRect(
             x: max(0, round(rect.minX * s)),
