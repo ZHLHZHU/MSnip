@@ -91,11 +91,20 @@ enum ScreenCapturer {
         }
     }
 
-    /// 纯静默检查屏幕录制权限（绝不调用会触发 macOS 系统授权弹窗的 `SCShareableContent` / `CGRequestScreenCaptureAccess`）
+    /// 实时检查屏幕录制权限：优先走 0 开销的 `CGPreflightScreenCaptureAccess()`；
+    /// 返回 false 时再用 `SCShareableContent` 穿透进程内旧缓存与假阴性，使拖入开启后 1 秒内即可无重启实时识别生效。
     @MainActor
-    static func hasScreenCapturePermission() -> Bool {
+    static func hasScreenCapturePermission() async -> Bool {
         if runtimeVerifiedAccess || CGPreflightScreenCaptureAccess() {
             runtimeVerifiedAccess = true
+            return true
+        }
+        if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+           !content.displays.isEmpty {
+            runtimeVerifiedAccess = true
+            for d in content.displays {
+                cachedDisplayFilters[d.displayID] = SCContentFilter(display: d, excludingWindows: [])
+            }
             return true
         }
         return false

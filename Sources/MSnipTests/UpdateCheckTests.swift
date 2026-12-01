@@ -104,6 +104,8 @@ func testUpdateCheck() {
     check(UpdateCheck.isAdHocSigned(codesignOutput: "Format=app bundle\nSignature=adhoc\nTeamIdentifier=not set\n"), "应识别 ad-hoc 签名")
     check(!UpdateCheck.isAdHocSigned(codesignOutput: "Authority=Developer ID Application: Foo\nTeamIdentifier=ABC1234567\n"), "Developer ID 不应判为 ad-hoc")
     check(!UpdateCheck.isAdHocSigned(codesignOutput: "Authority=MSnip Local Signer\nTeamIdentifier=not set\n"), "本地证书签名不应判为 ad-hoc")
+    check(UpdateCheck.parseAdHocCDHash(codesignOutput: "CDHash=22d4a9bd47046e551ae99cc63e613ef60d6d7933\nSignature=adhoc\n") == "22d4a9bd47046e551ae99cc63e613ef60d6d7933", "应提取 ad-hoc 二进制 CDHash")
+    check(UpdateCheck.parseAdHocCDHash(codesignOutput: "CDHash=22d4a9bd47046e551ae99cc63e613ef60d6d7933\nAuthority=MSnip Local Signer\n") == nil, "非 ad-hoc 签名不得返回需重置的 CDHash")
 
     let armHeader = Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01])
     let x64Header = Data([0xCF, 0xFA, 0xED, 0xFE, 0x07, 0x00, 0x00, 0x01])

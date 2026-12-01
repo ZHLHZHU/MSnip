@@ -121,6 +121,7 @@ private final class CardHairlineView: NSView {
 @MainActor
 final class SettingsDockOverlay {
     var onBackRequested: (() -> Void)?
+    var onCloseRequested: (() -> Void)?
     var onVisibilityChanged: ((Bool) -> Void)?
 
     private var panel: NSPanel?
@@ -179,7 +180,7 @@ final class SettingsDockOverlay {
         card.onCloseClicked = { [weak self] in
             self?.manuallyDismissed = true
             self?.stopAndHide()
-            self?.onBackRequested?()
+            self?.onCloseRequested?()
         }
         card.onDragStateChanged = { [weak self] dragging in
             self?.arrowPanel?.animator().alphaValue = dragging ? 0.0 : 1.0

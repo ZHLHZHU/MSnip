@@ -146,6 +146,20 @@ public enum UpdateCheck {
         }
     }
 
+    /// 若 `codesign -dvvv` 输出确认为临时 ad-hoc 签名，提取其唯一 `CDHash`（证书签名或提取失败一律返回 nil）
+    public static func parseAdHocCDHash(codesignOutput: String) -> String? {
+        guard isAdHocSigned(codesignOutput: codesignOutput) else { return nil }
+        for line in codesignOutput.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("CDHash=") else { continue }
+            let hash = trimmed.dropFirst("CDHash=".count).trimmingCharacters(in: .whitespaces).lowercased()
+            if hash.count >= 20, hash.allSatisfy({ ($0 >= "0" && $0 <= "9") || ($0 >= "a" && $0 <= "f") }) {
+                return hash
+            }
+        }
+        return nil
+    }
+
     /// 校验解压出的可执行文件 Mach-O 头是否包含目标架构（防止错包替换）
     public static func matchesMachOArchitecture(headerData: Data, arch: String = currentArch) -> Bool {
         guard headerData.count >= 8 else { return false }

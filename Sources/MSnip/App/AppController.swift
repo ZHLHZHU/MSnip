@@ -86,19 +86,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.openShortcutsSettings()
             }
         }
-        // 启动期仅做纯静默权限探测：绝不触发系统弹窗、也不自动抢焦点打开「系统设置」；
-        // 缺少录屏权限时只在菜单栏顶部显示提醒并弹出轻提示，真正触发截图或点击提示时再按需进入授权引导。
-        let ok = ScreenCapturer.hasScreenCapturePermission()
-        let axOK = RegionDetector.checkAccessibilityPermission(prompt: false)
-        MSnipLog.info(.permission, "Launch permissions: screenRecording=\(ok ? "granted" : "missing") accessibility=\(axOK ? "granted" : "missing")")
-        rebuildMenu()
-        if !ok {
-            ToastHUD.show(
-                message: L("MSnip 需要「屏幕录制」权限才能截图"),
-                subtitle: L("点击右侧按钮前往授权，或稍后在菜单栏开启"),
-                actionTitle: L("前往授权 ›")
-            ) { [weak self] in
-                self?.permissionGuide.show(opening: .screenRecording)
+        // 启动期异步实测录屏权限（穿透 CGPreflight 假阴性）；缺少权限时仅保留菜单入口并显示轻提示，不强行拉起系统设置抢焦点
+        Task { @MainActor [weak self] in
+            let ok = await ScreenCapturer.hasScreenCapturePermission()
+            let axOK = RegionDetector.checkAccessibilityPermission(prompt: false)
+            MSnipLog.info(.permission, "Launch permissions: screenRecording=\(ok ? "granted" : "missing") accessibility=\(axOK ? "granted" : "missing")")
+            guard let self else { return }
+            self.rebuildMenu()
+            if !ok {
+                ToastHUD.show(
+                    message: L("MSnip 需要「屏幕录制」权限才能截图"),
+                    subtitle: L("点击右侧按钮前往授权，或稍后在菜单栏开启"),
+                    actionTitle: L("前往授权 ›")
+                ) { [weak self] in
+                    self?.permissionGuide.show(opening: .screenRecording)
+                }
             }
         }
     }

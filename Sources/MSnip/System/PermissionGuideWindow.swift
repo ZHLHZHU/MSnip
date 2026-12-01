@@ -18,6 +18,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     private let settingsDock = SettingsDockOverlay()
     private var isSessionActive = false
     private var prefersAccessoryMode = false
+    private var isRefreshingStatus = false
     private var lastScreenGranted = false
     private var lastAXGranted = false
 
@@ -33,6 +34,9 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
             self.prefersAccessoryMode = false
             self.presentChecklistWindow()
         }
+        settingsDock.onCloseRequested = { [weak self] in
+            self?.closeAll()
+        }
         settingsDock.onVisibilityChanged = { [weak self] dockVisible in
             guard let self, self.isSessionActive else { return }
             if dockVisible && self.prefersAccessoryMode {
@@ -46,6 +50,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     }
 
     func show(opening pane: PermissionPane? = nil) {
+        ToastHUD.dismissImmediate()
         isSessionActive = true
         _ = ensureWindow()
         lastScreenGranted = ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()
@@ -166,13 +171,19 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     private func startPolling() {
         pollTimer?.invalidate()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshStatus() }
+            Task { @MainActor [weak self] in await self?.refreshStatus() }
         }
     }
 
-    private func refreshStatus() {
-        let screenOK = ScreenCapturer.hasScreenCapturePermission()
+    private func refreshStatus() async {
+        guard !isRefreshingStatus else { return }
+        isRefreshingStatus = true
+        defer { isRefreshingStatus = false }
+
+        let screenOK = await ScreenCapturer.hasScreenCapturePermission()
+        guard isSessionActive else { return }
         let axOK = AXIsProcessTrusted()
+        let wasScreenOK = lastScreenGranted
         let changed = (screenOK != lastScreenGranted || axOK != lastAXGranted)
         lastScreenGranted = screenOK
         lastAXGranted = axOK
@@ -187,7 +198,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
                 ToastHUD.show(message: L("✓ 屏幕录制与辅助功能权限均已生效"))
                 return
             }
-            if settingsDock.isDockVisible && settingsDock.activePane == .screenRecording && screenOK {
+            if !wasScreenOK && screenOK && (settingsDock.isDockVisible || prefersAccessoryMode) && settingsDock.activePane == .screenRecording {
                 closeAll()
                 ToastHUD.show(message: L("✓ 屏幕录制权限已生效，可以开始截图了"))
                 return
@@ -212,18 +223,62 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     }
 
     private func openPane(_ pane: PermissionPane) {
+        purgeStaleAdHocTCCIfNeeded(for: pane)
         prefersAccessoryMode = true
         panel?.orderOut(nil)
         if let url = pane.settingsURL { NSWorkspace.shared.open(url) }
         activateSystemSettings()
         settingsDock.startTracking(for: pane)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.activateSystemSettings() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { [weak self] in
             guard let self, self.isSessionActive, self.prefersAccessoryMode, !self.settingsDock.isDockVisible else { return }
             self.prefersAccessoryMode = false
             self.settingsDock.stopAndHide()
             self.presentChecklistWindow()
         }
+    }
+
+    /// 针对手动覆盖或 Homebrew 升级后的无证书 `ad-hoc` 包：若实测无权限，打开系统设置前按当前二进制 `CDHash` 仅清理一次旧版残留的假开启僵尸开关，
+    /// 确保系统设置列表干净、用户从底部拖动栏拖入一次即可成功写入新哈希。
+    private func purgeStaleAdHocTCCIfNeeded(for pane: PermissionPane) {
+        let isMissing: Bool
+        let tccService: String
+        switch pane {
+        case .screenRecording:
+            isMissing = !ScreenCapturer.runtimeVerifiedAccess && !CGPreflightScreenCaptureAccess()
+            tccService = "ScreenCapture"
+        case .accessibility:
+            isMissing = !AXIsProcessTrusted()
+            tccService = "Accessibility"
+        }
+        guard isMissing, let bundleID = Bundle.main.bundleIdentifier else { return }
+        let sigInfo = Self.readCodesignStderr(bundlePath: Bundle.main.bundlePath)
+        guard let cdHash = UpdateCheck.parseAdHocCDHash(codesignOutput: sigInfo) else { return }
+        let defaultsKey = "MSnipPurgedAdHocTCC_\(tccService)"
+        guard UserDefaults.standard.string(forKey: defaultsKey) != cdHash else { return }
+        UserDefaults.standard.set(cdHash, forKey: defaultsKey)
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        proc.arguments = ["reset", tccService, bundleID]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try? proc.run()
+        proc.waitUntilExit()
+        MSnipLog.info(.permission, "Cleared stale ad-hoc TCC entry before onboarding: \(tccService)")
+    }
+
+    private static func readCodesignStderr(bundlePath: String) -> String {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        proc.arguments = ["-dvvv", bundlePath]
+        let errPipe = Pipe()
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = errPipe
+        do { try proc.run() } catch { return "" }
+        let data = errPipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
     }
 
     private func activateSystemSettings() {
@@ -238,6 +293,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     }
 
     private func closeAll() {
+        ToastHUD.dismissImmediate()
         isSessionActive = false
         prefersAccessoryMode = false
         pollTimer?.invalidate()
