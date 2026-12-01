@@ -26,12 +26,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var hasDelayedCapture = false
     var hasShelfInitialized = false
     var hasQuickAccessInitialized = false
-    lazy var ocrController: OCRResultController = makeOCRController()
-    lazy var latexController: LatexResultController = makeLatexController()
-    /// 设置与拼图窗口关闭即释放（见 OnDemandWindowSlot），需要时再重建
+    /// 设置、拼图、识字、公式与权限引导窗口关闭即释放（见 OnDemandWindowSlot），需要时再重建
+    var ocrEditorFontSize: CGFloat = 13.5
+    var ocrLayoutMode: OCRLayoutMode = .preserveLines
+    var ocrExactCodeMode: Bool = false
+    var latexCodeFontSize: CGFloat = 13.5
+    lazy var ocrSlot = OnDemandWindowSlot { [unowned self] in self.makeOCRController() }
+    var ocrController: OCRResultController { ocrSlot.value }
+    lazy var latexSlot = OnDemandWindowSlot { [unowned self] in self.makeLatexController() }
+    var latexController: LatexResultController { latexSlot.value }
     lazy var settingsSlot = OnDemandWindowSlot { [unowned self] in self.makeTranslationSettings() }
     var translationSettings: TranslationSettingsWindow { settingsSlot.value }
-    lazy var permissionGuide: PermissionGuideController = makePermissionGuide()
+    lazy var permissionGuideSlot = OnDemandWindowSlot { [unowned self] in self.makePermissionGuide() }
+    var permissionGuide: PermissionGuideController { permissionGuideSlot.value }
     lazy var delayedCapture: DelayedCaptureController = { hasDelayedCapture = true; return DelayedCaptureController() }()
     lazy var collageSlot = OnDemandWindowSlot { [unowned self] in self.makeCollageStudio() }
     var collageStudio: CollageStudioController { collageSlot.value }
@@ -48,6 +55,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var statusBarMouseMonitor: Any?
 
     func applicationWillTerminate(_ notification: Notification) {
+        VisionWorkerClient.shared.shutdown()
         config.flushPendingSave()
         historyRing.flushPendingWrites()
         MSnipLog.info(.app, "Terminate")

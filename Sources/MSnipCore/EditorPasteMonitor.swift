@@ -97,6 +97,13 @@ public final class EditorPasteMonitor {
         up.post(tap: .cgSessionEventTap)
     }
 
+    /// 判定按键是否为可能改写剪贴板的命令（仅 `⌘C` / `⌘X` 及其 `⇧/⌥` 变体，避免 `⌘S/⌘P/⌘F/⌘Z` 等高频快捷键触发剪贴板 IPC）
+    public nonisolated static func isClipboardMutationShortcut(keyCode: Int, modifiers: CGEventFlags) -> Bool {
+        let mods = modifiers.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
+        guard mods.contains(.maskCommand), !mods.contains(.maskControl) else { return false }
+        return keyCode == kVK_ANSI_C || keyCode == kVK_ANSI_X
+    }
+
     // MARK: - Private Setup
 
     private func attachAXObserver(forPID pid: pid_t) {
@@ -175,8 +182,8 @@ public final class EditorPasteMonitor {
                     monitor?.onCommandVPressed?()
                 }
             }
-        } else if mods.contains(.maskCommand) && !isRepeat {
-            // 仅在按下 ⌘ 组合键（如 ⌘C / ⌘X 等可能改写剪贴板的快捷键）时通知复核，普通打字零唤醒、零 IPC
+        } else if !isRepeat && EditorPasteMonitor.isClipboardMutationShortcut(keyCode: keyCode, modifiers: mods) {
+            // 仅在按下 ⌘C / ⌘X 等可能改写剪贴板的快捷键时通知复核，普通打字与 ⌘S/⌘F/⌘P 等零唤醒、零 IPC
             DispatchQueue.main.async { [weak monitor] in
                 monitor?.onOtherKeyPressed?()
             }

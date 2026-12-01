@@ -102,7 +102,16 @@ enum AppleNativeTranslator {
                 TranslationSession.Request(sourceText: txt, clientIdentifier: "\(idx)")
             }
 
-            // 通过 1×1 隐形桥接视图获取系统 TranslationSession（兼容 macOS 15+ 全版本 SDK；未安装语言包时自动唤起下载）
+            #if compiler(>=6.2)
+            // macOS 26+ 已安装语言包时直接无视图推理，避免为翻译拉起 SwiftUI AttributeGraph
+            if #available(macOS 26.0, *), status == .installed {
+                let session = TranslationSession(installedSource: srcLang, target: dstLang)
+                let responses = try await session.translations(from: requests)
+                return mapOrderedResponses(responses, original: lines)
+            }
+            #endif
+
+            // 通过 1×1 隐形桥接视图获取系统 TranslationSession（兼容 macOS 15 SDK；未安装语言包时自动唤起下载）
             return try await translateViaDownloadBridge(
                 src: srcLang,
                 dst: dstLang,

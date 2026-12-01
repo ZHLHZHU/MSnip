@@ -291,7 +291,8 @@ extension ShelfPanelController {
 // MARK: - 屏幕顶部边缘热区触发监听器
 
 /// 顶部晾衣架（暂存架）零闲置开销交互状态机：
-/// - 先做纯几何顶边带预筛，远离顶边时零 `Task` 分配、零 `NSPasteboard(.drag)` IPC 查询；
+/// - 顶边悬停改用每屏 2pt 透明穿透感应条（`ignoresMouseEvents = true` + `NSTrackingArea`），彻底取消全局 `.mouseMoved` 监听，待机零唤醒；
+/// - 全局监听仅保留 `.leftMouseDragged`（拖拽文件到顶边）与拖拽期间的一次性 `.leftMouseUp` 复位，正常移动与点击零 IPC；
 /// - 严格隔离全局 `Esc` 监听，绝不误关「常驻显示」或已「钉住」的暂存架。
 @MainActor
 final class ShelfEdgeWatcher {
@@ -304,21 +305,30 @@ final class ShelfEdgeWatcher {
     var isPinnedProvider: (() -> Bool)?
     var isVisibleProvider: (() -> Bool)?
 
-    private var globalMonitor: Any?
-    private var localMonitor: Any?
+    private var dragGlobalMonitor: Any?
+    private var dragLocalMonitor: Any?
+    private var dragUpGlobalMonitor: Any?
+    private var dragUpLocalMonitor: Any?
     private var escMonitor: Any?
     private var topClickMonitor: Any?
     private var hoverShowTimer: Timer?
     private var autoHideTimer: Timer?
+    nonisolated(unsafe) private var sensorPanels: [NSPanel] = []
 
     private var lastInsideUptime: TimeInterval = 0
     private var peekUntilUptime: TimeInterval = 0
     private var hotkeyPinned: Bool = false
-    private var topBarSuppressed: Bool = false
+    private var suppressTopHoverUntilUptime: TimeInterval = 0
     private var baselineDragChangeCount: Int = 0
-    private var sawDragSinceLastMove: Bool = false
     private var cachedScreenFrames: [CGRect] = []
     private var screenObserver: NSObjectProtocol?
+
+    deinit {
+        let panels = sensorPanels
+        if !panels.isEmpty {
+            DispatchQueue.main.async { panels.forEach { $0.orderOut(nil) } }
+        }
+    }
 
     var triggerMode: TopShelfTriggerMode = .topEdgeHover {
         didSet { syncMonitors() }
@@ -410,45 +420,92 @@ final class ShelfEdgeWatcher {
         if let frame = panelFrameProvider?(), ShelfTriggerGeometry.containsInclusive(frame, point: pt) { return }
         guard let scr = NSScreen.screens.first(where: { ShelfTriggerGeometry.containsInclusive($0.frame, point: pt) }),
               ShelfTriggerGeometry.hitsTopBarDismissBand(point: pt, screenFrame: scr.frame, menuBarHeight: max(30.0, scr.frame.maxY - scr.visibleFrame.maxY)) else { return }
-        topBarSuppressed = true
+        suppressTopHoverUntilUptime = ProcessInfo.processInfo.systemUptime + 1.2
         onTriggerHide?()
     }
 
     private func syncMonitors() {
-        if let m = globalMonitor { NSEvent.removeMonitor(m); globalMonitor = nil }
-        if let m = localMonitor { NSEvent.removeMonitor(m); localMonitor = nil }
+        if let m = dragGlobalMonitor { NSEvent.removeMonitor(m); dragGlobalMonitor = nil }
+        if let m = dragLocalMonitor { NSEvent.removeMonitor(m); dragLocalMonitor = nil }
+        stopDragUpMonitors()
+        teardownSensorPanels()
         if let obs = screenObserver { NotificationCenter.default.removeObserver(obs); screenObserver = nil }
         hoverShowTimer?.invalidate(); hoverShowTimer = nil
-        topBarSuppressed = false
+        suppressTopHoverUntilUptime = 0
         guard triggerMode == .topEdgeHover, !isPausedForMenuTracking else { cachedScreenFrames = []; return }
 
         baselineDragChangeCount = NSPasteboard(name: .drag).changeCount
-        sawDragSinceLastMove = false
-        cachedScreenFrames = NSScreen.screens.map(\.frame)
+        rebuildSensorPanels()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.cachedScreenFrames = NSScreen.screens.map(\.frame) }
+            MainActor.assumeIsolated { self?.rebuildSensorPanels() }
         }
-        // 严禁监听 .leftMouseDown：全系统左键零 IPC；仅在光标贴顶 3pt 时才按需查询拖放剪贴板
-        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] ev in
-            let type = ev.type, mods = ev.modifierFlags
-            MainActor.assumeIsolated { self?.handlePointer(type: type, modifiers: mods) }
+        // 仅监听 .leftMouseDragged 响应拖文件上顶边；普通移动完全由 2pt 透明感应条按进入/离开事件触发，待机 0% CPU
+        dragGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [weak self] ev in
+            let mods = ev.modifierFlags
+            MainActor.assumeIsolated { self?.handleDragPointer(modifiers: mods) }
         }
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] ev in
-            self?.handlePointer(type: ev.type, modifiers: ev.modifierFlags)
+        dragLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { [weak self] ev in
+            self?.handleDragPointer(modifiers: ev.modifierFlags)
             return ev
         }
     }
 
-    private func handlePointer(type: NSEvent.EventType, modifiers: NSEvent.ModifierFlags) {
-        if type == .mouseMoved && sawDragSinceLastMove {
-            sawDragSinceLastMove = false
-            baselineDragChangeCount = NSPasteboard(name: .drag).changeCount
-        } else if type == .leftMouseDragged {
-            sawDragSinceLastMove = true
+    private func rebuildSensorPanels() {
+        teardownSensorPanels()
+        let screens = NSScreen.screens
+        cachedScreenFrames = screens.map(\.frame)
+        guard triggerMode == .topEdgeHover, !isPausedForMenuTracking else { return }
+        for scr in screens {
+            let rect = ShelfTriggerGeometry.topCenterSensorRect(for: scr.frame, thickness: 2.0)
+            let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isFloatingPanel = true
+            p.level = .screenSaver
+            p.hidesOnDeactivate = false
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = false
+            p.ignoresMouseEvents = true
+            p.sharingType = .none
+
+            let v = ShelfEdgeSensorView(frame: NSRect(origin: .zero, size: rect.size))
+            v.watcher = self
+            p.contentView = v
+            p.orderFrontRegardless()
+            sensorPanels.append(p)
         }
+    }
+
+    private func teardownSensorPanels() {
+        for p in sensorPanels { p.orderOut(nil) }
+        sensorPanels.removeAll()
+    }
+
+    fileprivate func handleSensorEntered() {
+        guard isVisibleProvider?() != true, !(isSuppressed?() ?? false),
+              ProcessInfo.processInfo.systemUptime >= suppressTopHoverUntilUptime else {
+            hoverShowTimer?.invalidate(); hoverShowTimer = nil
+            return
+        }
+        // 鼠标左键按住拖拽期间由 handleDragPointer 接管，避免误以普通悬停延迟弹出
+        if NSEvent.pressedMouseButtons != 0 { return }
+        let optionHeld = NSEvent.modifierFlags.contains(.option)
+        if !optionHeld && (hasItemsProvider?() == false) {
+            hoverShowTimer?.invalidate(); hoverShowTimer = nil
+            return
+        }
+        scheduleHoverTrigger(delay: optionHeld ? 0.08 : 0.55, isRealDrag: false)
+    }
+
+    fileprivate func handleSensorExited() {
+        hoverShowTimer?.invalidate()
+        hoverShowTimer = nil
+    }
+
+    private func handleDragPointer(modifiers: NSEvent.ModifierFlags) {
+        installDragUpMonitorsIfNeeded()
         if isVisibleProvider?() == true || isSuppressed?() == true {
             if hoverShowTimer != nil { hoverShowTimer?.invalidate(); hoverShowTimer = nil }
             return
@@ -457,50 +514,84 @@ final class ShelfEdgeWatcher {
         let frames = cachedScreenFrames.isEmpty ? NSScreen.screens.map(\.frame) : cachedScreenFrames
         guard let scrFrame = frames.first(where: { ShelfTriggerGeometry.containsInclusive($0, point: pt) }) else { return }
 
-        // 纯几何快速预筛：远离顶边（> 3pt）时零对象分配、零剪贴板 IPC 瞬时返回
-        if pt.y < scrFrame.maxY - 44.0, topBarSuppressed { topBarSuppressed = false }
         if pt.y < scrFrame.maxY - 3.0 {
             if hoverShowTimer != nil { hoverShowTimer?.invalidate(); hoverShowTimer = nil }
             return
         }
 
-        let isDragging = (type == .leftMouseDragged)
-        let isRealDrag = isDragging && (NSPasteboard(name: .drag).changeCount != baselineDragChangeCount)
-        let inTopZone = ShelfTriggerGeometry.hitsTopCenterTrigger(point: pt, screenFrame: scrFrame, isDragging: isRealDrag)
-        if !inTopZone {
-            topBarSuppressed = false
+        let isRealDrag = (NSPasteboard(name: .drag).changeCount != baselineDragChangeCount)
+        guard isRealDrag,
+              ShelfTriggerGeometry.hitsTopCenterTrigger(point: pt, screenFrame: scrFrame, isDragging: true),
+              ProcessInfo.processInfo.systemUptime >= suppressTopHoverUntilUptime else {
             hoverShowTimer?.invalidate(); hoverShowTimer = nil
             return
         }
-        guard isVisibleProvider?() != true, !(isSuppressed?() ?? false), !topBarSuppressed else {
-            hoverShowTimer?.invalidate(); hoverShowTimer = nil; return
-        }
-        if isDragging && !isRealDrag {
-            hoverShowTimer?.invalidate(); hoverShowTimer = nil; return
-        }
-        let optionHeld = modifiers.contains(.option)
-        if !isRealDrag && !optionHeld && (hasItemsProvider?() == false) {
-            hoverShowTimer?.invalidate(); hoverShowTimer = nil; return
-        }
+        scheduleHoverTrigger(delay: 0.08, isRealDrag: true)
+    }
 
-        let delay: TimeInterval = (isRealDrag || optionHeld) ? 0.08 : 0.55
-        if hoverShowTimer == nil {
-            let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.hoverShowTimer = nil
-                    guard let self, self.isVisibleProvider?() != true,
-                          !(self.isSuppressed?() ?? false), !self.topBarSuppressed else { return }
-                    let nowPt = NSEvent.mouseLocation
-                    let curFrames = self.cachedScreenFrames.isEmpty ? NSScreen.screens.map(\.frame) : self.cachedScreenFrames
-                    if curFrames.contains(where: {
-                        ShelfTriggerGeometry.hitsTopCenterTrigger(point: nowPt, screenFrame: $0, isDragging: isRealDrag)
-                    }) {
-                        self.onTriggerShow?()
-                    }
+    private func scheduleHoverTrigger(delay: TimeInterval, isRealDrag: Bool) {
+        guard hoverShowTimer == nil else { return }
+        let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.hoverShowTimer = nil
+                guard let self, self.isVisibleProvider?() != true,
+                      !(self.isSuppressed?() ?? false),
+                      ProcessInfo.processInfo.systemUptime >= self.suppressTopHoverUntilUptime else { return }
+                let nowPt = NSEvent.mouseLocation
+                let curFrames = self.cachedScreenFrames.isEmpty ? NSScreen.screens.map(\.frame) : self.cachedScreenFrames
+                if curFrames.contains(where: {
+                    ShelfTriggerGeometry.hitsTopCenterTrigger(point: nowPt, screenFrame: $0, isDragging: isRealDrag)
+                }) {
+                    self.onTriggerShow?()
                 }
             }
-            RunLoop.main.add(t, forMode: .common)
-            hoverShowTimer = t
+        }
+        RunLoop.main.add(t, forMode: .common)
+        hoverShowTimer = t
+    }
+
+    private func installDragUpMonitorsIfNeeded() {
+        guard dragUpGlobalMonitor == nil, dragUpLocalMonitor == nil else { return }
+        dragUpGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishDragCycle() }
+        }
+        dragUpLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] ev in
+            self?.finishDragCycle()
+            return ev
         }
     }
+
+    private func stopDragUpMonitors() {
+        if let m = dragUpGlobalMonitor { NSEvent.removeMonitor(m); dragUpGlobalMonitor = nil }
+        if let m = dragUpLocalMonitor { NSEvent.removeMonitor(m); dragUpLocalMonitor = nil }
+    }
+
+    private func finishDragCycle() {
+        stopDragUpMonitors()
+        baselineDragChangeCount = NSPasteboard(name: .drag).changeCount
+        hoverShowTimer?.invalidate(); hoverShowTimer = nil
+    }
+}
+
+/// 顶边 2pt 透明穿透悬停感应视图（仅依赖系统 `NSTrackingArea` 的进出事件，彻底替代全局 `.mouseMoved` 监听）
+private final class ShelfEdgeSensorView: NSView {
+    weak var watcher: ShelfEdgeWatcher?
+    private var area: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        let ta = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(ta)
+        area = ta
+    }
+
+    override func mouseEntered(with event: NSEvent) { watcher?.handleSensorEntered() }
+    override func mouseExited(with event: NSEvent) { watcher?.handleSensorExited() }
+    override func isAccessibilityElement() -> Bool { false }
 }

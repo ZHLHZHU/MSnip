@@ -237,15 +237,12 @@ final class OverlaySession {
         NSCursor.crosshair.push()
         for v in views { v.startOverlayVSync() }
 
-        // 3) 冻结窗口已上屏后再在后台预热主屏 PixelSampler，就绪后自动补齐视觉子框、放大镜与副屏采样器
+        // 3) 冻结窗口已上屏后再在后台预热主屏 PixelSampler；副屏改为光标真正跨屏进入时按需懒构建，避免多屏瞬时多占几十 MB
         if let initialView {
             initialView.snapshot.preheatSamplerInBackground { [weak self, weak initialView] in
                 guard let self, !self.finished, let v = initialView else { return }
                 if v.selection == nil { v.refreshAutoSnapAtCurrentMouse() }
                 v.syncMagnifierView()
-                for sibling in self.views where sibling !== v {
-                    sibling.snapshot.preheatSamplerInBackground { [weak sibling] in sibling?.syncMagnifierView() }
-                }
             }
         }
     }

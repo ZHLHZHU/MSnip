@@ -47,6 +47,7 @@ final class ShelfPanelController {
     var hoverGlobalMonitor: Any?
     var hoverLocalMonitor: Any?
     private var interactiveActivityToken: NSObjectProtocol?
+    private var idleTeardownWork: DispatchWorkItem?
     nonisolated(unsafe) private var appearanceObserver: NSObjectProtocol?
 
     var triggerMode: TopShelfTriggerMode {
@@ -118,6 +119,7 @@ final class ShelfPanelController {
     }
 
     func show(on screen: NSScreen? = nil, peekDuration: TimeInterval = 0, fromHotkey: Bool = false) {
+        idleTeardownWork?.cancel(); idleTeardownWork = nil
         guard let targetScreen = screen ?? screenUnderCursor() else { return }
         activeScreenFrame = targetScreen.frame
         ensurePanelBuilt()
@@ -178,8 +180,29 @@ final class ShelfPanelController {
                 guard let self, !self.isVisible else { return }
                 self.panel?.orderOut(nil)
                 self.stripView?.subviews.forEach { $0.removeFromSuperview() }
+                self.scheduleIdlePanelTeardown()
             }
         })
+    }
+
+    /// 隐藏后闲置 30 秒自动销毁 `NSVisualEffectView` 面板视图树并归还内存页（下次悬停毫秒级按需重建）
+    private func scheduleIdlePanelTeardown() {
+        idleTeardownWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isVisible else { return }
+                self.idleTeardownWork = nil
+                self.panel?.contentView = nil
+                self.panel?.orderOut(nil)
+                self.panel = nil
+                self.effectView = nil; self.rootView = nil; self.scrollView = nil; self.stripView = nil
+                self.railView = nil; self.leftNavBtn = nil; self.rightNavBtn = nil; self.emptyLabel = nil
+                self.activeHoveredCard = nil
+                _ = malloc_zone_pressure_relief(nil, 0)
+            }
+        }
+        idleTeardownWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30.0, execute: work)
     }
 
     func refreshIfVisible() { if isVisible { reloadCards() } }

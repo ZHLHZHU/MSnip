@@ -225,6 +225,19 @@ public enum ShelfTriggerGeometry {
             && point.y >= rect.minY - 1.0 && point.y <= rect.maxY + 2.0
     }
 
+    /// 计算屏幕物理最顶边中央 2pt 透明悬停感应条矩形（与 `hitsTopCenterTrigger` 水平热区严格一致）
+    public static func topCenterSensorRect(for screenFrame: CGRect, thickness: CGFloat = 2.0) -> CGRect {
+        let halfBand = max(240.0, screenFrame.width * 0.22)
+        let w = min(screenFrame.width, round(halfBand * 2.0))
+        let h = max(1.0, thickness)
+        return CGRect(
+            x: round(screenFrame.midX - w * 0.5),
+            y: screenFrame.maxY - h,
+            width: w,
+            height: h
+        )
+    }
+
     /// 判断光标是否严格贴紧屏幕物理最顶边中央触发热区（仅当光标真正推到顶边 `≤ 1.5pt` 时才触发，差一点不到顶绝不误弹）
     public static func hitsTopCenterTrigger(point: CGPoint, screenFrame: CGRect, isDragging: Bool) -> Bool {
         guard containsInclusive(screenFrame, point: point) else { return false }

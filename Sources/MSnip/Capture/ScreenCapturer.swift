@@ -42,11 +42,18 @@ final class ScreenSnapshot: @unchecked Sendable {
         return created
     }
 
+    private var preheatDispatched = false
+
     func preheatSamplerInBackground(completion: @escaping @MainActor () -> Void) {
         if isSamplerReady {
             Task { @MainActor in completion() }
             return
         }
+        samplerLock.lock()
+        let shouldDispatch = !preheatDispatched
+        preheatDispatched = true
+        samplerLock.unlock()
+        guard shouldDispatch else { return }
         Task.detached(priority: .high) { [weak self] in
             guard let self else { return }
             _ = self.sampler

@@ -476,6 +476,7 @@ final class PinCropOverlayView: NSView {
 extension PinWindow {
     @objc func beginCropEditing() {
         guard cropOverlay == nil, editorCanvas == nil, !isClickThrough else { return }
+        cancelPendingLiveTextDwell()
         pinContentView.liveTextView.clearSelection()
         pinContentView.isAnnotating = true
         syncHoverBarVisibility()
@@ -523,7 +524,7 @@ extension PinWindow {
         let newX = ((oldFrame.minX + norm.minX * oldFrame.width) * imageScale).rounded() / imageScale
         let newY = ((oldFrame.maxY - norm.maxY * oldFrame.height) * imageScale).rounded() / imageScale
         setImageScreenFrame(NSRect(x: newX, y: newY, width: newW, height: newH))
-        pinContentView.liveTextView.configure(cgImage: cropped, logicalSize: nextBase)
+        markLiveTextDirty()
         if hoverBarPanel.isVisible { hoverBarPanel.reposition(anchoringTo: imageScreenFrame, on: screen) }
         ToastHUD.show(message: L("已裁剪贴图 · %@ × %@ px", cropped.width, cropped.height))
     }

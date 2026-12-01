@@ -35,6 +35,8 @@ enum DebugSettingsSnapshot {
         weak var settingsProbe: TranslationSettingsWindow?
         weak var guideProbe: PermissionGuideController?
         weak var collageProbe: CollageStudioController?
+        weak var ocrProbe: OCRResultController?
+        weak var latexProbe: LatexResultController?
         var formFailures: [String] = []
         var accessibilityFailures: [String] = []
         autoreleasepool {
@@ -47,6 +49,14 @@ enum DebugSettingsSnapshot {
             formFailures = settings.debugCheckFormBindings() + DebugSettingsPersistenceAudit.run()
             let guide = PermissionGuideController(); guideProbe = guide
             guide.debugRender(to: outDir, suffix: suffix)
+            let ocr = OCRResultController(); ocrProbe = ocr
+            ocr.ensureWindowCreated()
+            ocr.window?.delegate = nil
+            ocr.liveImageView?.clearAll()
+            let latex = LatexResultController(); latexProbe = latex
+            latex.ensureWindowCreated()
+            latex.window?.delegate = nil
+            latex.previewView?.teardown()
         }
         formFailures += auditLongShotDelivery()
         renderCustomBars(to: outDir, suffix: suffix)
@@ -58,7 +68,8 @@ enum DebugSettingsSnapshot {
         let liveTextAligned = LiveTextAlignmentAudit.run(to: outDir)
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         let leaked = [("TranslationSettingsWindow", settingsProbe != nil), ("PermissionGuideController", guideProbe != nil),
-                      ("CollageStudioController", collageProbe != nil)].filter(\.1).map(\.0)
+                      ("CollageStudioController", collageProbe != nil), ("OCRResultController", ocrProbe != nil),
+                      ("LatexResultController", latexProbe != nil)].filter(\.1).map(\.0)
         let report = leaked.isEmpty ? "All window controllers were released.\n"
             : leaked.map { "NOT RELEASED: \($0) is still alive after its window was dropped (retain cycle?)" }.joined(separator: "\n") + "\n"
         try? report.write(to: outDir.appendingPathComponent("release-report-\(suffix).txt"), atomically: true, encoding: .utf8)

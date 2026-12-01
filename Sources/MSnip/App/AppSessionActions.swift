@@ -7,6 +7,14 @@ import MSnipCore
 extension AppController {
     func makeOCRController() -> OCRResultController {
         let c = OCRResultController()
+        c.editorFontSize = ocrEditorFontSize
+        c.layoutMode = ocrLayoutMode
+        c.exactCodeMode = ocrExactCodeMode
+        c.onPrefsChanged = { [weak self] fontSz, mode, exact in
+            self?.ocrEditorFontSize = fontSz
+            self?.ocrLayoutMode = mode
+            self?.ocrExactCodeMode = exact
+        }
         c.ocrAutoCopyProvider = { [weak self] in self?.config.ocrAutoCopy ?? true }
         c.onPinImage = { [weak self] img, scale, scr in self?.pinManager.pin(cgImage: img, scaleFactor: scale, topLeftOnScreen: nil, screen: scr) }
         c.onRecognizeLatex = { [weak self] img, scale, scr in self?.latexController.present(cgImage: img, scaleFactor: scale, screen: scr) }
@@ -17,6 +25,8 @@ extension AppController {
 
     func makeLatexController() -> LatexResultController {
         let c = LatexResultController()
+        c.codeFontSize = latexCodeFontSize
+        c.onFontSizeChanged = { [weak self] sz in self?.latexCodeFontSize = sz }
         c.onPinImage = { [weak self] img, scale, scr in self?.pinManager.pin(cgImage: img, scaleFactor: scale, topLeftOnScreen: nil, screen: scr) }
         c.onOpenLatexSettings = { [weak self] in self?.translationSettings.show(tab: .ocrAndLatex) }
         return c
