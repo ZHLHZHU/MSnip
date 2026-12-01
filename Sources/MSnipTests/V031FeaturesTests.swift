@@ -166,7 +166,7 @@ func testV031Features() {
     check(MSnipLaunchCommand.parse(url: URL(string: "msnip://silent-ocr")!) == .silentOCR, "msnip://silent-ocr URL Scheme 应解析为 .silentOCR")
     check(MSnipLaunchCommand.parse(url: URL(string: "msnip://shelf")!) == .shelf, "msnip://shelf URL Scheme 应解析为 .shelf")
     check(MSnipLaunchCommand.parse(url: URL(string: "msnip://long")!) == .long, "msnip://long URL Scheme 应解析为 .long")
-    check(OCRDefaultPresentation.allCases == [.inPlace, .dualPane, .silentCopy], "OCR 默认方式应完整包含原位/双栏/静默直拷 3 项")
+    check(OCRDefaultPresentation.allCases == [.silentCopy, .dualPane], "OCR 默认方式应为静默直拷在前、双栏面板在后（原位划词已移除）")
     check(GlobalHotKeyAction.allCases.contains(.toggleShelf), "全局热键应包含顶部暂存架开关")
 
     let textShelf = ShelfCustomItem(kind: .text, title: "Demo", textContent: "Hello MSnip Shelf")

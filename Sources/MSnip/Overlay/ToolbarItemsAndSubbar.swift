@@ -115,7 +115,6 @@ extension ToolbarView {
             list.append(iconAction(x: &x, y: y, h: h, symbol: "video", tip: L("选区录制 GIF / MP4 视频 (%@)", keyUpper(.record)), enabled: true, action: .startRecording))
             let ocrTip: String = switch (inPlaceOCRActive, ocrPresentation) {
             case (true, _):           L("正在页内实况识字：可直接划词复制（再次点击返回标注 · ⌥+点击打开双栏面板）")
-            case (false, .inPlace):   L("提取文字：在当前选区内直接划选文字 (%@ · ⌥+点击打开双栏面板)", keyUpper(.ocr))
             case (false, .dualPane):  L("提取文字：直接打开双栏对照面板 (%@ · ⌥+点击页内划词)", keyUpper(.ocr))
             case (false, .silentCopy): L("提取文字：直接关闭截图并静默识别复制 (%@ · ⌥+点击打开双栏面板)", keyUpper(.ocr))
             }

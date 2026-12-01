@@ -22,7 +22,7 @@ struct AppConfig: Codable {
     var recordingOptions: RecordingOptions = RecordingOptions()
     var defaultTextCapsule: Bool = false
     var ocrAutoOpenDualPane: Bool = false
-    var ocrPresentation: OCRDefaultPresentation = .inPlace
+    var ocrPresentation: OCRDefaultPresentation = .silentCopy
     var translateAutoOpenDualPane: Bool = false
     var ocrAutoCopy: Bool = true
     var exportImageFormat: CaptureExportFormat = .png
@@ -88,7 +88,8 @@ struct AppConfig: Codable {
         recordingOptions = value(RecordingOptions.self, .recordingOptions) ?? RecordingOptions()
         defaultTextCapsule = value(Bool.self, .defaultTextCapsule) ?? false
         let legacyDualOCR = value(Bool.self, .ocrAutoOpenDualPane) ?? false
-        ocrPresentation = value(OCRDefaultPresentation.self, .ocrPresentation) ?? (legacyDualOCR ? .dualPane : .inPlace)
+        // 已移除的「原位划词」(inPlace) 解码失败，与缺省一样回落到默认的静默直拷
+        ocrPresentation = value(OCRDefaultPresentation.self, .ocrPresentation) ?? (legacyDualOCR ? .dualPane : .silentCopy)
         ocrAutoOpenDualPane = (ocrPresentation == .dualPane)
         translateAutoOpenDualPane = value(Bool.self, .translateAutoOpenDualPane) ?? false
         ocrAutoCopy = value(Bool.self, .ocrAutoCopy) ?? true
