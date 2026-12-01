@@ -117,7 +117,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.openShortcutsSettings()
             }
         }
-        // 启动期异步实测录屏权限（穿透 CGPreflight 假阴性）；缺少权限时仅保留菜单入口并显示轻提示，不强行拉起系统设置抢焦点
+        // 启动期检查录屏权限：没有授权记录时只做静默判断，不调起系统授权框（否则系统框和下面的轻提示同时弹出）；
+        // 缺少权限时只保留菜单入口并显示轻提示，由权限引导带用户去系统设置拖入开启
         Task { @MainActor [weak self] in
             let ok = await ScreenCapturer.hasScreenCapturePermission()
             let axOK = RegionDetector.checkAccessibilityPermission(prompt: false)

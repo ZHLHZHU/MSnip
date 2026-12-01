@@ -22,6 +22,7 @@ private final class SettingsAccessoryCardView: NSView {
     var onBackClicked: (() -> Void)? { didSet { backButton.onClick = onBackClicked } }
     var onCloseClicked: (() -> Void)? { didSet { closeButton.onClick = onCloseClicked } }
     var onDragStateChanged: ((Bool) -> Void)? { didSet { appRow.onDragStateChanged = onDragStateChanged } }
+    var onAppDropped: ((NSPoint) -> Void)? { didSet { appRow.onDropped = onAppDropped } }
 
     private let effectView = NSVisualEffectView()
     private let borderOverlay = CardHairlineView()
@@ -123,6 +124,8 @@ final class SettingsDockOverlay {
     var onBackRequested: (() -> Void)?
     var onCloseRequested: (() -> Void)?
     var onVisibilityChanged: ((Bool) -> Void)?
+    /// 用户把 MSnip 从卡片拖到了「系统设置」窗口上（参数为当前引导的权限）
+    var onAppDropped: ((PermissionPane) -> Void)?
 
     private var panel: NSPanel?
     private var arrowPanel: NSPanel?
@@ -185,6 +188,10 @@ final class SettingsDockOverlay {
         card.onDragStateChanged = { [weak self] dragging in
             self?.arrowPanel?.animator().alphaValue = dragging ? 0.0 : 1.0
         }
+        card.onAppDropped = { [weak self] point in
+            guard let self, Self.systemSettingsWindowContains(point) else { return }
+            self.onAppDropped?(self.activePane)
+        }
         p.contentView = card
 
         let arrowSize = NSSize(width: 64, height: 56)
@@ -242,6 +249,21 @@ final class SettingsDockOverlay {
             arrowView?.startBounceAnimation()
             onVisibilityChanged?(true)
         }
+    }
+
+    /// 落点处最上层的普通窗口是否属于「系统设置」（拖到桌面、访达等别处不算拖进了授权列表）
+    private static func systemSettingsWindowContains(_ screenPoint: NSPoint) -> Bool {
+        let primaryH = NSScreen.screens.first?.frame.height ?? 0
+        let quartzPoint = CGPoint(x: screenPoint.x, y: primaryH - screenPoint.y)
+        let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").map(\.processIdentifier))
+        guard !pids.isEmpty else { return false }
+        let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        for entry in rawList where (entry[kCGWindowLayer as String] as? Int ?? -1) == 0 {
+            guard let dict = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict), bounds.contains(quartzPoint) else { continue }
+            return (entry[kCGWindowOwnerPID as String] as? pid_t).map(pids.contains) ?? false
+        }
+        return false
     }
 
     private func locateSystemSettingsDockOrigin(barSize: NSSize) -> NSPoint? {
