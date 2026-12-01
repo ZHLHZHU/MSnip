@@ -140,8 +140,8 @@ final class LongShotSession {
                 y: quartzOriginY + captureLocalRect.height * 0.62
             )
             autoScroller.toggle(targetQuartzPoint: targetQuartz) {
+                // 只提示不调起系统授权框：系统框会和这条提示同时出现，还可能被拼进长图
                 ToastHUD.show(message: L("开启「辅助功能」后可用自动滚动，当前可直接手动滚轮"))
-                _ = RegionDetector.checkAccessibilityPermission(prompt: true)
             }
         case .toggleAxis:
             autoScroller.stop()

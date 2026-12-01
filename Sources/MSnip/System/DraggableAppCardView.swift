@@ -115,6 +115,8 @@ private final class ArrowGlyphView: NSView {
 /// ChatGPT 风格的可拖拽应用条目行（44pt 高，拖起时整条卡片离位浮起，留下虚线凹槽）
 final class DraggableAppRowView: NSView, NSDraggingSource {
     var onDragStateChanged: ((Bool) -> Void)?
+    /// 拖放被接收（参数为落点屏幕坐标），由调用方判断是否落在「系统设置」上
+    var onDropped: ((NSPoint) -> Void)?
 
     private var isHovered = false { didSet { if oldValue != isHovered { needsDisplay = true } } }
     private var isPressing = false { didSet { if oldValue != isPressing { needsDisplay = true } } }
@@ -185,6 +187,7 @@ final class DraggableAppRowView: NSView, NSDraggingSource {
         isPressing = false
         isDragging = false
         onDragStateChanged?(false)
+        if !operation.isEmpty { onDropped?(screenPoint) }
     }
 
     override func draw(_ dirtyRect: NSRect) {

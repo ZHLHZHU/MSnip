@@ -6,6 +6,7 @@ import Darwin
 import Foundation
 import MSnipCore
 import ScreenCaptureKit
+import Security
 import VideoToolbox
 
 /// 单块显示器的冻结快照数据（线程安全惰性解包采样器，窗口瞬时冻结后再后台预热）
@@ -74,7 +75,41 @@ final class ScreenSnapshot: @unchecked Sendable {
 /// - 缓存显示器 `SCContentFilter` 免除每次热键枚举窗口 IPC（延迟立降 50%），保留显示器原生 ICC 色彩空间实现 100% 原图零色差；
 /// - 显示器热插拔或分辨率变化时自动失效重建缓存。
 enum ScreenCapturer {
-    @MainActor static var runtimeVerifiedAccess = false
+    @MainActor static var runtimeVerifiedAccess = false {
+        didSet { if runtimeVerifiedAccess && !oldValue { hasTCCRecord = true } }
+    }
+
+    /// 本程序（按代码签名 CDHash 区分）在系统「录屏」授权列表里已有记录：确认过有权限，或用户刚从引导卡片把 MSnip 拖进了列表。
+    /// 没有记录时第一次调用 `SCShareableContent` 会立刻弹出系统授权框，和我们自己的提示、拖动引导同时出现，
+    /// 点系统框又会绕开拖动引导；所以没有记录时只做静默判断，不碰 ScreenCaptureKit
+    @MainActor static var hasTCCRecord: Bool {
+        get { UserDefaults.standard.string(forKey: tccRecordKey) == codeIdentity }
+        set {
+            guard newValue != hasTCCRecord else { return }
+            if newValue { UserDefaults.standard.set(codeIdentity, forKey: tccRecordKey) } else { UserDefaults.standard.removeObject(forKey: tccRecordKey) }
+        }
+    }
+    private static let tccRecordKey = "MSnipScreenCaptureTCCRecord"
+    /// ad-hoc 签名的授权记录绑定 CDHash，换了二进制旧记录就不算数；取不到签名信息时退回版本号
+    private static let codeIdentity: String = {
+        var code: SecCode?
+        var staticCode: SecStaticCode?
+        var info: CFDictionary?
+        if SecCodeCopySelf([], &code) == errSecSuccess, let code,
+           SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+           SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+           let hash = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data {
+            return hash.map { String(format: "%02x", $0) }.joined()
+        }
+        let plist = Bundle.main.infoDictionary
+        return "v\(plist?["CFBundleShortVersionString"] as? String ?? "?")-\(plist?["CFBundleVersion"] as? String ?? "?")"
+    }()
+
+    /// 现在调用 ScreenCaptureKit 不会弹出系统授权框
+    @MainActor static var canUseScreenCaptureKitSilently: Bool {
+        runtimeVerifiedAccess || CGPreflightScreenCaptureAccess() || hasTCCRecord
+    }
+
     @MainActor private static var cachedDisplayFilters: [CGDirectDisplayID: AnyObject] = [:]
     @MainActor private static var screenObserverRegistered = false
 
@@ -91,14 +126,16 @@ enum ScreenCapturer {
         }
     }
 
-    /// 实时检查屏幕录制权限：优先走 0 开销的 `CGPreflightScreenCaptureAccess()`；
-    /// 返回 false 时再用 `SCShareableContent` 穿透进程内旧缓存与假阴性，使拖入开启后 1 秒内即可无重启实时识别生效。
+    /// 检查屏幕录制权限：优先走 0 开销的 `CGPreflightScreenCaptureAccess()`；
+    /// 返回 false 且已有授权记录时再用 `SCShareableContent` 穿透进程内旧缓存（拖入开启后不用重启就能识别），
+    /// 没有记录时直接返回 false，见 `hasTCCRecord`
     @MainActor
     static func hasScreenCapturePermission() async -> Bool {
         if runtimeVerifiedAccess || CGPreflightScreenCaptureAccess() {
             runtimeVerifiedAccess = true
             return true
         }
+        guard hasTCCRecord else { return false }
         if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
            !content.displays.isEmpty {
             runtimeVerifiedAccess = true
@@ -108,18 +145,6 @@ enum ScreenCapturer {
             return true
         }
         return false
-    }
-
-    @MainActor
-    static func ensurePermission() -> Bool {
-        if runtimeVerifiedAccess || CGPreflightScreenCaptureAccess() {
-            runtimeVerifiedAccess = true
-            return true
-        }
-        _ = CGRequestScreenCaptureAccess()
-        let granted = CGPreflightScreenCaptureAccess()
-        MSnipLog.info(.permission, "Requested screen recording permission → \(granted ? "granted" : "still missing")")
-        return granted
     }
 
     @MainActor
@@ -143,6 +168,11 @@ enum ScreenCapturer {
 
     @MainActor
     private static func captureScreens(_ screens: [NSScreen]) async -> [ScreenSnapshot] {
+        // 还没授权时直接返回空，由调用方打开权限引导；去抓屏会弹出系统授权框，和引导同时出现
+        guard canUseScreenCaptureKitSilently else {
+            MSnipLog.info(.permission, "Screen recording not granted yet; skipped capture to keep the system prompt away")
+            return []
+        }
         if let sck = await captureViaScreenCaptureKit(screens: screens), !sck.isEmpty {
             runtimeVerifiedAccess = true
             return sck

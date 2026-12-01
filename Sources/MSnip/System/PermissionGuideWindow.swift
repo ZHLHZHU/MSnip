@@ -41,6 +41,11 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
         settingsDock.onCloseRequested = { [weak self] in
             self?.closeAll()
         }
+        settingsDock.onAppDropped = { [weak self] pane in
+            // 拖进列表后授权记录已经存在，之后用 ScreenCaptureKit 实时确认是否生效不会再弹系统授权框
+            if pane == .screenRecording { ScreenCapturer.hasTCCRecord = true }
+            Task { @MainActor [weak self] in await self?.refreshStatus() }
+        }
         settingsDock.onVisibilityChanged = { [weak self] dockVisible in
             guard let self, self.isSessionActive else { return }
             if dockVisible && self.prefersAccessoryMode {
@@ -282,6 +287,8 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
                     : L("✓ 辅助功能权限已生效"))
                 return
             }
+            // 用户接下来可能在列表里移除、重加 MSnip，旧记录不再可信；只有从卡片拖入后才恢复实时确认（见 hasTCCRecord）
+            if pane == .screenRecording { ScreenCapturer.hasTCCRecord = false }
 
             if let bundleID = Bundle.main.bundleIdentifier {
                 let bundlePath = Bundle.main.bundlePath

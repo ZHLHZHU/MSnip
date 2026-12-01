@@ -145,6 +145,9 @@ private final class HotKeyEventTapEngine {
     func start(bindings: [KeyCombo: GlobalHotKeyAction]) -> Bool {
         stop()
         guard !bindings.isEmpty else { return false }
+        // 先静默确认辅助功能：未授权时创建事件拦截会弹出系统授权框（与权限引导同时出现），直接回退 Carbon 热键；
+        // 授权后 AppController 收到 com.apple.accessibility.api 通知会重新 apply，自动切回优先模式
+        guard AXIsProcessTrusted() else { return false }
 
         // 安全红线：永不接管系统强制退出 (⌥⌘Esc)
         let forceQuitCombo = KeyCombo(keyCode: UInt32(kVK_Escape), carbonModifiers: UInt32(optionKey | cmdKey))

@@ -28,7 +28,7 @@
 - `Sources/MSnip/`：macOS AppKit 平台接入层：
   - `App/`：菜单栏 `NSStatusItem`、应用主控制器生命周期、快存与各子会话路由。
   - `Config/`：本地 JSON 偏好配置、导出导入/诊断报告与开机自启封装（`SMAppService` / `LaunchAgents`）。
-  - `Capture/`：`ScreenCaptureKit` 缓存过滤器抓屏、独立窗口透明阴影截图、`SCStream` 局部流采样与三层区域探测器。
+  - `Capture/`：`ScreenCaptureKit` 缓存过滤器抓屏、独立窗口透明阴影截图、`SCStream` 局部流采样与三层区域探测器。还没有录屏授权记录时不调用 ScreenCaptureKit（`ScreenCapturer.hasTCCRecord`，按代码签名 CDHash 记录）：第一次调用会立刻弹出系统授权框，和自己的提示、拖动引导同时出现；授权只走权限引导，用户从引导卡片拖入列表后才用它实时确认是否生效。
   - `Overlay/`：全屏冻结覆盖层窗口、自动吸附平滑过渡、局部脏矩形重绘、双层悬浮工具栏、长截图会话与自动滚动、原位识字与原位翻译。
   - `Pin/`：置顶无焦点干扰贴图窗口池（Live Text 划词、鼠标穿透、`⌘+拖拽` 直投 PNG、原位二次标注）；拖动和拉伸时跳过系统「顶边不进菜单栏」的约束（`constrainFrameRect`），否则上下排列的多屏之间往上拖会卡在菜单栏处，松手后再补做一次约束。
   - `Recording/`：镂空穿透选区录屏会话、倒计时圆环、录制控制栏与裁剪器。
