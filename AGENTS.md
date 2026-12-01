@@ -18,6 +18,7 @@
   - `ClipboardImagePromise.swift` / `CaptureHistoryRing.swift` / `ColorSampling.swift` / `ShortcutModels.swift`：延迟剪贴板提供器、异步微缩略图环形历史与取色/快捷键模型。
   - `SmartClipboardProjectionManager.swift` / `EditorPasteMonitor.swift`：终端、编辑器与访达粘贴适配（终端里贴出临时 PNG 路径、访达里贴文件、普通应用贴图片；编辑器里只在必要时短暂监听内置终端焦点）。
   - `CommandAndShelfModels.swift` / `HotKeyConflictModels.swift` / `ImageExportOptions.swift` / `TextPinCardRenderer.swift`：识字呈现方式与暂存架模型、热键冲突模型、外观与导出选项、剪贴板文字转便签贴图。
+  - `VisionWorkerProtocol.swift`：识字子进程的管道协议（请求头、原始 RGBA 像素与识别结果的二进制编解码，不落临时文件）。
   - `DiagnosticLog.swift`：`MSnipLog` 本地诊断日志（系统统一日志 + `~/Library/Logs/MSnip` 双文件滚动、写盘前统一脱敏）。
   - `AutoSnapPolicy.swift`：截图自动吸附的取舍规则（同窗移动时快表只预热候选，精查确认后直接换框，经过控件缝隙时短暂保留原框，单击按落点独立确认，已校验缓存按探测点纠错并淘汰最早的），保证高亮框不会「变了又跳回」。
   - `TranslationPatchLayout.swift`：原位翻译译文底色块排版（译文按原字号放不下时先向右、再向下扩进原图上的纯底色空白处，不压住其他段落与内容；底色块完全不透明，原文不会透出残影）。
@@ -33,7 +34,7 @@
   - `Recording/`：镂空穿透选区录屏会话、倒计时圆环、录制控制栏与裁剪器。
   - `Collage/`：多图拼接与合并 PDF 工作室（侧栏分为布局 / 样式 / 角标与水印 / 导出，间距在宽松与紧凑之间按需取值，放不下才滚动；底色用快捷色板与「更多颜色」取色弹窗；导出按 0.25–2× 等比缩放；PDF 可选原图大小 / A4 / Letter 与方向）、内嵌二次标注；看大图交给系统快速查看（`CollageQuickLook` 先写临时 PNG，面板或窗口关闭即删）。
   - `Shelf/`：顶部高密度暂存架（最近截图、录屏、拖拽文件与文本便签）。
-  - `OCR/`：Vision 离线识字提取器（`VisionTextExtractor`：文字、二维码 / 条码与表格结构）、双栏 OCR 识字对照窗（左栏原图按比例缩放留白，`LiveTextImageView` 通过 `contentsRect(for:)` 把原图实际区域告诉系统实况文本图层，否则高亮字块与拖选会偏进留白）、多引擎云 OCR 与 LaTeX 公式识别服务及 `WKWebView` KaTeX 预览（先显示离线 MathML；KaTeX 样式表、脚本与这条公式用到的字体都就绪后才替换，否则字体下载期间公式会整块隐形）。
+  - `OCR/`：Vision 离线识字提取器（`VisionTextExtractor`：文字、二维码 / 条码与表格结构；识字、扫码与一键隐码由 `VisionWorkerHost` 按需拉起的 `--vision-worker` 子进程执行，闲置 25 秒退出以归还模型内存，子进程不可用时回退到主进程）、双栏 OCR 识字对照窗（左栏原图按比例缩放留白，`LiveTextImageView` 通过 `contentsRect(for:)` 把原图实际区域告诉系统实况文本图层，否则高亮字块与拖选会偏进留白）、多引擎云 OCR 与 LaTeX 公式识别服务及 `WKWebView` KaTeX 预览（先显示离线 MathML；KaTeX 样式表、脚本与这条公式用到的字体都就绪后才替换，否则字体下载期间公式会整块隐形）。
   - `Translation/`：Apple 原生离线翻译桥接、LLM SSE 流式与主流云翻译客户端、翻译调度与目标语言选择器。
   - `Settings/`：4 标签设置窗口（通用 / 快捷键 / 识字与翻译 / 模型与服务；主控制器沿用旧名 `TranslationSettingsWindow`）、设置读写边界 `SettingsPersistence`、热键冲突体检与添加服务弹窗，以及设置、拼图、权限引导共用的 Geek 自绘控件和它们的旁白 / 键盘支持（`GeekControlAccessibility`）。
   - `Debug/`：仅 Debug 构建的离屏检查：`--debug-render-settings` 的窗口渲染与截断审计、实况文本对位、设置保存次数审计。
@@ -49,7 +50,7 @@
 3. **坐标系明确区分**：
    - 视图与鼠标交互使用窗口逻辑点（`CGPoint` / `CGRect`，在 `isFlipped = true` 的覆盖层视图中统一为**左上角原点**）；
    - 最终导出与马赛克/毛玻璃采样按屏幕 `backingScaleFactor` 换算为物理像素，严禁 Retina 模糊失真。
-4. **内存零驻留**：截图/录屏/预览会话结束后必须释放所有全屏 `CGImage`、临时暂存文件、渲染切片缓存与子进程窗口引用。设置、拼图这类偶尔打开的大窗口用 `OnDemandWindowSlot` 关窗即释放（控制器遵循 `ReleasableWindowOwner`，在 `windowWillClose` 末尾调用 `onWindowClosed`），不要写成 `lazy var` 常驻；新增此类窗口时加进 `--debug-render-settings` 的回收检查（控制器渲染后未被销毁、即存在循环引用时以退出码 3 结束）。注意：首次打开窗口后系统会缓存字形、SF Symbols 与色彩转换表（约十几 MB，内存紧张时由系统回收），这部分不是泄漏，也无公开接口可主动释放。
+4. **内存零驻留**：截图/录屏/预览会话结束后必须释放所有全屏 `CGImage`、临时暂存文件、渲染切片缓存与子进程窗口引用。设置、拼图、识字、公式与权限引导这类偶尔打开的窗口用 `OnDemandWindowSlot` 关窗即释放（控制器遵循 `ReleasableWindowOwner`，在 `windowWillClose` 末尾调用 `onWindowClosed`），不要写成 `lazy var` 常驻；新增此类窗口时加进 `--debug-render-settings` 的回收检查（控制器渲染后未被销毁、即存在循环引用时以退出码 3 结束）。注意：首次打开窗口后系统会缓存字形、SF Symbols 与色彩转换表（约十几 MB，内存紧张时由系统回收），这部分不是泄漏，也无公开接口可主动释放。
 5. **日志只记事件不记内容**：失败路径用 `MSnipLog` 记录事件、计数、状态码与 `error:`；绝不传入截图内容、识别/翻译/剪贴板文本、API Key、接口地址或完整路径，也不在鼠标移动、逐帧编码等高频路径打日志。
 6. **界面文案走 `L()`**：用户可见文案写成 `L("中文原文")`，带参数的写成 `L("已复制 %@ 项", count)`（只用 `%@`，不要插值进键），并在 `Resources/en.lproj/Localizable.strings` 补英文；数量可能是 1 的英文译文写成 `item(s)`，`MSnipL10n.format` 会按它前面最近的数量参数自动变成 `1 item` / `3 items`；`swift run MSnipTests` 会拦下缺译、多余键、占位符不一致与仍含中文的译文。日志、发给模型的提示词、用于匹配或持久化的字符串不包 `L()`。固定宽度的按钮与分段控件用 `widthFitting(atLeast:)` / `fittingWidth` 给较长译文留位（`GeekTheme.drawText` 放不下时会先缩字到 82% 再截断，`GeekButton` 截断时自动补完整提示，分段控件放不下自动按文字宽度分配，这些只是兜底）。改完界面必须运行 `swift run MSnip --debug-render-settings <目录> --lang en`（中文去掉 `--lang en` 再跑一次）：它会离屏渲染各窗口并输出 `truncation-report-*.txt`，有任何截断时以退出码 2 结束，报告清零才算完成；新增窗口或弹窗时把它加进渲染清单。显示服务名用 `TranslationProviderProfile.displayName`（内置默认名随界面语言翻译），不要直接显示 `name`。
 7. **自绘控件要能用旁白和键盘操作**：设置窗口的 Geek 控件在 `Settings/GeekControlAccessibility.swift` 里提供旁白的类型、名称、值与按下 / 增减动作，以及键盘操作（系统打开「键盘导航」后 Tab 可达并显示焦点环，空格 / 回车触发，分段与滑块用方向键；鼠标按下时不接收焦点，不打断正在编辑的输入框）。新增可交互的自绘控件要在这里补齐；没有文字的控件由 `GeekAccessibility.linkRowLabels` 自动配上同一行左侧的标签，配不上时显式 `setAccessibilityLabel`。`--debug-render-settings` 发现缺名称或键盘 / 旁白操作失效时以退出码 6 结束，并输出 `a11y-report-*.txt`（类型｜名称｜值）供核对配对是否正确。
