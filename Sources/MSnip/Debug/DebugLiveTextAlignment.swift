@@ -44,12 +44,15 @@ enum LiveTextAlignmentAudit {
         let x = paneSize.width * 300 / 1200
         let hitsReal = view.debugHasText(atPointFromTop: CGPoint(x: x, y: realY))
         let hitsStretched = view.debugHasText(atPointFromTop: CGPoint(x: x, y: stretchedY))
-        let ok = box.analysis != nil && hitsReal && !hitsStretched
+        let pinFailure = pinSelectionFailure(image: image)
+        let ok = box.analysis != nil && hitsReal && !hitsStretched && pinFailure == nil
         let report: String
         if box.analysis == nil {
             report = "FAILED: Live Text analysis did not finish.\n"
+        } else if let pinFailure {
+            report = "FAILED: \(pinFailure)\n"
         } else if ok {
-            report = "Live Text overlay is aligned with the letterboxed image.\n"
+            report = "Live Text alignment, lazy pin selection and teardown passed.\n"
         } else {
             report = String(format: "MISALIGNED: text at y=%.0f is %@, the stretched position y=%.0f is %@ (expected hit / no hit).\n",
                             realY, hitsReal ? "a hit" : "not a hit", stretchedY, hitsStretched ? "a hit" : "not a hit")
@@ -57,6 +60,36 @@ enum LiveTextAlignmentAudit {
         try? report.write(to: reportURL, atomically: true, encoding: .utf8)
         print("[livetext-audit] " + report, terminator: "")
         return ok
+    }
+
+    /// 走贴图实际的异步识字路径，确认纯预览不会创建交互层，识字后能选字、关图后能回收。
+    private static func pinSelectionFailure(image: CGImage) -> String? {
+        let size = NSSize(width: 600, height: 100)
+        let view = LiveTextImageView(scaling: .scaleAxesIndependently, reusesPinOverlay: true)
+        view.frame = NSRect(origin: .zero, size: size)
+        func overlay() -> ImageAnalysisOverlayView? { view.subviews.compactMap { $0 as? ImageAnalysisOverlayView }.first }
+        view.setPreviewImageOnly(cgImage: image, logicalSize: size)
+        view.applyPrecomputedAnalysis(nil, highlightBlocks: false)
+        guard overlay() == nil else { return "Plain pin preview created a Live Text overlay." }
+
+        view.configure(cgImage: image, logicalSize: size, highlightBlocks: true)
+        let deadline = Date().addingTimeInterval(20)
+        while overlay() == nil && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        guard let active = overlay(), active.selectableItemsHighlighted,
+              let word = active.text.range(of: "LAUNCH", options: .caseInsensitive) else { return "Pin did not recognize and highlight the sample text." }
+        active.selectedRanges = [word]
+        guard view.hasSelection, view.selectedText.uppercased() == "LAUNCH" else { return "Cannot select recognized pin text." }
+        let recognized = active.analysis
+        view.clearAll()
+        guard overlay() == nil, active.analysis == nil, active.trackingImageView == nil,
+              !view.hasSelection, view.imageView.image == nil else { return "Pin retained its overlay, image or selection after closing." }
+        let next = LiveTextImageView(scaling: .scaleAxesIndependently, reusesPinOverlay: true)
+        next.setPreviewImageOnly(cgImage: image, logicalSize: size)
+        next.applyPrecomputedAnalysis(recognized, highlightBlocks: false)
+        defer { next.clearAll() }
+        guard active.superview === next, active.trackingImageView === next.imageView,
+              !active.selectableItemsHighlighted, !next.hasSelection, next.selectedText.isEmpty else { return "Reused pin overlay retained old state." }
+        return nil
     }
 
     /// 1200×200 白底黑字，一行英文靠近顶部（像素 y≈125–185，原点在左下）

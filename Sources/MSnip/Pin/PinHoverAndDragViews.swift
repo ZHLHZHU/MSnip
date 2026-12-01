@@ -302,7 +302,7 @@ extension PinWindow {
 
 /// 贴图画面纯净化容器（画面内部 100% 零悬浮按钮遮挡，直接支持原图划词复制与 `⌘+拖拽` 导出文件）
 final class PinContentView: NSView, NSDraggingSource {
-    let liveTextView = LiveTextImageView(scaling: .scaleAxesIndependently)
+    let liveTextView = LiveTextImageView(scaling: .scaleAxesIndependently, reusesPinOverlay: true)
     var onHoverChanged: ((Bool) -> Void)?
     var onMouseMoved: ((NSPoint) -> Void)?
     var onVisualStateChanged: (() -> Void)?

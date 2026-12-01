@@ -172,29 +172,38 @@ enum ClipboardAndSave {
         }
     }
 
-    /// 免弹窗一键快存高清图片至指定目录（按配置导出 PNG / JPG / HEIC / AVIF / BMP / TIFF、自定义文件名模板及可选 1× 倍率）
-    static func quickSavePNG(
-        cgImage: CGImage,
-        scaleFactor: CGFloat,
-        preferredDirectory: String?,
-        format: CaptureExportFormat = .png,
-        exportAt1x: Bool = false,
-        filenameTemplate: String = SaveFilenameTemplate.defaultTemplate
-    ) -> URL? {
-        let dirURL = resolveQuickSaveDirectory(preferred: preferredDirectory)
-        return quickSavePNG(
-            cgImage: cgImage, scaleFactor: scaleFactor, intoDirectory: dirURL,
-            format: format, exportAt1x: exportAt1x, filenameTemplate: filenameTemplate
-        )
+    enum QuickSaveDirectory: Sendable {
+        case selected(String), preferred(String?)
+
+        var url: URL {
+            switch self {
+            case .selected(let path): return URL(fileURLWithPath: path, isDirectory: true)
+            case .preferred(let path): return resolveQuickSaveDirectory(preferred: path)
+            }
+        }
     }
 
-    static func quickSavePNG(
-        cgImage: CGImage,
-        scaleFactor: CGFloat,
-        intoDirectory dirURL: URL,
-        format: CaptureExportFormat = .png,
-        exportAt1x: Bool = false,
-        filenameTemplate: String = SaveFilenameTemplate.defaultTemplate
+    private static let quickSaveQueue = DispatchQueue(label: "MSnip.quickSave", qos: .userInitiated, autoreleaseFrequency: .workItem)
+
+    /// 连续快存按用户操作顺序处理，同一时间只编码一张。只有保存结果交回主线程。
+    static func quickSaveImage(
+        cgImage: CGImage, scaleFactor: CGFloat, directory: QuickSaveDirectory,
+        format: CaptureExportFormat, exportAt1x: Bool, filenameTemplate: String,
+        completion: @escaping @MainActor @Sendable (URL?) -> Void
+    ) {
+        let requestedAt = Date()
+        quickSaveQueue.async {
+            let url = writeQuickSave(cgImage: cgImage, scaleFactor: scaleFactor, dirURL: directory.url,
+                                     format: format, exportAt1x: exportAt1x, filenameTemplate: filenameTemplate, date: requestedAt)
+            DispatchQueue.main.async { completion(url) }
+        }
+    }
+
+    static func flushPendingQuickSaves() { quickSaveQueue.sync {} }
+
+    private static func writeQuickSave(
+        cgImage: CGImage, scaleFactor: CGFloat, dirURL: URL,
+        format: CaptureExportFormat, exportAt1x: Bool, filenameTemplate: String, date: Date
     ) -> URL? {
         guard let result = CaptureImageExporter.encodeWithFallback(
             cgImage: cgImage, scaleFactor: scaleFactor, format: format, exportAt1x: exportAt1x
@@ -205,13 +214,21 @@ enum ClipboardAndSave {
         try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
 
         let fileName = SaveFilenameTemplate.render(
-            template: filenameTemplate,
+            template: filenameTemplate, date: date,
             pixelWidth: cgImage.width,
             pixelHeight: cgImage.height,
             fileExtension: result.actualFormat.fileExtension,
             appendMillisIfNoMillis: true
         )
-        let outURL = dirURL.appendingPathComponent(fileName)
+        // 两次请求可能落在同一毫秒；快存不覆盖同名截图。
+        let baseURL = dirURL.appendingPathComponent(fileName)
+        var outURL = baseURL
+        var suffix = 2
+        while FileManager.default.fileExists(atPath: outURL.path) {
+            let stem = baseURL.deletingPathExtension().lastPathComponent
+            outURL = dirURL.appendingPathComponent("\(stem)-\(suffix)").appendingPathExtension(baseURL.pathExtension)
+            suffix += 1
+        }
         do {
             try result.data.write(to: outURL, options: .atomic)
             return outURL

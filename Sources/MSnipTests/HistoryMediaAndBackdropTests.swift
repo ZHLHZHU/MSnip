@@ -100,6 +100,8 @@ func testMilestone3To5Features() {
     }
 
     // 验证超宽大图自动限幅 (<=880px) 与取消录制时磁盘暂存清理
+    testStreamingGIF(in: clipDir)
+
     let largeGifURL = clipDir.appendingPathComponent("large.gif")
     let largeEnc = MediaClipEncoder(format: .gif, outputURL: largeGifURL)
     largeEnc.appendFrame(makeSolidFrame(width: 1200, height: 600, r: 0.9, g: 0.3, b: 0.2), at: 0.0)
@@ -278,6 +280,46 @@ func testMilestone3To5Features() {
     }
     let finishedZC = runAsyncSync { await zcEnc.finish(finalTimestamp: 0.45) }
     check(finishedZC == zcURL && FileManager.default.fileExists(atPath: zcURL.path), "零拷贝 CVPixelBuffer 直通应成功封装有效 MP4")
+}
+
+/// 解码跨过全局调色板预算的动图：每帧移动色块、还原上一帧背景、独立帧时长与无限循环。
+private func testStreamingGIF(in directory: URL) {
+    let url = directory.appendingPathComponent("local-palettes.gif")
+    let encoder = MediaClipEncoder(format: .gif, outputURL: url)
+    let colors: [(Int, Int, Int)] = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
+    let delays = (0..<12).map { $0.isMultiple(of: 2) ? 0.13 : 0.21 }
+    let width = 800, height = 512
+    guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { check(false, "无法创建 GIF 测试画布"); return }
+    var time = 0.0
+    for (i, delay) in delays.enumerated() {
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let rgb = colors[i % colors.count]
+        context.setFillColor(CGColor(srgbRed: CGFloat(rgb.0) / 255, green: CGFloat(rgb.1) / 255, blue: CGFloat(rgb.2) / 255, alpha: 1))
+        context.fill(CGRect(x: i * 32, y: 0, width: 32, height: height))
+        encoder.appendFrame(context.makeImage()!, at: time)
+        time += delay
+    }
+    let end = time
+    let output = runAsyncSync { await encoder.finish(finalTimestamp: end) }
+    guard output == url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+          CGImageSourceGetCount(source) == delays.count else { check(false, "逐帧调色 GIF 必须含全部帧"); return }
+    let properties = CGImageSourceCopyProperties(source, nil) as? [String: Any]
+    let gif = properties?[kCGImagePropertyGIFDictionary as String] as? [String: Any]
+    check(gif?[kCGImagePropertyGIFLoopCount as String] as? Int == 0, "逐帧调色 GIF 应无限循环")
+    for (i, delay) in delays.enumerated() {
+        guard let image = CGImageSourceCreateImageAtIndex(source, i, nil) else { check(false, "无法解码 GIF 帧 \(i)"); continue }
+        let pixels = PixelSampler(cgImage: image)
+        check(image.width == width && image.height == height, "逐帧调色应保留 GIF 画布尺寸")
+        check(pixels.sampleRGB(px: i * 32 + 16, py: 100) == colors[i % colors.count], "GIF 帧 \(i) 色块位置或颜色错误")
+        if i > 0 { check(pixels.sampleRGB(px: i * 32 - 16, py: 100) == (255, 255, 255), "GIF 帧 \(i) 保留了上一帧的残影") }
+        let frame = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [String: Any]
+        let timing = frame?[kCGImagePropertyGIFDictionary as String] as? [String: Any]
+        check(abs((timing?[kCGImagePropertyGIFUnclampedDelayTime as String] as? Double ?? 0) - delay) < 0.006, "GIF 帧 \(i) 的时长应为 \(delay) 秒")
+    }
+    check(!FileManager.default.fileExists(atPath: encoder.spoolFileURL.path), "逐帧调色后应删除暂存文件")
 }
 
 private func makeSolidFrame(width: Int, height: Int, r: Double, g: Double, b: Double) -> CGImage {

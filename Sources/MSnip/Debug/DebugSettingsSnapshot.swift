@@ -59,6 +59,7 @@ enum DebugSettingsSnapshot {
             latex.previewView?.teardown()
         }
         formFailures += auditLongShotDelivery()
+        formFailures += auditQuickSaveDelivery()
         renderCustomBars(to: outDir, suffix: suffix)
         autoreleasepool {
             let studio = renderCollageStudio(to: outDir, suffix: suffix); collageProbe = studio
@@ -115,6 +116,34 @@ enum DebugSettingsSnapshot {
         let deadline = Date().addingTimeInterval(2)
         while (drained < 2 || copies < 1) && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         if drained != 2 || copies != 1 || cancellations != 1 { failures.append("Each long screenshot must complete exactly once") }
+        return failures
+    }
+
+    /// 连续快存必须按入队顺序交付，回主线程时文件已可读，且使用每次请求自己的格式与缩放设置。
+    @MainActor
+    private static func auditQuickSaveDelivery() -> [String] {
+        guard let image = sampleImage(width: 160, height: 120) else { return ["Missing quick save fixture"] }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MSnipQuickSave-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var delivered: [Int] = [], failures: [String] = []
+        for (index, format) in [CaptureExportFormat.png, .jpeg, .png].enumerated() {
+            ClipboardAndSave.quickSaveImage(cgImage: image, scaleFactor: 2, directory: .selected(dir.path),
+                                            format: format, exportAt1x: index == 1, filenameTemplate: "check-{w}-{h}") { url in
+                delivered.append(index)
+                guard let url, url.pathExtension == format.fileExtension, url.lastPathComponent.hasPrefix("check-160-120"),
+                      let bytes = try? Data(contentsOf: url), let bitmap = NSBitmapImageRep(data: bytes),
+                      bitmap.pixelsWide == (index == 1 ? 80 : 160),
+                      bitmap.pixelsHigh == (index == 1 ? 60 : 120) else {
+                    failures.append("Quick save delivered a missing file or wrong format/scale")
+                    return
+                }
+            }
+        }
+        ClipboardAndSave.flushPendingQuickSaves()
+        let deadline = Date().addingTimeInterval(2)
+        while delivered.count < 3 && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        if delivered != [0, 1, 2] { failures.append("Quick saves must complete exactly once, in request order") }
+        if (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) != 3 { failures.append("A quick save was overwritten") }
         return failures
     }
 

@@ -6,13 +6,17 @@ import MSnipCore
 import VisionKit
 
 /// 原生实况文本（Live Text）图像容器：
-/// - 自动挂载系统 `ImageAnalysisOverlayView`，直接支持原图 `I` 光标划词复制与链接点击；
+/// - 有识别结果时才挂载系统 `ImageAnalysisOverlayView`，直接支持原图 `I` 光标划词复制与链接点击；
 /// - 强制开启 `isSupplementaryInterfaceHidden = true` 隐藏右下角系统自带的「翻译/实况文本」冗余悬浮角标；
 /// - 自己告诉系统原图实际画在哪（`contentsRect(for:)`）：按比例缩放留白时，高亮字块与拖选才能对准文字。
 @MainActor
 final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
     let imageView = NSImageView()
+    private let reusesPinOverlay: Bool
     private var overlay: ImageAnalysisOverlayView?
+    // 连续划词时重复创建系统交互层会积累内存。只短暂保留已脱离窗口、无分析结果和原图的空层。
+    private static var sparePinOverlays: [ImageAnalysisOverlayView] = []
+    private static var discardSpares: DispatchWorkItem?
     private var analysisTask: Task<Void, Never>?
 
     var highlightBlocks: Bool = false {
@@ -54,7 +58,8 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
         return NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
     }
 
-    init(scaling: NSImageScaling) {
+    init(scaling: NSImageScaling, reusesPinOverlay: Bool = false) {
+        self.reusesPinOverlay = reusesPinOverlay
         super.init(frame: .zero)
         imageView.frame = bounds
         imageView.autoresizingMask = [.width, .height]
@@ -63,17 +68,22 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
         imageView.isEditable = false
         imageView.allowsCutCopyPaste = false
         addSubview(imageView)
+    }
 
-        if ImageAnalyzer.isSupported {
-            let ov = ImageAnalysisOverlayView(frame: bounds)
-            ov.autoresizingMask = [.width, .height]
-            ov.trackingImageView = imageView
-            ov.preferredInteractionTypes = [.textSelection, .dataDetectors]
-            ov.isSupplementaryInterfaceHidden = true
-            ov.delegate = self
-            addSubview(ov)
-            overlay = ov
-        }
+    /// 普通贴图只需要 NSImageView。有结果可划选时再挂载系统交互层。
+    private func overlayForAnalysis() -> ImageAnalysisOverlayView {
+        if let overlay { return overlay }
+        let spare = reusesPinOverlay ? Self.sparePinOverlays.popLast() : nil
+        let view = spare ?? ImageAnalysisOverlayView(frame: bounds)
+        view.frame = bounds
+        view.autoresizingMask = [.width, .height]
+        view.trackingImageView = imageView
+        view.preferredInteractionTypes = [.textSelection, .dataDetectors]
+        view.isSupplementaryInterfaceHidden = true
+        view.delegate = self
+        addSubview(view)
+        overlay = view
+        return view
     }
 
     @available(*, unavailable)
@@ -105,6 +115,7 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
 
     func setPreviewImageOnly(cgImage: CGImage, logicalSize: NSSize, highlightBlocks: Bool = false) {
         analysisTask?.cancel()
+        analysisTask = nil
         self.highlightBlocks = highlightBlocks
         imageView.image = NSImage(cgImage: cgImage, size: logicalSize)
         if let ov = overlay {
@@ -117,29 +128,26 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
     /// 直接复用 `VisionTextExtractor` 已经跑完的 `ImageAnalysis`，零重复推理开销
     func applyPrecomputedAnalysis(_ analysisObj: AnyObject?, highlightBlocks: Bool) {
         self.highlightBlocks = highlightBlocks
-        if let ov = overlay, let analysis = analysisObj as? ImageAnalysis {
-            ov.analysis = analysis
-            ov.isSupplementaryInterfaceHidden = true
-            ov.selectableItemsHighlighted = highlightBlocks
-            ov.setContentsRectNeedsUpdate()
-        }
+        guard let analysis = analysisObj as? ImageAnalysis else { return }
+        let view = overlayForAnalysis()
+        view.analysis = analysis
+        view.isSupplementaryInterfaceHidden = true
+        view.selectableItemsHighlighted = highlightBlocks
+        view.setContentsRectNeedsUpdate()
     }
 
     /// 供桌面贴图窗 (`PinWindow`) 独立异步挂载实况文本图层
     func configure(cgImage: CGImage, logicalSize: NSSize, highlightBlocks: Bool = false) {
         setPreviewImageOnly(cgImage: cgImage, logicalSize: logicalSize, highlightBlocks: highlightBlocks)
-        guard ImageAnalyzer.isSupported, let ov = overlay else { return }
+        guard ImageAnalyzer.isSupported else { return }
 
-        analysisTask = Task { @MainActor [weak self, weak ov] in
+        analysisTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
             var cfg = ImageAnalyzer.Configuration([.text, .machineReadableCode])
             cfg.locales = ["zh-Hans", "zh-Hant", "en-US", "ja-JP"]
             guard let analysis = try? await SharedLiveAnalyzer.analyze(cgImage, configuration: cfg),
-                  !Task.isCancelled,
-                  let self, let ov else { return }
-            ov.analysis = analysis
-            ov.isSupplementaryInterfaceHidden = true
-            ov.selectableItemsHighlighted = self.highlightBlocks
-            ov.setContentsRectNeedsUpdate()
+                  !Task.isCancelled, let self else { return }
+            self.applyPrecomputedAnalysis(analysis, highlightBlocks: self.highlightBlocks)
         }
     }
 
@@ -171,6 +179,24 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
         if let ov = overlay {
             ov.resetSelection()
             ov.analysis = nil
+            ov.delegate = nil
+            ov.trackingImageView = nil
+            ov.removeFromSuperview()
+            overlay = nil
+            if reusesPinOverlay { Self.recyclePinOverlay(ov) }
         }
+    }
+
+    private static func recyclePinOverlay(_ view: ImageAnalysisOverlayView) {
+        guard sparePinOverlays.count < 4 else { return }
+        view.frame = .zero
+        sparePinOverlays.append(view)
+        discardSpares?.cancel()
+        let work = DispatchWorkItem {
+            sparePinOverlays.removeAll()
+            discardSpares = nil
+        }
+        discardSpares = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: work)
     }
 }

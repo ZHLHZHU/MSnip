@@ -392,28 +392,30 @@ extension AppController {
     @objc func openShortcutsSettings() { translationSettings.show(tab: .shortcuts) }
     @objc func openGeneralPreferences() { translationSettings.show(tab: .general) }
 
-    func performQuickSave(img: CGImage, scale: CGFloat, historyEntry: CaptureHistoryEntry? = nil) {
-        let dir = ClipboardAndSave.resolveQuickSaveDirectory(preferred: config.lastSaveDirectory)
-        performSaveToDirectory(img: img, scale: scale, directoryPath: dir.path, rememberDirectory: false, historyEntry: historyEntry)
+    func enqueueQuickSave(img: CGImage, scale: CGFloat, directoryPath: String? = nil,
+                          completion: @escaping @MainActor @Sendable (URL?) -> Void) {
+        let directory = directoryPath.map(ClipboardAndSave.QuickSaveDirectory.selected) ?? .preferred(config.lastSaveDirectory)
+        ClipboardAndSave.quickSaveImage(
+            cgImage: img, scaleFactor: scale, directory: directory,
+            format: config.exportImageFormat, exportAt1x: config.exportAt1xScale,
+            filenameTemplate: config.filenameTemplate, completion: completion
+        )
     }
 
-    func performSaveToDirectory(img: CGImage, scale: CGFloat, directoryPath: String, rememberDirectory: Bool = true, historyEntry: CaptureHistoryEntry? = nil) {
-        let dirURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
-        guard let url = ClipboardAndSave.quickSavePNG(
-            cgImage: img, scaleFactor: scale, intoDirectory: dirURL,
-            format: config.exportImageFormat, exportAt1x: config.exportAt1xScale,
-            filenameTemplate: config.filenameTemplate
-        ) else { ToastHUD.show(message: L("保存图片失败")); return }
-        ClipboardAndSave.playFeedbackSound(enabled: config.soundFeedbackEnabled)
-        if rememberDirectory { config.recordSaveDirectory(directoryPath); config.save(); rebuildMenu() }
-        let shortDir = dirURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        presentScreenshotFeedback(
-            entry: historyEntry, img: img, scale: scale, savedURL: url, triggerKind: .fileOrRecording, statusPrefix: L("已保存"),
-            fallbackMessage: L("✓ 已保存截图至「%@」", dirURL.lastPathComponent),
-            fallbackSubtitle: "\(shortDir)/\(url.lastPathComponent)",
-            fallbackActionTitle: L("在访达中显示"),
-            fallbackOnAction: { [weak self] in self?.activeSession?.cancel(); ClipboardAndSave.revealInFinder(url) }
-        )
+    func performQuickSave(img: CGImage, scale: CGFloat, directoryPath: String? = nil, historyEntry: CaptureHistoryEntry? = nil) {
+        enqueueQuickSave(img: img, scale: scale, directoryPath: directoryPath) { [weak self] url in
+            guard let self else { return }
+            guard let url else { ToastHUD.show(message: L("保存图片失败")); return }
+            ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
+            if let directoryPath { self.config.recordSaveDirectory(directoryPath); self.config.save(); self.rebuildMenu() }
+            self.presentScreenshotFeedback(
+                entry: historyEntry, img: img, scale: scale, savedURL: url, triggerKind: .fileOrRecording, statusPrefix: L("已保存"),
+                fallbackMessage: L("✓ 已保存截图至「%@」", url.deletingLastPathComponent().lastPathComponent),
+                fallbackSubtitle: url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
+                fallbackActionTitle: L("在访达中显示"),
+                fallbackOnAction: { [weak self] in self?.activeSession?.cancel(); ClipboardAndSave.revealInFinder(url) }
+            )
+        }
     }
 
     func performInteractiveSave(img: CGImage, scale: CGFloat, historyEntry: CaptureHistoryEntry? = nil) {

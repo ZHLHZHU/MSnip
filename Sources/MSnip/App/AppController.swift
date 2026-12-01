@@ -58,6 +58,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         VisionWorkerClient.shared.shutdown()
         config.flushPendingSave()
         historyRing.flushPendingWrites()
+        ClipboardAndSave.flushPendingQuickSaves()
         MSnipLog.info(.app, "Terminate")
         MSnipLog.flush()
     }
@@ -299,7 +300,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             performQuickSave(img: img, scale: scale, historyEntry: entry)
         case .savedToFolder(let img, let scale, let dir):
             let entry = recordHistoryAndRefresh(img: img, scale: scale)
-            performSaveToDirectory(img: img, scale: scale, directoryPath: dir, historyEntry: entry)
+            performQuickSave(img: img, scale: scale, directoryPath: dir, historyEntry: entry)
         case .pinned(let img, let scale, let origin, let screen, let glowOverride):
             recordHistoryAndRefresh(img: img, scale: scale)
             pinManager.pin(cgImage: img, scaleFactor: scale, topLeftOnScreen: origin, screen: screen, glowStrength: glowOverride)
@@ -415,22 +416,19 @@ extension AppController {
                 self.performQuickSave(img: img, scale: scale, historyEntry: entry)
             case .copyAndSave:
                 ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale)
-                let dir = ClipboardAndSave.resolveQuickSaveDirectory(preferred: self.config.lastSaveDirectory)
-                let savedURL = ClipboardAndSave.quickSavePNG(
-                    cgImage: img, scaleFactor: scale, intoDirectory: dir,
-                    format: self.config.exportImageFormat, exportAt1x: self.config.exportAt1xScale,
-                    filenameTemplate: self.config.filenameTemplate
-                )
-                ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
-                if let url = savedURL {
-                    let shortPath = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-                    self.presentScreenshotFeedback(
-                        entry: entry, img: img, scale: scale, savedURL: url, triggerKind: .fileOrRecording, statusPrefix: L("全屏已保存"),
-                        fallbackMessage: L("✓ 已截取当前全屏（已复制并保存）"), fallbackSubtitle: shortPath,
-                        fallbackActionTitle: L("在访达中显示"), fallbackOnAction: { ClipboardAndSave.revealInFinder(url) }
-                    )
-                } else {
-                    ToastHUD.show(message: L("✓ 已复制当前全屏（保存文件失败）"), preview: img)
+                self.enqueueQuickSave(img: img, scale: scale) { [weak self] savedURL in
+                    guard let self else { return }
+                    ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
+                    if let url = savedURL {
+                        let shortPath = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+                        self.presentScreenshotFeedback(
+                            entry: entry, img: img, scale: scale, savedURL: url, triggerKind: .fileOrRecording, statusPrefix: L("全屏已保存"),
+                            fallbackMessage: L("✓ 已截取当前全屏（已复制并保存）"), fallbackSubtitle: shortPath,
+                            fallbackActionTitle: L("在访达中显示"), fallbackOnAction: { ClipboardAndSave.revealInFinder(url) }
+                        )
+                    } else {
+                        ToastHUD.show(message: L("✓ 已复制当前全屏（保存文件失败）"), preview: img)
+                    }
                 }
             }
         }

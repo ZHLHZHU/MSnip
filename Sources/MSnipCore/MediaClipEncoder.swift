@@ -463,8 +463,11 @@ final class GIFDiskSpooler: @unchecked Sendable {
         }
         defer { try? readHandle.close() }
 
-        let fileProps: [CFString: Any] = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]]
-        CGImageDestinationSetProperties(dest, fileProps as CFDictionary)
+        // 小动图沿用全局调色板和帧间压缩。较大的录制让 ImageIO 逐帧取色，避免缓存整段 RGBA。
+        let rawBytes = frames.reduce(0) { $0 + $1.width * $1.height * 4 }
+        var gifProperties: [CFString: Any] = [kCGImagePropertyGIFLoopCount: 0]
+        if rawBytes > 16 * 1024 * 1024 { gifProperties[kCGImagePropertyGIFHasGlobalColorMap] = false }
+        CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary: gifProperties] as CFDictionary)
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
         for i in frames.indices {
