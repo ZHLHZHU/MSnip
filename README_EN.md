@@ -101,7 +101,7 @@ Recorded in MSnip using sample field notes, maps, a color test card, code and co
     <td width="50%" valign="top">
       <a id="scrolling-capture"></a>
       <b>Scrolling capture</b><br/>
-      <sub>Press <code>⌥E</code> and scroll: all 18 stations stitch live on the right with the sticky header kept once. <a href="docs/showcase/outputs/trail-log.png">Full 832 × 1688 PNG</a></sub><br/><br/>
+      <sub>Press <code>⌥F</code> and scroll: all 18 stations stitch live on the right with the sticky header kept once. <a href="docs/showcase/outputs/trail-log.png">Full 832 × 1688 PNG</a></sub><br/><br/>
       <img src="docs/showcase/scrolling-capture.webp" width="100%" alt="The field log scrolls to station 18 as the preview grows, followed by the exported image"/>
     </td>
   </tr>
@@ -204,9 +204,9 @@ MSnip lives in the menu bar and stays out of the Dock, with zero third-party dep
   - **Top Shelf** (touch the top screen edge / drag files there / `⌥Q`): holds recent captures, recordings, files and clipboard text notes with click-to-copy, ordered `⌘-click` multi-select and drag-out sharing;
   - **Collage & PDF**: combine images horizontally, vertically or in a 2–4 column grid (aspect presets, spacing, corners, shadow, backdrop, badges, watermark and direct canvas markup), or merge into a multi-page PDF (Original / A4 / Letter).
 - **Scrolling capture & GIF / MP4 recording**:
-  - **Scrolling capture** (`⌥E` or `L`): vertical and horizontal stitching with automatic sticky-bar removal, `⌘Z` segment undo and out-of-step self-recovery;
+  - **Scrolling capture** (`⌥F` or `L`): vertical and horizontal stitching with automatic sticky-bar removal, `⌘Z` segment undo and out-of-step self-recovery;
   - **Area recording** (`⌥R` or `V`): hardware H.264 MP4 (Standard / HD / Original Retina 1:1, at 30 / 60 fps or display refresh rate) with system audio, click ripples, shortcut badges, **8 live recording annotation tools (pen, highlighter, arrow, rectangle, ellipse, step counter, capsule text and spotlight + 2.6 s laser auto-fade & undo/redo)**, and lossless start/end trimming; GIF in Light / Standard / HD streamed to disk via LZ4 so long clips stay light on RAM.
-- **OCR, translation & math to LaTeX** (`⌥F` / `⌥D`):
+- **OCR, translation & math to LaTeX** (`⌥E` / `⌥D`):
   - **Translation**: paragraph-level in-place translation (hold mouse to view original) and streaming side-by-side view; Apple offline translation on macOS 15+, LLMs over OpenAI Chat / Responses, Anthropic Messages and Gemini protocols (DeepSeek, Zhipu, Qwen, Doubao, Kimi, Ollama and custom relays with primary / fallback failover), plus Tencent, Baidu, Youdao and DeepL; API keys can be stored in the macOS Keychain;
   - **OCR**: in-place selection, side-by-side view or silent copy via Apple offline OCR, vision LLMs, Baidu, Tencent, Youdao or custom HTTP endpoints (Umi-OCR / PaddleOCR / RapidOCR), including table-to-Markdown / TSV and QR / barcode scanning;
   - **Math**: vision LLMs, SimpleTex, Mathpix or basic offline symbol recognition, previewed instantly with offline MathML and typeset with KaTeX when online.
@@ -241,10 +241,10 @@ Four built-in global presets or custom bindings; Settings › Shortcuts can scan
 | **Pin to desktop** | `⌥T` | `⌃2` | `F2` | `⌃⌘T` |
 | **Capture current screen** | `⌥S` | `⌃3` | `F3` | `⌃⌘S` |
 | **Translate screenshot** | `⌥D` | `⌃4` | `F4` | `⌃⌘D` |
-| **Scrolling capture** | `⌥E` | `⌃5` | `F5` | `⌃⌘E` |
+| **Extract text (OCR)** | `⌥E` | `⌃5` | `F5` | `⌃⌘E` |
 | **Record area (GIF / MP4)** | `⌥R` | `⌃6` | `F6` | `⌃⌘R` |
 | **Delayed capture** | `⌥W` | `⌃7` | `F7` | `⌃⌘W` |
-| **Extract text (OCR)** | `⌥F` | `⌃8` | `F8` | `⌃⌘G` |
+| **Scrolling capture** | `⌥F` | `⌃8` | `F8` | `⌃⌘G` |
 | **Top Shelf** | `⌥Q` | `⌃9` | `F9` | `⌃⌘K` |
 | Math recognition / show-hide pins / recapture last region | Assignable | Assignable | Assignable | Assignable |
 
