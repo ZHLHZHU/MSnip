@@ -213,6 +213,12 @@ final class LongShotSession {
             autoScroller.stop()
             borderView?.statusStyle = .warning
             borderView?.statusText = L("⚠ 跨屏略快：往回滚可对齐，继续滚动自动续接")
+        case .lostWhileScrollingBack:
+            autoScroller.stop()
+            borderView?.statusStyle = .warning
+            borderView?.statusText = stitcher.axis == .horizontal
+                ? L("⚠ 已滚到开始截图的位置之前：往右滚回来即可继续")
+                : L("⚠ 已滚到开始截图的位置之前：往下滚回来即可继续")
         case .reachedHeightLimit:
             autoScroller.stop()
             borderView?.statusStyle = .finishedBottom

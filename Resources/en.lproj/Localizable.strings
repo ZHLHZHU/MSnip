@@ -1148,6 +1148,8 @@
 "横向长截图 · 在框内向右滚动 (%@ × %@)" = "Horizontal capture · Scroll right inside the frame (%@ × %@)";
 "正在拼接 · %@ × %@ px · ⌘Z 撤回 · ⌘↩ 完成" = "Stitching · %@ × %@ px · ⌘Z undo · ⌘↩ finish";
 "⚠ 跨屏略快：往回滚可对齐，继续滚动自动续接" = "⚠ Scrolled a bit fast: scroll back to realign, or keep going";
+"⚠ 已滚到开始截图的位置之前：往右滚回来即可继续" = "⚠ Scrolled before the capture start: scroll back right to continue";
+"⚠ 已滚到开始截图的位置之前：往下滚回来即可继续" = "⚠ Scrolled above the capture start: scroll back down to continue";
 "已达最大拼接长度 (%@ × %@ px)，请点击完成" = "Reached the maximum length (%@ × %@ px). Click Done";
 "✓ 已滚动到底部 · %@ × %@ px" = "✓ Reached the bottom · %@ × %@ px";
 "⚠ 未检测到页面滚动：请确认窗口焦点或手动在框内滚轮" = "⚠ The page didn't scroll: check the window has focus, or scroll inside the frame";
