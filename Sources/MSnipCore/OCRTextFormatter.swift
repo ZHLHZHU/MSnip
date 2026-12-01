@@ -588,9 +588,9 @@ public enum SensitiveTextDetector {
             // API Key / Secret Token / JWT
             (.apiKey, #"(?i)\b(?:sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{14,}|gh[pousr]_[A-Za-z0-9]{18,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{28,}|xox[baprs]-[0-9A-Za-z-]{10,}|Bearer\s+[A-Za-z0-9._-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"#),
             // 电子邮箱（识字偶尔在 @ 两侧多出空格，或认成全角 ＠）
-            (.email, #"[A-Za-z0-9._%+-]+\s?[@＠]\s?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"#),
+            (.email, #"([A-Za-z0-9._%+-]+)\s?[@＠]\s?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"#),
             // @ 被认成 0 / O / Q / © / ® 的常见邮箱：只认后面跟着常见邮箱域名的，网址不会被误判
-            (.email, #"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{2,}?\s?[0OQ©®]\s?(?i:gmail|googlemail|outlook|hotmail|yahoo|icloud|qq|foxmail|163|126|yeah|sina|sohu|aliyun|protonmail|proton)\s?\.\s?(?i:com|cn|net|me)(?:\.cn)?\b"#),
+            (.email, #"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{2,}?)\s?[0OQ©®]\s?(?i:gmail|googlemail|outlook|hotmail|yahoo|icloud|qq|foxmail|163|126|yeah|sina|sohu|aliyun|protonmail|proton)\s?\.\s?(?i:com|cn|net|me)(?:\.cn)?\b"#),
             // 18 位中国大陆居民身份证号
             (.idCard, #"(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)"#),
             // 16~19 位银行卡号（支持 4 位空格/连字符分隔）
@@ -651,19 +651,19 @@ public enum SensitiveTextDetector {
     public static func secretCores(of matches: [SensitiveTextMatch]) -> [String] {
         var cores: [String] = []
         for m in matches where m.kind == .email {
-            let text = m.matchedText
-            let local: Substring
-            if let at = text.firstIndex(where: { $0 == "@" || $0 == "＠" }) {
-                local = text[..<at]
-            } else if let r = text.range(of: #"\s?[0OQ©®]\s?(?i:gmail|googlemail|outlook|hotmail|yahoo|icloud|qq|foxmail|163|126|yeah|sina|sohu|aliyun|protonmail|proton)\s?\."#,
-                                         options: .regularExpression) {
-                local = text[..<r.lowerBound]
-            } else { continue }
-            let core = local.trimmingCharacters(in: .whitespaces)
-            // 太短或是 info、support 这类常见词时容易误伤别处的普通文字
-            guard core.count >= 5, core.contains(where: \.isNumber) || core.count >= 8,
-                  !cores.contains(where: { $0.caseInsensitiveCompare(core) == .orderedSame }) else { continue }
-            cores.append(core)
+            let text = m.matchedText as NSString
+            // 两条邮箱规则的第 1 组都是用户名
+            for rule in rules where rule.kind == .email {
+                guard let hit = rule.regex.firstMatch(in: m.matchedText, range: NSRange(location: 0, length: text.length)),
+                      hit.range(at: 1).location != NSNotFound else { continue }
+                let core = text.substring(with: hit.range(at: 1))
+                // 太短或是 info、support 这类常见词时容易误伤别处的普通文字
+                if core.count >= 5, core.rangeOfCharacter(from: .decimalDigits) != nil || core.count >= 8,
+                   !cores.contains(where: { $0.caseInsensitiveCompare(core) == .orderedSame }) {
+                    cores.append(core)
+                }
+                break
+            }
         }
         return cores
     }
@@ -671,21 +671,16 @@ public enum SensitiveTextDetector {
     /// 在一行文字里找出同一个邮箱的其他写法：以用户名开头、后面像邮箱的词（含点号与至少两个字母的后缀），
     /// 或用户名本身单独成词（只认带数字的）。已命中的范围不重复返回
     public static func echoes(of cores: [String], in text: String, excluding hits: [SensitiveTextMatch]) -> [Range<String.Index>] {
-        guard !cores.isEmpty else { return [] }
-        func isWordChar(_ c: Character) -> Bool { c.isASCII && (c.isLetter || c.isNumber || "._%+-@".contains(c)) || "＠©®".contains(c) }
+        let word = "[A-Za-z0-9._%+@＠©®-]"
         var found: [Range<String.Index>] = []
         for core in cores {
-            var from = text.startIndex
-            while let r = text.range(of: core, options: .caseInsensitive, range: from..<text.endIndex) {
-                from = r.upperBound
-                if r.lowerBound > text.startIndex, isWordChar(text[text.index(before: r.lowerBound)]) { continue }
-                var end = r.upperBound
-                while end < text.endIndex, isWordChar(text[end]) { end = text.index(after: end) }
-                let tail = text[r.upperBound..<end]
-                let emailLike = tail.range(of: #"\.\s?[A-Za-z]{2,}"#, options: .regularExpression) != nil
-                guard emailLike || (tail.isEmpty && core.contains(where: \.isNumber)) else { continue }
-                let token = r.lowerBound..<end
-                if hits.contains(where: { $0.range.overlaps(token) }) || found.contains(where: { $0.overlaps(token) }) { continue }
+            let tail = core.rangeOfCharacter(from: .decimalDigits) != nil ? "(?:\(word)*\\.[A-Za-z]{2,}\(word)*)?" : "\(word)*\\.[A-Za-z]{2,}\(word)*"
+            guard let regex = try? NSRegularExpression(
+                pattern: "(?<!\(word))\(NSRegularExpression.escapedPattern(for: core))\(tail)(?!\(word))", options: .caseInsensitive
+            ) else { continue }
+            for hit in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                guard let token = Range(hit.range, in: text),
+                      !hits.contains(where: { $0.range.overlaps(token) }), !found.contains(where: { $0.overlaps(token) }) else { continue }
                 found.append(token)
             }
         }

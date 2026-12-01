@@ -1,6 +1,19 @@
 import CoreGraphics
 import Foundation
 
+/// 读一个像素。不内联：PixelSampler.sampleRGB 是强制内联的，核对与滚动条处理里十几处调用各展开一份会多出 1KB 以上；
+/// 这些地方每帧最多几万次调用，多一次函数调用可以忽略（逐行特征提取仍直接调用 sampleRGB）
+@inline(never)
+func samplePixel(_ sampler: PixelSampler, _ x: Int, _ y: Int) -> (Int, Int, Int) {
+    sampler.sampleRGB(px: x, py: y)
+}
+
+/// 两个像素逐通道差的绝对值之和。不内联：长截图的核对代码里有十几处，各展开一份会多出 1KB 以上
+@inline(never)
+func rgbDistance(_ a: (Int, Int, Int), _ b: (Int, Int, Int)) -> Int {
+    abs(a.0 - b.0) + abs(a.1 - b.1) + abs(a.2 - b.2)
+}
+
 /// 单行 16 分区抗亚像素抖动特征签名：
 /// - 每行横跨有效正文区采样 64 像素聚合成 16 个 SIMD 分区，大幅提升暗色模式细字体与表格分辨力；
 /// - 纵向经 `[1, 2, 1]/4` 平滑抑制 `@1x` 屏幕亚像素闪烁，配合截断 Huber 差值天然免疫局部悬浮按钮（如 `↓` 置底键）。
@@ -11,6 +24,8 @@ struct ScrollRowSig {
     var chroma: SIMD16<Int16>  // 16 个水平分区的平滑色度差
     var energy: SIMD16<Int16>  // 16 个水平分区内部水平边缘能量
 
+    // 不内联：十几处冷路径调用各展开一份 16 路循环会多出好几 KB；匹配打分的热循环直接用 maskedDiff，仍会内联
+    @inline(never)
     func fullDiff(to other: ScrollRowSig) -> Int32 {
         maskedDiff(to: other, activeMask: 0xFFFF, activeCount: 16, huberClamp: false)
     }
@@ -61,8 +76,8 @@ struct ScrollFrameDigest {
         let x0 = w - scrollerZoneWidth(forWidth: w)
         for y in stride(from: 0, to: h, by: 2) {
             for x in stride(from: x0, to: w, by: 2) {
-                let p = a.sampler.sampleRGB(px: x, py: y), q = b.sampler.sampleRGB(px: x, py: y)
-                if abs(p.0 - q.0) + abs(p.1 - q.1) + abs(p.2 - q.2) > 12 { return true }
+                let p = samplePixel(a.sampler, x, y), q = samplePixel(b.sampler, x, y)
+                if rgbDistance(p, q) > 12 { return true }
             }
         }
         return false
@@ -247,6 +262,7 @@ struct ScrollFrameDigest {
     /// 行特征经过上下 `[1, 2, 1]` 平滑，固定栏紧贴正文的那一行会被旁边滚动的内容带动而判为变化，
     /// 静止区因此少算一行（深色正文贴浅色栏时最明显），漏下的栏边参与比对会让位移偏一像素。
     /// 这里用原始像素逐行确认，把真正没变的边界行补回静止区。
+    @inline(never)  // 两处调用，展开两份不划算
     static func refineStaticMargins(
         _ m: (matchTop: Int, matchBottom: Int, stickyTop: Int, stickyBottom: Int),
         a: ScrollFrameDigest,
@@ -257,8 +273,8 @@ struct ScrollFrameDigest {
         func rowUnchanged(_ y: Int) -> Bool {
             guard y >= 0, y < height, w > 0 else { return false }
             for x in stride(from: 0, to: w, by: 2) {
-                let p = a.sampler.sampleRGB(px: x, py: y), q = b.sampler.sampleRGB(px: x, py: y)
-                if abs(p.0 - q.0) + abs(p.1 - q.1) + abs(p.2 - q.2) > 3 { return false }
+                let p = samplePixel(a.sampler, x, y), q = samplePixel(b.sampler, x, y)
+                if rgbDistance(p, q) > 3 { return false }
             }
             return true
         }
@@ -708,14 +724,14 @@ struct ScrollerRowCheck {
     let frameBrighter: Int
 
     init(_ a: PixelSampler, row ay: Int, other b: PixelSampler, row by: Int, x0: Int, width: Int) {
-        var pa = a.sampleRGB(px: max(0, x0 - 2), py: ay), pb = b.sampleRGB(px: max(0, x0 - 2), py: by)
+        var pa = samplePixel(a, max(0, x0 - 2), ay), pb = samplePixel(b, max(0, x0 - 2), by)
         var differs = false, edgesA = 0, edgesB = 0, brighter = 0
         for x in x0..<width {
-            let qa = a.sampleRGB(px: x, py: ay), qb = b.sampleRGB(px: x, py: by)
+            let qa = samplePixel(a, x, ay), qb = samplePixel(b, x, by)
             let d = (qa.0 - qb.0) + (qa.1 - qb.1) + (qa.2 - qb.2)
-            if abs(qa.0 - qb.0) + abs(qa.1 - qb.1) + abs(qa.2 - qb.2) > 12 { differs = true; brighter += d }
-            edgesA += abs(qa.0 - pa.0) + abs(qa.1 - pa.1) + abs(qa.2 - pa.2)
-            edgesB += abs(qb.0 - pb.0) + abs(qb.1 - pb.1) + abs(qb.2 - pb.2)
+            if rgbDistance(qa, qb) > 12 { differs = true; brighter += d }
+            edgesA += rgbDistance(qa, pa)
+            edgesB += rgbDistance(qb, pb)
             pa = qa; pb = qb
         }
         self.differs = differs; frameEdges = edgesA; otherEdges = edgesB; frameBrighter = brighter
