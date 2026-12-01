@@ -129,33 +129,36 @@ enum VisionTextExtractor {
         }
     }
 
-    /// 离线扫描选区中的隐私敏感子串（API Key / 邮箱 / 手机号 / 身份证 / IP / 银行卡），返回精确局部归一化边界框（左下角 `0..1`）
+    /// 离线扫描选区中的隐私敏感子串（API Key / 邮箱 / 手机号 / 身份证 / IP / 银行卡），返回精确局部归一化边界框（左下角 `0..1`）。
+    /// 识字偶尔会整行漏掉（如已经很清晰的 2x 截图再放大锐化后）或把 @ 认成 0：增强图与原图各识别一遍，结果取并集；
+    /// 同一个邮箱只要有一处认对，图里其他被认错的写法也一并遮住
     static func detectSensitiveBoxesOffMain(cgImage: CGImage) async -> [CGRect] {
         await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
                 let prepared = OCRImagePreprocessor.prepare(cgImage)
-                let textReq = makeAccurateTextRequest(exactCodeMode: true)
-                let handler = VNImageRequestHandler(cgImage: prepared.cgImage, options: [:])
-                try? handler.perform([textReq])
+                var lines: [(item: VNRecognizedTextObservation, text: VNRecognizedText, mapBack: (CGRect) -> CGRect)] = []
+                for (image, mapBack) in [(prepared.cgImage, prepared.mapBoxBack), (cgImage, { (box: CGRect) in box })] {
+                    let textReq = makeAccurateTextRequest(exactCodeMode: true)
+                    try? VNImageRequestHandler(cgImage: image, options: [:]).perform([textReq])
+                    for item in textReq.results ?? [] {
+                        if let best = item.topCandidates(1).first { lines.append((item, best, mapBack)) }
+                    }
+                }
+                let hits = lines.map { SensitiveTextDetector.detect(in: $0.text.string) }
+                let cores = SensitiveTextDetector.secretCores(of: hits.flatMap { $0 })
 
                 var boxes: [CGRect] = []
-                for item in textReq.results ?? [] {
-                    guard let best = item.topCandidates(1).first else { continue }
-                    let raw = best.string
-                    let hits = SensitiveTextDetector.detect(in: raw)
-                    for hit in hits {
-                        let normBox: CGRect
-                        if let subObs = try? best.boundingBox(for: hit.range) {
-                            normBox = prepared.mapBoxBack(subObs.boundingBox)
-                        } else {
-                            normBox = prepared.mapBoxBack(item.boundingBox)
-                        }
+                for (line, lineHits) in zip(lines, hits) {
+                    let echoes = SensitiveTextDetector.echoes(of: cores, in: line.text.string, excluding: lineHits)
+                    for range in lineHits.map(\.range) + echoes {
+                        let raw = (try? line.text.boundingBox(for: range))?.boundingBox ?? line.item.boundingBox
+                        let normBox = line.mapBack(raw)
                         if normBox.width > 0.002 && normBox.height > 0.002 {
                             boxes.append(normBox)
                         }
                     }
                 }
-                cont.resume(returning: boxes)
+                cont.resume(returning: SensitiveTextDetector.mergeBoxes(boxes))
             }
         }
     }

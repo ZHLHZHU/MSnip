@@ -17,6 +17,20 @@ func testV031Features() {
     let cleanHits = SensitiveTextDetector.detect(in: "Hello MSnip v0.3.1 release notes 2026")
     check(cleanHits.isEmpty, "普通文案不应误报敏感隐私信息")
 
+    // 识字把 @ 认成 0、两侧多出空格时仍算邮箱；网址不算
+    let misread = SensitiveTextDetector.detect(in: "会把权益绑死到 dev20480gmail.com 上，或 dev2048 @qq.com")
+    check(misread.map(\.kind) == [.email, .email] && misread[0].matchedText == "dev20480gmail.com", "@ 被认错或多出空格的邮箱也应命中，实际 \(misread.map(\.matchedText))")
+    check(SensitiveTextDetector.detect(in: "打开 www.qq.com 或 mail.163.com 查看 Outlook.com").isEmpty, "网址和域名本身不应被当成邮箱")
+    // 同一个邮箱一处认对，别处认错的写法也找得出来；info 这类常见词不拿来比对
+    let cores = SensitiveTextDetector.secretCores(of: SensitiveTextDetector.detect(in: "联系 dev2048@gmail.com 或 info@example.com"))
+    check(cores == ["dev2048"], "只取带数字或足够长的用户名，实际 \(cores)")
+    let line = "备用 DEV2048＃gmail.com 与 dev2048 以及 dev2048x 和 information"
+    let echoes = SensitiveTextDetector.echoes(of: cores, in: line, excluding: SensitiveTextDetector.detect(in: line)).map { String(line[$0]) }
+    check(echoes == ["DEV2048", "dev2048"], "应找出同一用户名的其他写法，不误伤相似的普通词，实际 \(echoes)")
+    let boxes = SensitiveTextDetector.mergeBoxes([CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.05), CGRect(x: 0.11, y: 0.1, width: 0.2, height: 0.05),
+                                                 CGRect(x: 0.6, y: 0.1, width: 0.2, height: 0.05)])
+    check(boxes.count == 2, "两遍识字给出的同一处框应合并成一个，实际 \(boxes.count)")
+
     // 2) Spotlight 聚光灯标注：控制柄、碰撞检测与压暗框外渲染
     let spot = Annotation(payload: .spotlight(CGRect(x: 40, y: 30, width: 60, height: 40)), style: AnnotationStyle())
     check(spot.editableHandles().count == 4 && spot.hitTest(CGPoint(x: 70, y: 50)), "聚光灯应支持 4 角控制柄与区域命中")

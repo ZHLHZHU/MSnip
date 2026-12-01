@@ -13,7 +13,7 @@
   - `AnnotationRenderer.swift` / `BackdropBeautifier.swift` / `ImageCollageStitcher.swift`：`CGContext` + `Accelerate/vImage` SIMD 高清渲染、衬底美化、多图拼接与合并 PDF（导出缩放 `CollageExportSizing` 与 PDF 纸张版面 `CollagePDFPageLayout` 由导出和预览共用，所见即所得）。
   - `ScrollFrameDigest.swift` / `ScrollStitcher.swift` / `ScrollRevisitIndex.swift`：抗侧边栏/Sticky 栏的滚动长图拼接与失步自愈状态机；回看已截内容时按逐行特征认出位置，不重复拼接（只在按上一帧位置预测的落点附近找，重复的列表和表格不会被误认成回看而停止拼接）；跟丢后按相邻帧位移推算位置、记下跟丢前的方向，往上滚过开始截图的位置时不会把那里的内容接到末尾，滚回已截范围再继续；拼接时逐行去掉右缘浮层滚动条的滑块。改动拼接逻辑后跑 `ScrollRealWorldTests`（整页按真实滚动轨迹切帧，结果须逐像素一致；含 1x 屏终端输出）。
   - `MediaClipEncoder.swift` / `RecordingOverlayCompositor.swift` / `MP4FramePipeline.swift`：LZ4 磁盘流式暂存 GIF 与硬件 H.264 MP4 编码器及点击波纹/按键 HUD 合成；MP4 同尺寸帧只复制一次，直接在编码缓冲上画叠加层。
-  - `OCRImagePreprocessor.swift` / `OCRTextFormatter.swift` / `OCRLatexModels.swift`：OCR 图像预处理、排版/表格重组与多引擎 OCR/LaTeX 模型配置。
+  - `OCRImagePreprocessor.swift` / `OCRTextFormatter.swift` / `OCRLatexModels.swift`：OCR 图像预处理、排版/表格重组、一键隐码的敏感字段识别（增强图与原图各识字一遍取并集，容忍 @ 被认成 0 等，同一邮箱一处认对处处遮住）与多引擎 OCR/LaTeX 模型配置。
   - `TranslationModels.swift` / `TranslationConfigStore.swift` / `LLMProtocolHelpers.swift`：多协议翻译配置、`0600` 本地隔离与可选系统钥匙串（`Security`）加密凭据仓。
   - `ClipboardImagePromise.swift` / `CaptureHistoryRing.swift` / `ColorSampling.swift` / `ShortcutModels.swift`：延迟剪贴板提供器、异步微缩略图环形历史与取色/快捷键模型。
   - `SmartClipboardProjectionManager.swift` / `EditorPasteMonitor.swift`：终端、编辑器与访达粘贴适配（终端里贴出临时 PNG 路径、访达里贴文件、普通应用贴图片；编辑器里只在必要时短暂监听内置终端焦点）。
