@@ -173,16 +173,18 @@ public final class ScrollStitcher: @unchecked Sendable {
         var cachedMatch: ScrollOverlapVerifier.MatchResult??
         func localMatch() -> ScrollOverlapVerifier.MatchResult? {
             if let cached = cachedMatch { return cached }
-            let m = ScrollOverlapVerifier.matchDisplacement(
+            var m = ScrollOverlapVerifier.matchDisplacement(
                 anchor: anchor, curr: digest, width: w, height: h, lockedTop: lockedTopFixed, lockedBottom: lockedBottomFixed
-            ).flatMap { plausible(anchorTop + $0.dy) ? $0 : nil }
+            )
+            if let found = m, !plausible(anchorTop + found.dy) { m = nil }
             cachedMatch = .some(m)
             return m
         }
         func bridgeMatch(from pending: ScrollFrameDigest) -> ScrollOverlapVerifier.MatchResult? {
-            ScrollOverlapVerifier.matchDisplacement(
+            guard let m = ScrollOverlapVerifier.matchDisplacement(
                 anchor: pending, curr: digest, width: w, height: h, lockedTop: lockedTopFixed, lockedBottom: lockedBottomFixed
-            ).flatMap { plausible(frontierOffset + $0.dy) ? $0 : nil }
+            ), plausible(frontierOffset + m.dy) else { return nil }
+            return m
         }
         // 正在末端附近，或回看位置离预测位置偏远时，与局部位移比较：重复的列表和表格里，往下滚出的新内容
         // 也能在很早的已截正文里找到一模一样的一屏。局部位移须逐像素吻合且离预测位置更近才算数，
@@ -262,11 +264,13 @@ public final class ScrollStitcher: @unchecked Sendable {
                 anchor: resync, curr: digest, width: w, height: h, lockedTop: lockedTopFixed, lockedBottom: lockedBottomFixed
             ) {
                 if rec.dy == 0 { return .unchanged }
-                lostEstimate = view.top.map { $0 + rec.dy }
-                view.lostTravel = view.lostTravel.map { $0 + rec.dy }
+                lostEstimate = nil
+                if let top = view.top { lostEstimate = top + rec.dy }
+                if let travel = view.lostTravel { view.lostTravel = travel + rec.dy }
                 // 跟丢前在往上滚（如越过了开始截图的位置）时，跟丢的帧在已截内容上方，不能当成新内容接到末尾；
                 // 等视口回到已截范围内，由回看重新认出位置。逐帧都对得上、推算已越过末端半屏时（跟丢处是误认的），仍可接上
-                let pastFrontier = view.lostAt.flatMap { at in view.lostTravel.map { at + $0 > frontierOffset + h / 2 } } ?? false
+                var pastFrontier = false
+                if let at = view.lostAt, let travel = view.lostTravel { pastFrontier = at + travel > frontierOffset + h / 2 }
                 if rec.dy >= 24, view.lostSign >= 0 || pastFrontier {
                     resyncDigest = nil
                     let result = applySelfResync(resyncBase: resync, currFrame: frame, currDigest: digest, dy: rec.dy)
@@ -533,7 +537,8 @@ enum ScrollOverlapVerifier {
             a: anchor.rows, b: curr.rows, workTop: workTop, workBottom: workBottom
         )
 
-        func score1D(at dy: Int, rowStep: Int) -> Double {
+        // 不内联：粗扫、精扫与核对三处调用各展开一份会多出 1KB 左右，函数调用开销相对逐行循环可以忽略
+        @inline(never) func score1D(at dy: Int, rowStep: Int) -> Double {
             let ovS = max(workTop, workTop - dy), ovE = min(workBottom, workBottom - dy)
             if ovE - ovS < minOverlap { return .greatestFiniteMagnitude }
             var wDiff = 0.0, wSum = 0.0, textured = 0, cy = ovS
@@ -691,31 +696,29 @@ enum ScrollOverlapVerifier {
             while y < endY { sampleYs.append(y); y += stepY }
         }
 
-        struct Tally {
-            var texHist = [Int](repeating: 0, count: 256), exactTexHist = [Int](repeating: 0, count: 256)
-            var allHist = [Int](repeating: 0, count: 256)
-            var exactAllSum = 0, texTotal = 0, texAgreed = 0, allTotal = 0
-        }
+        // 三张 256 档直方图首尾相接：纹理点 ±1px 误差（texBase）、纹理点逐像素误差（exactBase）、全部点 ±1px 误差（allBase）
+        let texBase = 0, exactBase = 256, allBase = 512
+        typealias Tally = (hist: [Int], exactAllSum: Int, texTotal: Int, texAgreed: Int, allTotal: Int)
         let dxProbe = max(1, min(3, span / 64))
         func tally(xs: [Int], ys: [Int]) -> Tally {
-            var t = Tally()
+            var t: Tally = ([Int](repeating: 0, count: 768), 0, 0, 0, 0)
             for cy in ys {
                 let ay = cy + dy
                 let ayPrev = max(0, ay - 1)
                 let ayNext = min(height - 1, ay + 1)
                 for x in xs {
-                    let pc = curr.sampler.sampleRGB(px: x, py: cy)
-                    let p0 = anchor.sampler.sampleRGB(px: x, py: ay)
-                    let e0 = abs(p0.0 - pc.0) + abs(p0.1 - pc.1) + abs(p0.2 - pc.2)
+                    let pc = samplePixel(curr.sampler, x, cy)
+                    let p0 = samplePixel(anchor.sampler, x, ay)
+                    let e0 = rgbDistance(p0, pc)
 
                     let err3: Int
                     if e0 <= 9 {
                         err3 = e0
                     } else {
-                        let pPrev = anchor.sampler.sampleRGB(px: x, py: ayPrev)
-                        let pNext = anchor.sampler.sampleRGB(px: x, py: ayNext)
-                        let ePrev = abs(pPrev.0 - pc.0) + abs(pPrev.1 - pc.1) + abs(pPrev.2 - pc.2) + 3
-                        let eNext = abs(pNext.0 - pc.0) + abs(pNext.1 - pc.1) + abs(pNext.2 - pc.2) + 3
+                        let pPrev = samplePixel(anchor.sampler, x, ayPrev)
+                        let pNext = samplePixel(anchor.sampler, x, ayNext)
+                        let ePrev = rgbDistance(pPrev, pc) + 3
+                        let eNext = rgbDistance(pNext, pc) + 3
                         let eMid = abs(((p0.0 + pNext.0) >> 1) - pc.0)
                             + abs(((p0.1 + pNext.1) >> 1) - pc.1)
                             + abs(((p0.2 + pNext.2) >> 1) - pc.2) + 2
@@ -723,19 +726,19 @@ enum ScrollOverlapVerifier {
                     }
                     let perCh = min(255, err3 / 3)
                     let exactCh = min(255, e0 / 3)
-                    t.allHist[perCh] += 1
+                    t.hist[allBase + perCh] += 1
                     t.exactAllSum += exactCh
                     t.allTotal += 1
 
-                    let pcR = curr.sampler.sampleRGB(px: min(width - 1, x + dxProbe), py: cy)
-                    let p0R = anchor.sampler.sampleRGB(px: min(width - 1, x + dxProbe), py: ay)
-                    let cGrad = abs(pc.0 - pcR.0) + abs(pc.1 - pcR.1) + abs(pc.2 - pcR.2)
-                    let aGrad = abs(p0.0 - p0R.0) + abs(p0.1 - p0R.1) + abs(p0.2 - p0R.2)
-                    let p0D = anchor.sampler.sampleRGB(px: x, py: ayNext)
-                    let vGrad = abs(p0.0 - p0D.0) + abs(p0.1 - p0D.1) + abs(p0.2 - p0D.2)
+                    let pcR = samplePixel(curr.sampler, min(width - 1, x + dxProbe), cy)
+                    let p0R = samplePixel(anchor.sampler, min(width - 1, x + dxProbe), ay)
+                    let cGrad = rgbDistance(pc, pcR)
+                    let aGrad = rgbDistance(p0, p0R)
+                    let p0D = samplePixel(anchor.sampler, x, ayNext)
+                    let vGrad = rgbDistance(p0, p0D)
                     if cGrad >= 24 || aGrad >= 24 || vGrad >= 24 {
-                        t.texHist[perCh] += 1
-                        t.exactTexHist[exactCh] += 1
+                        t.hist[texBase + perCh] += 1
+                        t.hist[exactBase + exactCh] += 1
                         t.texTotal += 1
                         if perCh <= 22 { t.texAgreed += 1 }
                     }
@@ -744,11 +747,11 @@ enum ScrollOverlapVerifier {
             return t
         }
 
-        func trimmedMean(_ hist: [Int], total: Int, keepPercent: Int) -> Double {
+        func trimmedMean(_ hist: [Int], base: Int, total: Int, keepPercent: Int) -> Double {
             let keep = max(1, total * keepPercent / 100)
             var rem = keep, acc = 0
-            for v in 0..<256 where hist[v] > 0 {
-                let take = min(rem, hist[v])
+            for v in 0..<256 where hist[base + v] > 0 {
+                let take = min(rem, hist[base + v])
                 acc += take * v
                 rem -= take
                 if rem == 0 { break }
@@ -762,21 +765,23 @@ enum ScrollOverlapVerifier {
         // 文字很少时（如 1x 屏上只有一两个字的短行），每个分区只抽一两列几乎碰不到笔画，错开几像素也会「通过」：
         // 在有文字的行上按列加密再核对一次，笔画对不上就否决
         if t.texTotal < minTextured, !texRows.isEmpty {
-            let denseXs = Array(stride(from: x0, to: x0 + span, by: max(2, span / 320)))
-            let denseYs = Array(stride(from: 0, to: texRows.count, by: max(1, texRows.count / 48)).map { texRows[$0] })
+            var denseXs: [Int] = [], denseYs: [Int] = []
+            var x = x0, i = 0
+            while x < x0 + span { denseXs.append(x); x += max(2, span / 320) }
+            while i < texRows.count { denseYs.append(texRows[i]); i += max(1, texRows.count / 48) }
             let dense = tally(xs: denseXs, ys: denseYs)
             if dense.texTotal >= 8 { t = dense; minTextured = 8 }
         }
-        let allTrim = trimmedMean(t.allHist, total: t.allTotal, keepPercent: 85)
+        let allTrim = trimmedMean(t.hist, base: allBase, total: t.allTotal, keepPercent: 85)
         if t.texTotal >= minTextured {
-            let texTrim = trimmedMean(t.texHist, total: t.texTotal, keepPercent: 85)
+            let texTrim = trimmedMean(t.hist, base: texBase, total: t.texTotal, keepPercent: 85)
             let agreeRatio = Double(t.texAgreed) / Double(t.texTotal)
-            let exactShare = Double(t.exactTexHist[0...3].reduce(0, +)) / Double(t.texTotal)
+            let exactShare = Double(t.hist[exactBase] + t.hist[exactBase + 1] + t.hist[exactBase + 2] + t.hist[exactBase + 3]) / Double(t.texTotal)
             guard texTrim <= 18.0 && agreeRatio >= 0.66 && allTrim <= 16.0 else { return nil }
             // 逐像素吻合的纹理点不到六成时，只有误差都在 ±1px 以内（亚像素渲染差异）才算数，
             // 否则多半是横向色块边缘碰巧对上；真实位移超出搜索范围时，范围边上的位移常这样蒙混过关
             guard exactShare >= 0.6 || (texTrim <= 6 && agreeRatio >= 0.9) else { return nil }
-            let exact = trimmedMean(t.exactTexHist, total: t.texTotal, keepPercent: 95)
+            let exact = trimmedMean(t.hist, base: exactBase, total: t.texTotal, keepPercent: 95)
             // 只有零星几行文字或边时，±1px 的容差会让色块横边错开一行也「对上」：这时须逐像素吻合
             if (minTextured < 20 || texRows.count < 6) && exact > 6 { return nil }
             return exact

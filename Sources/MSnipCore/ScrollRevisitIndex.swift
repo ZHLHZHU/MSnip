@@ -74,22 +74,27 @@ struct ScrollRevisitIndex {
             }
             return true
         }
-        guard let near else {
-            for offset in 0..<frontierOffset where matches(at: offset) { return offset }
-            return nil
-        }
-        // 由近及远：从预测位置（限制在可回看范围内）向两侧交替展开
-        let lo = max(0, near > Int.min + maxDistance ? near - maxDistance : 0)
-        let hi = min(frontierOffset - 1, near < Int.max - maxDistance ? near + maxDistance : frontierOffset - 1)
+        // 位置未知时从头找；否则由近及远：从预测位置（限制在可回看范围内）向两侧交替展开。只有一处调用 matches，避免被内联成多份
+        let lo = near.map { max(0, $0 > Int.min + maxDistance ? $0 - maxDistance : 0) } ?? 0
+        let hi = near.map { min(frontierOffset - 1, $0 < Int.max - maxDistance ? $0 + maxDistance : frontierOffset - 1) } ?? frontierOffset - 1
         guard lo <= hi else { return nil }
-        let start = min(max(near, lo), hi)
-        var step = 0
-        while start - step >= lo || start + step <= hi {
-            if start - step >= lo, matches(at: start - step) { return start - step }
-            if step > 0, start + step <= hi, matches(at: start + step) { return start + step }
-            step += 1
+        let start = near.map { min(max($0, lo), hi) } ?? lo
+        var k = 0
+        while true {
+            // 第 k 个候选：从头找时依次往后；否则 start、start-1、start+1、start-2……越界的一侧跳过
+            let offset: Int
+            if near == nil {
+                offset = lo + k
+                guard offset <= hi else { return nil }
+            } else {
+                let step = (k + 1) / 2, candidate = k % 2 == 1 ? start - step : start + step
+                guard start - step >= lo || start + step <= hi else { return nil }
+                if candidate < lo || candidate > hi { k += 1; continue }
+                offset = candidate
+            }
+            if matches(at: offset) { return offset }
+            k += 1
         }
-        return nil
     }
 
     private static func edgeProbes(in rows: [Row], body: Range<Int>, bands: [Int]) -> [(Int, Int)] {

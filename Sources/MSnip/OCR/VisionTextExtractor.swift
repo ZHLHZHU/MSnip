@@ -136,23 +136,24 @@ enum VisionTextExtractor {
         await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
                 let prepared = OCRImagePreprocessor.prepare(cgImage)
-                var lines: [(item: VNRecognizedTextObservation, text: VNRecognizedText, mapBack: (CGRect) -> CGRect)] = []
-                for (image, mapBack) in [(prepared.cgImage, prepared.mapBoxBack), (cgImage, { (box: CGRect) in box })] {
+                var lines: [(item: VNRecognizedTextObservation, text: VNRecognizedText, enhanced: Bool)] = []
+                for enhanced in [true, false] {
                     let textReq = makeAccurateTextRequest(exactCodeMode: true)
-                    try? VNImageRequestHandler(cgImage: image, options: [:]).perform([textReq])
+                    try? VNImageRequestHandler(cgImage: enhanced ? prepared.cgImage : cgImage, options: [:]).perform([textReq])
                     for item in textReq.results ?? [] {
-                        if let best = item.topCandidates(1).first { lines.append((item, best, mapBack)) }
+                        if let best = item.topCandidates(1).first { lines.append((item, best, enhanced)) }
                     }
                 }
                 let hits = lines.map { SensitiveTextDetector.detect(in: $0.text.string) }
                 let cores = SensitiveTextDetector.secretCores(of: hits.flatMap { $0 })
 
                 var boxes: [CGRect] = []
-                for (line, lineHits) in zip(lines, hits) {
-                    let echoes = SensitiveTextDetector.echoes(of: cores, in: line.text.string, excluding: lineHits)
-                    for range in lineHits.map(\.range) + echoes {
+                for (i, line) in lines.enumerated() {
+                    var ranges = SensitiveTextDetector.echoes(of: cores, in: line.text.string, excluding: hits[i])
+                    for hit in hits[i] { ranges.append(hit.range) }
+                    for range in ranges {
                         let raw = (try? line.text.boundingBox(for: range))?.boundingBox ?? line.item.boundingBox
-                        let normBox = line.mapBack(raw)
+                        let normBox = line.enhanced ? prepared.mapBoxBack(raw) : raw
                         if normBox.width > 0.002 && normBox.height > 0.002 {
                             boxes.append(normBox)
                         }
