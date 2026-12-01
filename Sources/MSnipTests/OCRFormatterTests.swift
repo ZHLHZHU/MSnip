@@ -62,11 +62,7 @@ func testOCRTextFormatterModes() {
         "transcript 英文跨行连字符应自动消去: got \(mergedTrans)"
     )
 
-    // 4. 测试 OCR 三模式（原位划词 / 双栏面板 / 静默直拷）在工具栏与快捷键下的统一路由矩阵
-    check(OCRDefaultPresentation.inPlace.resolvedTrigger(inPlaceActive: false, optionHeld: false) == .toggleInPlace,
-          "原位划词默认触发应进入页内划词")
-    check(OCRDefaultPresentation.inPlace.resolvedTrigger(inPlaceActive: false, optionHeld: true) == .openDualPane,
-          "原位划词按住 ⌥ 应临时打开双栏面板")
+    // 4. 测试 OCR 两种默认方式（静默直拷 / 双栏面板）及页内划词临时态在工具栏与快捷键下的统一路由矩阵
     check(OCRDefaultPresentation.dualPane.resolvedTrigger(inPlaceActive: false, optionHeld: false) == .openDualPane,
           "双栏面板默认触发应打开双栏对照窗")
     check(OCRDefaultPresentation.dualPane.resolvedTrigger(inPlaceActive: false, optionHeld: true) == .toggleInPlace,

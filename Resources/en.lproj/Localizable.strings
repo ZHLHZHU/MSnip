@@ -278,7 +278,7 @@
 
 /* Translation/SettingsOCRAndLatexTab.swift */
 "文字识别 (OCR)" = "Text Recognition (OCR)";
-"原位划词：留在截图页直接拖选文字；双栏面板：打开双栏对照窗；静默直拷：不打开双栏，提取完直接关闭截图页并复制（按住 ⌥ 点击可临时切换）" = "In place: select text right on the screenshot. Side by side: open the comparison window. Silent copy: copy the text and close the capture (⌥-click to switch for one capture)";
+"静默直拷：不打开双栏，提取完直接关闭截图页并复制；双栏面板：打开双栏对照窗（按住 ⌥ 点击可临时切换）" = "Silent copy: copy the text and close the capture. Side by side: open the comparison window (⌥-click to switch for one capture)";
 "默认展示方式" = "Show results";
 "支持 Apple 离线 Vision、视觉大模型、百度/腾讯/有道云 OCR 及自定义 HTTP 通用接口；切换后自动展开对应配置" = "Apple Vision (offline), vision LLMs, Baidu / Tencent / Youdao cloud OCR or a custom HTTP API. Settings for the chosen engine appear below";
 "默认识字引擎" = "OCR engine";
@@ -507,7 +507,6 @@
 "（若已有 MSnip 请先点「-」移除再重加）" = " (if already listed, click \"-\" to remove it first)";
 
 /* MSnipCore/CommandAndShelfModels.swift */
-"原位划词" = "In Place";
 "静默直拷" = "Silent Copy";
 "悬停展开" = "Hover";
 "快捷键切换" = "Shortcut";
@@ -701,7 +700,7 @@
 "呼出顶部暂存架" = "Toggle Top Shelf";
 "冻结屏幕框选、圈记标注、取色与独立窗口抓拍" = "Freeze the screen to select, annotate, pick colors or capture a window";
 "将剪贴板图片/色值钉在桌面，或在截图中直接贴出" = "Pin the clipboard image or color to the desktop, or pin the current selection";
-"框选屏幕任意区域后立即识字（支持原位/双栏/静默直拷）" = "Select an area to extract its text (in place, side by side or silent copy)";
+"框选屏幕任意区域后立即识字（支持静默直拷 / 双栏面板）" = "Select an area to extract its text (silent copy or side by side)";
 "框选屏幕任意区域后立即原位替换译文" = "Select an area to translate it in place";
 "框选可滚动区域后直接开始长图自动拼接" = "Select a scrollable area to start a scrolling capture";
 "直接进入 GIF / MP4 选区录屏准备状态" = "Start selecting an area to record as GIF / MP4";
@@ -1316,7 +1315,6 @@
 "滚动长截图 (%@)" = "Scrolling capture (%@)";
 "选区录制 GIF / MP4 视频 (%@)" = "Record the selection as GIF / MP4 (%@)";
 "正在页内实况识字：可直接划词复制（再次点击返回标注 · ⌥+点击打开双栏面板）" = "Live text is on: select text to copy it (click again to go back to annotating · ⌥-click for side by side)";
-"提取文字：在当前选区内直接划选文字 (%@ · ⌥+点击打开双栏面板)" = "Extract text: select text right in the selection (%@ · ⌥-click for side by side)";
 "提取文字：直接打开双栏对照面板 (%@ · ⌥+点击页内划词)" = "Extract text: open side by side (%@ · ⌥-click to select in place)";
 "提取文字：直接关闭截图并静默识别复制 (%@ · ⌥+点击打开双栏面板)" = "Extract text: close the capture and copy the text (%@ · ⌥-click for side by side)";
 "识别 LaTeX 数学公式与实时预览 (⇧%@)" = "Recognize a LaTeX formula with live preview (⇧%@)";

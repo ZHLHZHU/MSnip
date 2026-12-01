@@ -66,7 +66,7 @@ final class OverlaySession {
         launchMode: OverlayQuickLaunchMode = .standard,
         canvasKeyMap: [CanvasAction: String] = CanvasAction.defaultMap,
         activePinCombo: KeyCombo? = nil,
-        ocrPresentation: OCRDefaultPresentation = .inPlace,
+        ocrPresentation: OCRDefaultPresentation = .silentCopy,
         translateAutoOpenDualPane: Bool = false,
         ocrAutoCopy: Bool = true,
         backdropAspectRatio: BackdropAspectRatio = .auto,

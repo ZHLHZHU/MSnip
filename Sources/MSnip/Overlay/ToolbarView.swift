@@ -61,7 +61,7 @@ final class ToolbarView: NSView {
     var textCapsule: Bool = false { didSet { if oldValue != textCapsule { markItemsDirty() } } }
     var inPlaceOCRActive: Bool = false { didSet { if oldValue != inPlaceOCRActive { markItemsDirty() } } }
     var inPlaceTranslateActive: Bool = false { didSet { if oldValue != inPlaceTranslateActive { markItemsDirty() } } }
-    var ocrPresentation: OCRDefaultPresentation = .inPlace { didSet { if oldValue != ocrPresentation { markItemsDirty() } } }
+    var ocrPresentation: OCRDefaultPresentation = .silentCopy { didSet { if oldValue != ocrPresentation { markItemsDirty() } } }
     var translateAutoOpenDualPane: Bool = false { didSet { if oldValue != translateAutoOpenDualPane { markItemsDirty() } } }
     var nextStepNumber: Int = 1 { didSet { if oldValue != nextStepNumber { markItemsDirty() } } }
     var colorIndex: Int = 0 { didSet { if oldValue != colorIndex { markItemsDirty() } } }

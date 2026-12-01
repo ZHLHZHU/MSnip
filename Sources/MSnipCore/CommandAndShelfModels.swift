@@ -1,17 +1,16 @@
 import CoreGraphics
 import Foundation
 
-/// 快捷识字（OCR）默认呈现方式：原位实况划词 / 双栏对照窗 / 静默直拷（松手即退、后台识别直写剪贴板）
+/// 快捷识字（OCR）默认呈现方式：静默直拷（松手即退、后台识别直写剪贴板，默认）/ 双栏对照窗；
+/// 页内实况划词不再作为默认方式，只在双栏模式下按住 ⌥ 临时进入。旧配置里的 `inPlace` 解码失败后回落到静默直拷
 public enum OCRDefaultPresentation: String, CaseIterable, Codable, Sendable {
-    case inPlace    = "inPlace"
-    case dualPane   = "dualPane"
     case silentCopy = "silentCopy"
+    case dualPane   = "dualPane"
 
     public var title: String {
         switch self {
-        case .inPlace:    return L("原位划词")
-        case .dualPane:   return L("双栏面板")
         case .silentCopy: return L("静默直拷")
+        case .dualPane:   return L("双栏面板")
         }
     }
 
@@ -20,7 +19,6 @@ public enum OCRDefaultPresentation: String, CaseIterable, Codable, Sendable {
         if inPlaceActive { return optionHeld ? .openDualPane : .toggleInPlace }
         if optionHeld { return self == .dualPane ? .toggleInPlace : .openDualPane }
         switch self {
-        case .inPlace:    return .toggleInPlace
         case .dualPane:   return .openDualPane
         case .silentCopy: return .silentCopyAndClose
         }

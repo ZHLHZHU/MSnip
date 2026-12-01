@@ -201,7 +201,6 @@ extension OverlayView {
             exportAndFinish(mode: .silentOCR)
         case .quickOCR:
             switch ocrPresentation {
-            case .inPlace:    activateInPlaceOCR()
             case .dualPane:   exportAndFinish(mode: .extractText)
             case .silentCopy: exportAndFinish(mode: .silentOCR)
             }
