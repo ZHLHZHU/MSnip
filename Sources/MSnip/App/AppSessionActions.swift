@@ -18,8 +18,14 @@ extension AppController {
         c.ocrAutoCopyProvider = { [weak self] in self?.config.ocrAutoCopy ?? true }
         c.onPinImage = { [weak self] img, scale, scr in self?.pinManager.pin(cgImage: img, scaleFactor: scale, topLeftOnScreen: nil, screen: scr) }
         c.onRecognizeLatex = { [weak self] img, scale, scr in self?.latexController.present(cgImage: img, scaleFactor: scale, screen: scr) }
-        c.onOpenOCRSettings = { [weak self] in self?.translationSettings.show(tab: .ocrAndLatex) }
-        c.onOpenSettings = { [weak self] in self?.translationSettings.show(tab: .translation) }
+        c.onOpenOCRSettings = { [weak self] in
+            self?.ocrSlot.loaded?.window?.level = .normal
+            self?.translationSettings.show(tab: .ocrAndLatex)
+        }
+        c.onOpenSettings = { [weak self] in
+            self?.ocrSlot.loaded?.window?.level = .normal
+            self?.translationSettings.show(tab: .translation)
+        }
         return c
     }
 
@@ -28,7 +34,10 @@ extension AppController {
         c.codeFontSize = latexCodeFontSize
         c.onFontSizeChanged = { [weak self] sz in self?.latexCodeFontSize = sz }
         c.onPinImage = { [weak self] img, scale, scr in self?.pinManager.pin(cgImage: img, scaleFactor: scale, topLeftOnScreen: nil, screen: scr) }
-        c.onOpenLatexSettings = { [weak self] in self?.translationSettings.show(tab: .ocrAndLatex) }
+        c.onOpenLatexSettings = { [weak self] in
+            self?.latexSlot.loaded?.window?.level = .normal
+            self?.translationSettings.show(tab: .ocrAndLatex)
+        }
         return c
     }
 
@@ -36,7 +45,9 @@ extension AppController {
         let g = PermissionGuideController()
         g.onPermissionChanged = { [weak self] in
             guard let self else { return }
-            self.hotKeyManager.apply(config: self.config); self.rebuildMenu()
+            self.hotKeyManager.apply(config: self.config)
+            self.rebuildMenu()
+            self.settingsSlot.loaded?.refreshPermissionsRows()
         }
         return g
     }

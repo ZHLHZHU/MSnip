@@ -49,6 +49,7 @@ enum ToastHUD {
     private static var isHovering = false
     private static var dismissWorkItem: DispatchWorkItem?
 
+    @inline(never)
     static func show(
         message: String,
         subtitle: String? = nil,
@@ -78,6 +79,37 @@ enum ToastHUD {
             onClose: { dismissImmediate() },
             onHoverChanged: { handleHoverChanged($0, holdSeconds: holdSeconds) }
         )
+        present(view: contentView, interactive: isInteractive, near: screenPoint, holdSeconds: holdSeconds)
+    }
+
+    /// 持久进度提示卡（下载/校验等耗时操作）：原地更新文字与底部进度条，不闪屏、不自动消失，直到下一次 `show` 或 `dismissImmediate` 替换
+    @inline(never)
+    static func showProgress(message: String, subtitle: String? = nil, progress: Double) {
+        if let panel = activePanel, let view = panel.contentView as? ToastCardView {
+            if view.isProgressMode {
+                dismissWorkItem?.cancel(); dismissWorkItem = nil
+                view.updateProgress(message: message, subtitle: subtitle, progress: progress)
+                return
+            }
+            // 不打断用户正在查看的带操作按钮通知（如「在访达中显示」/ 错误提示）
+            if view.hasAction { return }
+        }
+        dismissImmediate()
+        let contentView = ToastCardView(
+            rawMessage: message,
+            subtitle: subtitle,
+            preview: nil,
+            swatch: nil,
+            actionTitle: nil,
+            progress: progress,
+            onTrigger: nil,
+            onClose: nil,
+            onHoverChanged: nil
+        )
+        present(view: contentView, interactive: false, near: nil, holdSeconds: nil)
+    }
+
+    private static func present(view contentView: ToastCardView, interactive: Bool, near screenPoint: NSPoint?, holdSeconds: TimeInterval?) {
         let size = contentView.panelSize
         contentView.frame = NSRect(origin: .zero, size: size)
 
@@ -101,7 +133,7 @@ enum ToastHUD {
         let startFrame = (screenPoint == nil) ? targetFrame.offsetBy(dx: 0, dy: -18) : targetFrame
         activeTargetFrame = targetFrame
         isHovering = false
-        let panel = ToastPanel(frame: startFrame, interactive: isInteractive)
+        let panel = ToastPanel(frame: startFrame, interactive: interactive)
         panel.contentView = contentView
         panel.alphaValue = (screenPoint == nil) ? 0.85 : 1.0
         panel.orderFrontRegardless()
@@ -114,7 +146,7 @@ enum ToastHUD {
             }
         }
         activePanel = panel
-        startCountdown(duration: holdSeconds, for: panel, view: contentView)
+        if let holdSeconds { startCountdown(duration: holdSeconds, for: panel, view: contentView) }
     }
 
     static func refreshAppearanceIfVisible() {
@@ -172,13 +204,15 @@ private final class ToastCardView: NSView {
     static let shadowPadTop: CGFloat = 16
     static let shadowPadBot: CGFloat = 28
 
-    private let cleanMessage: String
-    private let subtitle: String?
+    private var cleanMessage: String
+    private var subtitle: String?
     private let preview: CGImage?
     private let swatch: RGBAColor?
     private let statusSymbol: String
     private let badgeColor: NSColor
     private let actionTitle: String?
+    let isProgressMode: Bool
+    private var progressFraction: Double?
     private let onTrigger: (() -> Void)?
     private let onClose: (() -> Void)?
     private let onHoverChanged: ((Bool) -> Void)?
@@ -190,6 +224,7 @@ private final class ToastCardView: NSView {
     private var hoveredAction = false { didSet { if oldValue != hoveredAction { needsDisplay = true } } }
     private var hoveredClose = false { didSet { if oldValue != hoveredClose { needsDisplay = true } } }
     private var progressClipLayer: CALayer?
+    private var progressTrackLayer: CALayer?
     private var progressBarLayer: CALayer?
 
     let panelSize: NSSize
@@ -201,6 +236,7 @@ private final class ToastCardView: NSView {
         preview: CGImage?,
         swatch: RGBAColor?,
         actionTitle: String?,
+        progress: Double? = nil,
         onTrigger: (() -> Void)?,
         onClose: (() -> Void)?,
         onHoverChanged: ((Bool) -> Void)?
@@ -217,10 +253,12 @@ private final class ToastCardView: NSView {
         self.preview = preview.flatMap { Self.makeCompactThumb($0) }
         self.swatch = swatch
         self.actionTitle = actionTitle
+        self.isProgressMode = (progress != nil)
+        self.progressFraction = progress
         self.onTrigger = onTrigger
         self.onClose = onClose
         self.onHoverChanged = onHoverChanged
-        self.statusSymbol = isWarn ? "exclamationmark" : (isOK ? "checkmark" : "info")
+        self.statusSymbol = isProgressMode ? "arrow.down" : (isWarn ? "exclamationmark" : (isOK ? "checkmark" : "info"))
         self.badgeColor = isWarn
             ? NSColor(srgbRed: 0.95, green: 0.55, blue: 0.08, alpha: 1.0)
             : (isOK ? NSColor(srgbRed: 0.06, green: 0.68, blue: 0.44, alpha: 1.0) : MSnipUITheme.accent)
@@ -236,8 +274,9 @@ private final class ToastCardView: NSView {
         let rightW: CGFloat = actionTitle.map {
             ceil(GeekTheme.measureTextWidth($0, font: .systemFont(ofSize: 12.5, weight: .semibold)) + 28) + 56
         } ?? 16
-        let cardW = max(interactive ? 440 : 216, leftW + textW + rightW)
-        let cardH: CGFloat = interactive ? 64 : 44
+        let minCardW: CGFloat = interactive ? 440 : (isProgressMode ? 396 : 216)
+        let cardW = max(minCardW, leftW + textW + rightW)
+        let cardH: CGFloat = interactive ? 64 : (isProgressMode ? 54 : 44)
         self.panelSize = NSSize(
             width: cardW + Self.shadowPadX * 2,
             height: cardH + Self.shadowPadTop + Self.shadowPadBot
@@ -249,16 +288,41 @@ private final class ToastCardView: NSView {
     }
 
     private func setupProgressLayerIfNeeded() {
-        guard hasAction, let rootLayer = layer else { return }
+        guard (hasAction || isProgressMode), let rootLayer = layer else { return }
+        let radius: CGFloat = hasAction ? 15.5 : 12.0
+        let barH: CGFloat = isProgressMode ? 3.0 : 2.5
         let clip = CALayer()
-        clip.frame = cardRect; clip.cornerRadius = 15.5; clip.cornerCurve = .continuous; clip.masksToBounds = true
+        clip.frame = cardRect; clip.cornerRadius = radius; clip.cornerCurve = .continuous; clip.masksToBounds = true
+        if isProgressMode {
+            let track = CALayer()
+            track.frame = CGRect(x: 0, y: cardRect.height - barH, width: cardRect.width, height: barH)
+            track.backgroundColor = MSnipUITheme.accent.withAlphaComponent(0.16).cgColor
+            clip.addSublayer(track)
+            progressTrackLayer = track
+        }
         let bar = CALayer()
         bar.anchorPoint = CGPoint(x: 0, y: 0.5)
-        bar.position = CGPoint(x: 0, y: cardRect.height - 1.25)
-        bar.bounds = CGRect(x: 0, y: 0, width: cardRect.width, height: 2.5)
-        bar.backgroundColor = MSnipUITheme.accent.withAlphaComponent(0.32).cgColor
+        bar.position = CGPoint(x: 0, y: cardRect.height - barH * 0.5)
+        bar.bounds = CGRect(x: 0, y: 0, width: cardRect.width, height: barH)
+        bar.backgroundColor = MSnipUITheme.accent.withAlphaComponent(isProgressMode ? 0.90 : 0.32).cgColor
+        if let frac = progressFraction {
+            bar.transform = CATransform3DMakeScale(max(0.03, min(1.0, CGFloat(frac))), 1.0, 1.0)
+        }
         clip.addSublayer(bar); rootLayer.addSublayer(clip)
         progressClipLayer = clip; progressBarLayer = bar
+    }
+
+    func updateProgress(message: String, subtitle: String?, progress: Double?) {
+        cleanMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.subtitle = subtitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        progressFraction = progress
+        if let bar = progressBarLayer, let frac = progress {
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.12)
+            bar.transform = CATransform3DMakeScale(max(0.03, min(1.0, CGFloat(frac))), 1.0, 1.0)
+            CATransaction.commit()
+        }
+        needsDisplay = true
     }
 
     func startProgressAnimation(duration: TimeInterval) {
@@ -340,6 +404,8 @@ private final class ToastCardView: NSView {
         let titleColor = isDark ? NSColor(srgbRed: 0.94, green: 0.96, blue: 0.98, alpha: 1.0) : MSnipUITheme.inkPrimary
         let subColor = isDark ? NSColor(srgbRed: 0.65, green: 0.70, blue: 0.77, alpha: 1.0) : MSnipUITheme.inkSecondary
         progressClipLayer?.frame = cardRect
+        progressTrackLayer?.backgroundColor = MSnipUITheme.accent.withAlphaComponent(0.16).cgColor
+        progressBarLayer?.backgroundColor = MSnipUITheme.accent.withAlphaComponent(isProgressMode ? 0.90 : 0.32).cgColor
 
         // 1) 自适应深浅色投影与立体卡片面
         ctx.saveGState()
@@ -371,7 +437,9 @@ private final class ToastCardView: NSView {
         let titleSz = titleNs.size(withAttributes: titleAttrs)
         if let sub = subtitle, !sub.isEmpty {
             let subAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 11.5, weight: .regular),
+                .font: isProgressMode
+                    ? NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+                    : NSFont.systemFont(ofSize: 11.5, weight: .regular),
                 .foregroundColor: subColor, .paragraphStyle: para
             ]
             let subNs = sub as NSString

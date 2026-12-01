@@ -59,6 +59,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var canvasShortcutsBox: GeekFlippedView!
     var activeRecordingSlot: GlobalHotKeyAction?
     var activeCanvasRecording: CanvasAction?
+    var isRecordingHotKey: Bool { activeRecordingSlot != nil || activeCanvasRecording != nil }
     var hotKeyEnableLabel: NSTextField!
     var hotKeyEnableSwitch: GeekToggleSwitch!
     var resetShortcutsBtn: GeekButton!
@@ -329,6 +330,17 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         selectedIndex = row; isAdvancedExpanded = false
         tableView.reloadData(); tableView.selectRowIndexes(IndexSet(integer: selectedIndex), byExtendingSelection: false)
         loadSelectedProfileIntoForm()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        refreshPermissionsRows()
+        if !(ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()) {
+            Task { @MainActor [weak self] in
+                if await ScreenCapturer.hasScreenCapturePermission() {
+                    self?.refreshPermissionsRows()
+                }
+            }
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

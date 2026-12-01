@@ -22,6 +22,9 @@ final class UpdateChecker {
     let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private let defaults = UserDefaults.standard
     private var isChecking = false
+    private var downloadSessionToken: UInt64 = 0
+    private var isDownloadingPhase = false
+    private var lastProgressFraction: Double = 0.02
     private var pendingCompletions: [(Outcome) -> Void] = []
 
     private enum Key {
@@ -117,7 +120,19 @@ final class UpdateChecker {
             return
         }
         if isInstalling {
-            ToastHUD.show(message: L("正在下载更新，请稍候…"))
+            if isDownloadingPhase {
+                ToastHUD.showProgress(
+                    message: L("正在下载 MSnip %@…", release.version.description),
+                    subtitle: L("正在下载更新，请稍候…"),
+                    progress: lastProgressFraction
+                )
+            } else {
+                ToastHUD.showProgress(
+                    message: L("正在校验并安装 MSnip %@…", release.version.description),
+                    subtitle: L("完成后将自动校验并重启"),
+                    progress: 1.0
+                )
+            }
             return
         }
         guard let asset = release.asset else {
@@ -145,21 +160,27 @@ final class UpdateChecker {
 
     private func installInPlace(release: ReleaseInfo, asset: ReleaseAsset) {
         isInstalling = true
-        ToastHUD.show(
-            message: L("正在下载 MSnip %@…", release.version.description),
-            subtitle: L("完成后将自动校验并重启")
+        isDownloadingPhase = true
+        downloadSessionToken &+= 1
+        let sessionToken = downloadSessionToken
+        lastProgressFraction = 0.02
+        let versionLabel = release.version.description
+        ToastHUD.showProgress(
+            message: L("正在下载 MSnip %@…", versionLabel),
+            subtitle: L("正在连接下载服务器…"),
+            progress: 0.02
         )
         let targetAppURL = Bundle.main.bundleURL
         let verStr = currentVersion ?? "0"
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 30
         cfg.timeoutIntervalForResource = 120
-        let session = URLSession(configuration: cfg)
 
         Task { @MainActor [weak self] in
             defer {
-                session.finishTasksAndInvalidate()
+                self?.isDownloadingPhase = false
                 self?.isInstalling = false
+                self?.lastProgressFraction = 0.02
             }
             let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("msnip-upd-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: stageDir) }
@@ -167,13 +188,37 @@ final class UpdateChecker {
                 try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 var req = URLRequest(url: asset.downloadURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
                 req.setValue("MSnip/\(verStr)", forHTTPHeaderField: "User-Agent")
-                let (downloadedURL, response) = try await session.download(for: req)
-                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                      response.url?.scheme == "https" else {
-                    throw UpdateInstallError.downloadFailed
-                }
                 let zipURL = stageDir.appendingPathComponent("update.zip")
-                try FileManager.default.moveItem(at: downloadedURL, to: zipURL)
+                let fallbackSize = asset.size
+                try await Self.downloadWithProgress(request: req, destinationURL: zipURL, configuration: cfg) { [weak self] written, expected in
+                    guard let self, self.downloadSessionToken == sessionToken, self.isDownloadingPhase else { return }
+                    let total = expected > 0 ? expected : fallbackSize
+                    let frac: Double
+                    let sub: String
+                    if total > 0 {
+                        let ratio = min(1.0, max(0.0, Double(written) / Double(total)))
+                        let pct = min(99, Int((ratio * 100.0).rounded()))
+                        frac = min(0.99, max(0.03, ratio))
+                        sub = "\(pct)% · \(Self.formatMB(written)) / \(Self.formatMB(total)) MB"
+                    } else {
+                        frac = min(0.95, 0.1 + Double(written) / 4_000_000.0)
+                        sub = L("已下载 %@ MB", Self.formatMB(written))
+                    }
+                    self.lastProgressFraction = frac
+                    ToastHUD.showProgress(
+                        message: L("正在下载 MSnip %@…", versionLabel),
+                        subtitle: sub,
+                        progress: frac
+                    )
+                }
+
+                self?.isDownloadingPhase = false
+                self?.lastProgressFraction = 1.0
+                ToastHUD.showProgress(
+                    message: L("正在校验并安装 MSnip %@…", versionLabel),
+                    subtitle: L("完成后将自动校验并重启"),
+                    progress: 1.0
+                )
 
                 try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                     DispatchQueue.global(qos: .userInitiated).async {
@@ -208,6 +253,24 @@ final class UpdateChecker {
                     actionTitle: L("打开发布页 ›")
                 ) { [weak self] in self?.openReleasePage() }
             }
+        }
+    }
+
+    private static func formatMB(_ bytes: Int64) -> String {
+        String(format: "%.1f", max(0.0, Double(bytes) / 1_048_576.0))
+    }
+
+    private static func downloadWithProgress(
+        request: URLRequest,
+        destinationURL: URL,
+        configuration: URLSessionConfiguration,
+        onProgress: @escaping @MainActor (Int64, Int64) -> Void
+    ) async throws {
+        let delegate = UpdateDownloadDelegate(destinationURL: destinationURL, onProgress: onProgress)
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            delegate.start(continuation: cont, session: session, request: request)
         }
     }
 
@@ -390,6 +453,77 @@ final class UpdateChecker {
         guard release != available else { return }
         available = release
         onAvailabilityChanged?()
+    }
+}
+
+private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let destinationURL: URL
+    private let onProgress: @MainActor (Int64, Int64) -> Void
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var lastReportUptime: TimeInterval = 0
+
+    init(destinationURL: URL, onProgress: @escaping @MainActor (Int64, Int64) -> Void) {
+        self.destinationURL = destinationURL
+        self.onProgress = onProgress
+    }
+
+    func start(continuation: CheckedContinuation<Void, Error>, session: URLSession, request: URLRequest) {
+        lock.lock()
+        self.continuation = continuation
+        lock.unlock()
+        session.downloadTask(with: request).resume()
+    }
+
+    private func finish(_ result: Result<Void, Error>) {
+        lock.lock()
+        let cont = continuation
+        continuation = nil
+        lock.unlock()
+        cont?.resume(with: result)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock()
+        let shouldReport = (now - lastReportUptime) >= 0.08
+            || (totalBytesExpectedToWrite > 0 && totalBytesWritten >= totalBytesExpectedToWrite)
+        if shouldReport { lastReportUptime = now }
+        lock.unlock()
+        guard shouldReport else { return }
+        let cb = onProgress
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { cb(totalBytesWritten, totalBytesExpectedToWrite) }
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let http = downloadTask.response as? HTTPURLResponse,
+              http.statusCode == 200,
+              downloadTask.response?.url?.scheme == "https" else {
+            finish(.failure(UpdateInstallError.downloadFailed))
+            return
+        }
+        do {
+            try FileManager.default.moveItem(at: location, to: destinationURL)
+            finish(.success(()))
+        } catch {
+            finish(.failure(UpdateInstallError.downloadFailed))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            finish(.failure(error))
+        } else {
+            finish(.failure(UpdateInstallError.downloadFailed))
+        }
     }
 }
 

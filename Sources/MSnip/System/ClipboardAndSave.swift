@@ -195,7 +195,7 @@ enum ClipboardAndSave {
         quickSaveQueue.async {
             let url = writeQuickSave(cgImage: cgImage, scaleFactor: scaleFactor, dirURL: directory.url,
                                      format: format, exportAt1x: exportAt1x, filenameTemplate: filenameTemplate, date: requestedAt)
-            DispatchQueue.main.async { completion(url) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { completion(url) } }
         }
     }
 

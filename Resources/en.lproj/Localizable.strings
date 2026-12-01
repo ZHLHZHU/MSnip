@@ -493,6 +493,7 @@
 "点击允许后，从系统设置底部将图标拖入列表" = "Click Allow, then drag MSnip into the list";
 "✓ 屏幕录制与辅助功能权限均已生效" = "✓ Screen Recording and Accessibility are both enabled";
 "✓ 屏幕录制权限已生效，可以开始截图了" = "✓ Screen Recording is enabled — ready to capture";
+"✓ 辅助功能权限已生效" = "✓ Accessibility permission is enabled";
 "MSnip 需要「屏幕录制」权限才能截图" = "MSnip needs Screen Recording permission to capture";
 "点击右侧按钮前往授权，或稍后在菜单栏开启" = "Click the button to grant access, or enable it later from the menu bar";
 "前往授权 ›" = "Grant Access ›";
@@ -803,7 +804,7 @@
 "翻译图中文字 (Y)" = "Translate text (Y)";
 "复制贴图图像 (⌘C)" = "Copy image (⌘C)";
 "保存到默认目录 (⌘S · 按住 ⇧ 点击另存为)" = "Save to default folder (⌘S · ⇧-click to Save As)";
-"关闭贴图 (Esc / 双击空白处)" = "Close pin (Esc / double-click an empty area)";
+"关闭贴图 (Esc)" = "Close pin (Esc)";
 
 /* Pin/PinManager.swift */
 "已解除 %@ 张贴图的鼠标穿透状态" = "Turned off click-through for %@ pin(s)";
@@ -845,7 +846,7 @@
 "自适应屏幕大小" = "Fit to Screen";
 "重置 100% 大小与不透明" = "Reset to 100% Size and Opacity";
 "切换半透明对照 (55%)" = "Toggle 55% Opacity";
-"关闭此贴图 (Esc / 双击空白处)" = "Close This Pin (Esc / double-click)";
+"关闭此贴图 (Esc)" = "Close This Pin (Esc)";
 "关闭全部贴图" = "Close All Pins";
 
 /* Translation/AppleNativeTranslator.swift */
@@ -1071,7 +1072,7 @@
 
 /* OCR/ResultWindowChrome.swift */
 "当前已置顶浮于其他窗口上方（点击取消置顶）" = "Floating above other windows (click to stop)";
-"置顶此窗口（默认常规层级，允许切换其他应用自然覆盖）" = "Keep this window on top";
+"置顶此窗口（当前为常规层级，点击恢复顶层悬浮）" = "Keep this window on top (currently normal level)";
 "当前深色外观（点击切换为浅色瓷白外观）" = "Dark appearance (click for light)";
 "当前浅色外观（点击切换为深色极客外观）" = "Light appearance (click for dark)";
 
@@ -1551,6 +1552,9 @@
 "正在下载更新，请稍候…" = "Downloading update, please wait…";
 "当前安装位置无法自动覆盖，已打开发布页" = "Can't overwrite the current install location automatically; opened the release page";
 "正在下载 MSnip %@…" = "Downloading MSnip %@…";
+"正在连接下载服务器…" = "Connecting to download server…";
+"已下载 %@ MB" = "Downloaded %@ MB";
+"正在校验并安装 MSnip %@…" = "Verifying and installing MSnip %@…";
 "完成后将自动校验并重启" = "Will verify and relaunch automatically once finished";
 "✓ 更新已就绪，正在重启 MSnip…" = "✓ Update ready, relaunching MSnip…";
 "下载超时或网络中断" = "Download timed out or connection interrupted";

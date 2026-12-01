@@ -43,6 +43,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     lazy var collageSlot = OnDemandWindowSlot { [unowned self] in self.makeCollageStudio() }
     var collageStudio: CollageStudioController { collageSlot.value }
     lazy var shelfController: ShelfPanelController = makeShelfController()
+    lazy var historyPreviewSlot = OnDemandWindowSlot { HistoryPreviewController() }
     lazy var quickAccessOverlay: QuickAccessOverlayController = { hasQuickAccessInitialized = true; return makeQuickAccessOverlay() }()
     var activeSession: OverlaySession?
     var activeLongShot: LongShotSession?
@@ -53,6 +54,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     weak var trackingRootMenu: NSMenu?
     var menuActivityToken: NSObjectProtocol?
     var statusBarMouseMonitor: Any?
+    private var lastObservedAXTrusted = false
+    private var axRefreshWorkItem: DispatchWorkItem?
 
     func applicationWillTerminate(_ notification: Notification) {
         VisionWorkerClient.shared.shutdown()
@@ -79,6 +82,33 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.addObserver(forName: .msnipOpenTranslationSettings, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.openTranslationSettings() }
         }
+        lastObservedAXTrusted = RegionDetector.checkAccessibilityPermission(prompt: false)
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.accessibility.api"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.axRefreshWorkItem?.cancel()
+                let work = DispatchWorkItem { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.axRefreshWorkItem = nil
+                        let axNow = RegionDetector.checkAccessibilityPermission(prompt: false)
+                        guard axNow != self.lastObservedAXTrusted else { return }
+                        self.lastObservedAXTrusted = axNow
+                        if self.settingsSlot.loaded?.isRecordingHotKey != true {
+                            self.hotKeyManager.apply(config: self.config)
+                        }
+                        self.rebuildMenu()
+                        self.settingsSlot.loaded?.refreshPermissionsRows()
+                    }
+                }
+                self.axRefreshWorkItem = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+            }
+        }
         hotKeyManager.apply(config: config)
         if config.hotKeysEnabled && !hotKeyManager.failedActions.isEmpty {
             let names = hotKeyManager.failedActions.map(\.rawValue).compactSorted().joined(separator: ", ")
@@ -94,6 +124,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MSnipLog.info(.permission, "Launch permissions: screenRecording=\(ok ? "granted" : "missing") accessibility=\(axOK ? "granted" : "missing")")
             guard let self else { return }
             self.rebuildMenu()
+            self.settingsSlot.loaded?.refreshPermissionsRows()
             if !ok {
                 ToastHUD.show(
                     message: L("MSnip 需要「屏幕录制」权限才能截图"),

@@ -261,7 +261,8 @@ final class PinToolbarPanel: NSPanel {
             backing: .buffered,
             defer: false
         )
-        self.level = .floating
+        // 必须严格高于 PinWindow（.floating），否则大图内嵌底边停靠时会被贴图窗口盖住
+        self.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
         self.animationBehavior = .none
         self.isFloatingPanel = true
         self.hidesOnDeactivate = false

@@ -37,6 +37,7 @@ enum DebugSettingsSnapshot {
         weak var collageProbe: CollageStudioController?
         weak var ocrProbe: OCRResultController?
         weak var latexProbe: LatexResultController?
+        weak var previewProbe: HistoryPreviewController?
         var formFailures: [String] = []
         var accessibilityFailures: [String] = []
         autoreleasepool {
@@ -57,6 +58,9 @@ enum DebugSettingsSnapshot {
             latex.ensureWindowCreated()
             latex.window?.delegate = nil
             latex.previewView?.teardown()
+            let preview = HistoryPreviewController(); previewProbe = preview
+            preview.ensureWindowCreated()
+            preview.windowWillClose(Notification(name: NSWindow.willCloseNotification))
         }
         formFailures += auditLongShotDelivery()
         formFailures += auditQuickSaveDelivery()
@@ -70,7 +74,7 @@ enum DebugSettingsSnapshot {
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         let leaked = [("TranslationSettingsWindow", settingsProbe != nil), ("PermissionGuideController", guideProbe != nil),
                       ("CollageStudioController", collageProbe != nil), ("OCRResultController", ocrProbe != nil),
-                      ("LatexResultController", latexProbe != nil)].filter(\.1).map(\.0)
+                      ("LatexResultController", latexProbe != nil), ("HistoryPreviewController", previewProbe != nil)].filter(\.1).map(\.0)
         let report = leaked.isEmpty ? "All window controllers were released.\n"
             : leaked.map { "NOT RELEASED: \($0) is still alive after its window was dropped (retain cycle?)" }.joined(separator: "\n") + "\n"
         try? report.write(to: outDir.appendingPathComponent("release-report-\(suffix).txt"), atomically: true, encoding: .utf8)

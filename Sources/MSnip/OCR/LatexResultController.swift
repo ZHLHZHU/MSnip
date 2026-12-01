@@ -87,6 +87,7 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
         if let pinTopButton { ResultWindowChrome.syncPinButton(pinTopButton, alwaysOnTop: pinned) }
         applyWindowTheme(dark: ResultWindowChrome.prefersDarkAppearance)
         NSApp.activate(ignoringOtherApps: true)
+        win.orderFrontRegardless()
         win.makeKeyAndOrderFront(nil)
         ResultWindowChrome.alignTrafficLights(in: win, barHeight: 42)
         runRecognition()
@@ -186,6 +187,9 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
 
     func windowDidBecomeKey(_ notification: Notification) {
         ResultWindowChrome.alignTrafficLights(in: window, barHeight: 42)
+        if let win = window, ResultWindowKind.latex.isAlwaysOnTop {
+            ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: true)
+        }
     }
 
     func windowDidMove(_ notification: Notification) {

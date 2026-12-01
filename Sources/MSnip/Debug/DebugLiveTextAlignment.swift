@@ -45,17 +45,33 @@ enum LiveTextAlignmentAudit {
         let hitsReal = view.debugHasText(atPointFromTop: CGPoint(x: x, y: realY))
         let hitsStretched = view.debugHasText(atPointFromTop: CGPoint(x: x, y: stretchedY))
         let pinFailure = pinSelectionFailure(image: image)
-        let ok = box.analysis != nil && hitsReal && !hitsStretched && pinFailure == nil
+
+        // 同步校验贴图场景（非翻转窗口 + 拉伸铺满）：顶部文字的窗口坐标必须命中，底部镜像位置不能误命中
+        let pinSize = NSSize(width: 600, height: 200)
+        let pinWin = NSWindow(contentRect: NSRect(origin: .zero, size: pinSize), styleMask: .borderless, backing: .buffered, defer: false)
+        let pinView = LiveTextImageView(scaling: .scaleAxesIndependently)
+        pinView.frame = NSRect(origin: .zero, size: pinSize)
+        pinWin.contentView?.addSubview(pinView)
+        pinView.setPreviewImageOnly(cgImage: image, logicalSize: NSSize(width: 600, height: 100))
+        pinView.applyPrecomputedAnalysis(box.analysis, highlightBlocks: false)
+        pinWin.contentView?.layoutSubtreeIfNeeded()
+        // 文字位于顶部 45/200 处，AppKit 窗口坐标（底部为 0）中位于 y = 200 - 45 = 155
+        let pinHitsTop = pinView.hasInteractiveItem(atWindowPoint: NSPoint(x: 150, y: 155))
+        let pinHitsMirror = pinView.hasInteractiveItem(atWindowPoint: NSPoint(x: 150, y: 45))
+        pinView.clearAll()
+
+        let ok = box.analysis != nil && hitsReal && !hitsStretched && pinFailure == nil && pinHitsTop && !pinHitsMirror
         let report: String
         if box.analysis == nil {
             report = "FAILED: Live Text analysis did not finish.\n"
         } else if let pinFailure {
             report = "FAILED: \(pinFailure)\n"
         } else if ok {
-            report = "Live Text alignment, lazy pin selection and teardown passed.\n"
+            report = "Live Text alignment, pin hit-testing, lazy selection and teardown passed.\n"
         } else {
-            report = String(format: "MISALIGNED: text at y=%.0f is %@, the stretched position y=%.0f is %@ (expected hit / no hit).\n",
-                            realY, hitsReal ? "a hit" : "not a hit", stretchedY, hitsStretched ? "a hit" : "not a hit")
+            report = String(format: "MISALIGNED: letterbox(real=%@, stretched=%@) pin(top=%@, mirror=%@).\n",
+                            hitsReal ? "hit" : "miss", hitsStretched ? "hit" : "miss",
+                            pinHitsTop ? "hit" : "miss", pinHitsMirror ? "hit" : "miss")
         }
         try? report.write(to: reportURL, atomically: true, encoding: .utf8)
         print("[livetext-audit] " + report, terminator: "")

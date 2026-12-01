@@ -270,10 +270,10 @@ extension AppController {
         let entry = historyRing.entries[idx]
         let mods = NSEvent.modifierFlags
         if mods.contains(.option) {
-            if let url = historyRing.fileURL(for: entry) {
-                NSWorkspace.shared.open(url)
-            } else {
-                NSSound.beep()
+            let entries = historyRing.entries
+            runAfterStatusMenuDismissed(fromMenuClick: true) { [weak self] in
+                guard let self else { return }
+                self.historyPreviewSlot.value.present(entries: entries, startIndex: idx, historyRing: self.historyRing)
             }
             return
         }

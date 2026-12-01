@@ -276,7 +276,7 @@ Four built-in global presets or custom bindings; Settings › Shortcuts can scan
 | `⌘ + drag` | Drag the image out as a `.png` file into a chat, browser or Finder |
 | `⌘S` / `⇧⌘S` / `↓` on the floating bar | Save to the default folder / Save As |
 | `E` / `C` / `R` / `H` / `P` | Annotate / crop / rotate 90° clockwise / flip horizontally / click-through |
-| `T` / `Y` / `Esc` or double-click empty space | Extract text / translate / close the pin |
+| `T` / `Y` / `Esc` | Extract text / translate / close the pin |
 
 </details>
 
@@ -365,7 +365,7 @@ scripts/            # bundle.sh / generate-icon.swift / install.sh / notarize.sh
 
 | Item | Value | Notes |
 | :--- | :--- | :--- |
-| Apple silicon app (arm64) | ~3.0 MB (1.5 MB zipped) | capped at 3.1 MB by the build script |
+| Apple silicon app (arm64) | ~3.0 MB (1.5 MB zipped) | capped at 3.5 MB by the build script |
 | Intel app (x86_64) | 3.8 MB (1.7 MB zipped) | capped at 4 MB by the build script |
 | App icon | 40 KB | modern PNG icon set generated in code |
 | Third-party dependencies / Idle CPU | 0 / 0% | event-driven with zero polling; full-screen bitmaps and temp files are freed immediately |

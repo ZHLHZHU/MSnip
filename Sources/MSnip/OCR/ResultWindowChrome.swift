@@ -32,16 +32,19 @@ enum ResultTheme {
     }
 }
 
-/// OCR 与 LaTeX 双栏对照窗口的持久化外观配置（默认常规层级不强占前景，可一键切换置顶与深浅外观，并记忆窗口位置与尺寸）
+/// OCR 与 LaTeX 双栏对照窗口的持久化外观配置（默认顶层悬浮高于贴图，可一键切换常规层级与深浅外观，并记忆窗口位置与尺寸）
 enum ResultWindowKind: String {
     case ocr
     case latex
 
     private var frameKey: String { "MSnip.ResultWindow.frame.\(rawValue)" }
-    private var pinKey: String { "MSnip.ResultWindow.alwaysOnTop.\(rawValue)" }
+    private var pinKey: String { "MSnip.ResultWindow.alwaysOnTop.v2.\(rawValue)" }
 
     var isAlwaysOnTop: Bool {
-        get { UserDefaults.standard.bool(forKey: pinKey) }
+        get {
+            guard UserDefaults.standard.object(forKey: pinKey) != nil else { return true }
+            return UserDefaults.standard.bool(forKey: pinKey)
+        }
         nonmutating set { UserDefaults.standard.set(newValue, forKey: pinKey) }
     }
 
@@ -101,8 +104,10 @@ enum ResultWindowChrome {
 
     @MainActor
     static func applyWindowLevel(to window: NSWindow, alwaysOnTop: Bool) {
+        window.hidesOnDeactivate = false
         if alwaysOnTop {
-            window.level = .floating
+            // 高于置顶贴图（.floating=3）与贴图操作/编辑条（.floating+1=4），低于系统模态弹窗（.modalPanel=8）与菜单栏（.mainMenu=24）
+            window.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         } else {
             window.level = .normal
@@ -116,7 +121,7 @@ enum ResultWindowChrome {
         button.symbolName = alwaysOnTop ? "pin.fill" : "pin"
         button.toolTip = alwaysOnTop
             ? L("当前已置顶浮于其他窗口上方（点击取消置顶）")
-            : L("置顶此窗口（默认常规层级，允许切换其他应用自然覆盖）")
+            : L("置顶此窗口（当前为常规层级，点击恢复顶层悬浮）")
     }
 
     @MainActor

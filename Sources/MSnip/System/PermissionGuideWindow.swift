@@ -10,7 +10,7 @@ import MSnipCore
 @MainActor
 final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWindowOwner {
     var onWindowClosed: (() -> Void)?
-    var isWindowVisible: Bool { (panel?.isVisible ?? false) || settingsDock.isDockVisible }
+    var isWindowVisible: Bool { isSessionActive || (panel?.isVisible ?? false) || settingsDock.isDockVisible }
     var onPermissionChanged: (() -> Void)?
 
     private var panel: NSPanel?
@@ -18,6 +18,9 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     private let settingsDock = SettingsDockOverlay()
     private var isSessionActive = false
     private var prefersAccessoryMode = false
+    private var openedSpecificPane = false
+    private var openPaneUptime: TimeInterval = 0
+    private var openPaneTask: Task<Void, Never>?
     private var isRefreshingStatus = false
     private var lastScreenGranted = false
     private var lastAXGranted = false
@@ -32,6 +35,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
         settingsDock.onBackRequested = { [weak self] in
             guard let self else { return }
             self.prefersAccessoryMode = false
+            self.openedSpecificPane = false
             self.presentChecklistWindow()
         }
         settingsDock.onCloseRequested = { [weak self] in
@@ -42,9 +46,11 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
             if dockVisible && self.prefersAccessoryMode {
                 self.panel?.orderOut(nil)
             } else if !dockVisible && self.prefersAccessoryMode {
+                let sysRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").isEmpty
+                guard !sysRunning else { return }
                 self.prefersAccessoryMode = false
                 self.settingsDock.stopAndHide()
-                self.presentChecklistWindow()
+                if self.openedSpecificPane { self.closeAll() } else { self.presentChecklistWindow() }
             }
         }
     }
@@ -52,12 +58,26 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     func show(opening pane: PermissionPane? = nil) {
         ToastHUD.dismissImmediate()
         isSessionActive = true
+        openedSpecificPane = (pane != nil)
         _ = ensureWindow()
         lastScreenGranted = ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()
         lastAXGranted = AXIsProcessTrusted()
         updateUI(screenOK: lastScreenGranted, axOK: lastAXGranted)
-        startPolling()
 
+        if pane == .accessibility && lastAXGranted {
+            onPermissionChanged?()
+            closeAll()
+            ToastHUD.show(message: L("✓ 辅助功能权限已生效"))
+            return
+        }
+        if pane == .screenRecording && lastScreenGranted {
+            onPermissionChanged?()
+            closeAll()
+            ToastHUD.show(message: L("✓ 屏幕录制权限已生效，可以开始截图了"))
+            return
+        }
+
+        startPolling()
         if let targetPane = pane {
             openPane(targetPane)
         } else {
@@ -183,7 +203,6 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
         let screenOK = await ScreenCapturer.hasScreenCapturePermission()
         guard isSessionActive else { return }
         let axOK = AXIsProcessTrusted()
-        let wasScreenOK = lastScreenGranted
         let changed = (screenOK != lastScreenGranted || axOK != lastAXGranted)
         lastScreenGranted = screenOK
         lastAXGranted = axOK
@@ -193,17 +212,35 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
             // 引导窗每秒轮询一次，只在状态变化时记录，避免刷屏
             MSnipLog.info(.permission, "Permission state: screenRecording=\(screenOK ? "granted" : "missing") accessibility=\(axOK ? "granted" : "missing")")
             onPermissionChanged?()
-            if screenOK && axOK {
+        }
+        if screenOK && axOK {
+            closeAll()
+            ToastHUD.show(message: L("✓ 屏幕录制与辅助功能权限均已生效"))
+            return
+        }
+        if (settingsDock.isDockVisible || prefersAccessoryMode) && settingsDock.activePane == .screenRecording && screenOK {
+            closeAll()
+            ToastHUD.show(message: L("✓ 屏幕录制权限已生效，可以开始截图了"))
+            return
+        }
+        if (settingsDock.isDockVisible || prefersAccessoryMode) && settingsDock.activePane == .accessibility && axOK {
+            if openedSpecificPane {
                 closeAll()
-                ToastHUD.show(message: L("✓ 屏幕录制与辅助功能权限均已生效"))
-                return
+                ToastHUD.show(message: L("✓ 辅助功能权限已生效"))
+            } else {
+                prefersAccessoryMode = false
+                settingsDock.stopAndHide()
+                presentChecklistWindow()
             }
-            if !wasScreenOK && screenOK && (settingsDock.isDockVisible || prefersAccessoryMode) && settingsDock.activePane == .screenRecording {
+            return
+        }
+        // 若系统设置从未显露便已退出，在宽限期后主动结束跟踪，防止轮询定时器滞留
+        if prefersAccessoryMode,
+           ProcessInfo.processInfo.systemUptime - openPaneUptime >= 3.0,
+           NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").isEmpty {
+            if openedSpecificPane {
                 closeAll()
-                ToastHUD.show(message: L("✓ 屏幕录制权限已生效，可以开始截图了"))
-                return
-            }
-            if settingsDock.isDockVisible && settingsDock.activePane == .accessibility && axOK {
+            } else {
                 prefersAccessoryMode = false
                 settingsDock.stopAndHide()
                 presentChecklistWindow()
@@ -223,52 +260,69 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     }
 
     private func openPane(_ pane: PermissionPane) {
-        purgeStaleAdHocTCCIfNeeded(for: pane)
+        openPaneTask?.cancel()
+        openPaneUptime = ProcessInfo.processInfo.systemUptime
         prefersAccessoryMode = true
         panel?.orderOut(nil)
-        if let url = pane.settingsURL { NSWorkspace.shared.open(url) }
-        activateSystemSettings()
-        settingsDock.startTracking(for: pane)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.activateSystemSettings() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { [weak self] in
-            guard let self, self.isSessionActive, self.prefersAccessoryMode, !self.settingsDock.isDockVisible else { return }
-            self.prefersAccessoryMode = false
-            self.settingsDock.stopAndHide()
-            self.presentChecklistWindow()
+
+        openPaneTask = Task { @MainActor [weak self] in
+            guard let self, self.isSessionActive else { return }
+            // 先在真正缺少权限时才清理无证书 ad-hoc 僵尸记录，避免误删已生效但 CGPreflight 假阴性的录屏授权
+            let alreadyGranted: Bool
+            switch pane {
+            case .screenRecording: alreadyGranted = await ScreenCapturer.hasScreenCapturePermission()
+            case .accessibility:   alreadyGranted = AXIsProcessTrusted()
+            }
+            guard !Task.isCancelled, self.isSessionActive else { return }
+            if alreadyGranted {
+                self.onPermissionChanged?()
+                self.closeAll()
+                ToastHUD.show(message: pane == .screenRecording
+                    ? L("✓ 屏幕录制权限已生效，可以开始截图了")
+                    : L("✓ 辅助功能权限已生效"))
+                return
+            }
+
+            if let bundleID = Bundle.main.bundleIdentifier {
+                let bundlePath = Bundle.main.bundlePath
+                let tccService = (pane == .screenRecording) ? "ScreenCapture" : "Accessibility"
+                await Task.detached(priority: .userInitiated) {
+                    Self.purgeStaleAdHocTCCOffMain(bundlePath: bundlePath, bundleID: bundleID, tccService: tccService)
+                }.value
+            }
+            guard !Task.isCancelled, self.isSessionActive else { return }
+            self.openPaneUptime = ProcessInfo.processInfo.systemUptime
+            if let url = pane.settingsURL { NSWorkspace.shared.open(url) }
+            self.activateSystemSettings()
+            self.settingsDock.startTracking(for: pane)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.activateSystemSettings() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { [weak self] in
+                guard let self, self.isSessionActive, self.prefersAccessoryMode, !self.settingsDock.isDockVisible else { return }
+                let sysRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").isEmpty
+                guard !sysRunning else { return }
+                self.prefersAccessoryMode = false
+                self.settingsDock.stopAndHide()
+                if self.openedSpecificPane { self.closeAll() } else { self.presentChecklistWindow() }
+            }
         }
     }
 
-    /// 针对手动覆盖或 Homebrew 升级后的无证书 `ad-hoc` 包：若实测无权限，打开系统设置前按当前二进制 `CDHash` 仅清理一次旧版残留的假开启僵尸开关，
-    /// 确保系统设置列表干净、用户从底部拖动栏拖入一次即可成功写入新哈希。
-    private func purgeStaleAdHocTCCIfNeeded(for pane: PermissionPane) {
-        let isMissing: Bool
-        let tccService: String
-        switch pane {
-        case .screenRecording:
-            isMissing = !ScreenCapturer.runtimeVerifiedAccess && !CGPreflightScreenCaptureAccess()
-            tccService = "ScreenCapture"
-        case .accessibility:
-            isMissing = !AXIsProcessTrusted()
-            tccService = "Accessibility"
-        }
-        guard isMissing, let bundleID = Bundle.main.bundleIdentifier else { return }
-        let sigInfo = Self.readCodesignStderr(bundlePath: Bundle.main.bundlePath)
-        guard let cdHash = UpdateCheck.parseAdHocCDHash(codesignOutput: sigInfo) else { return }
-        let defaultsKey = "MSnipPurgedAdHocTCC_\(tccService)"
-        guard UserDefaults.standard.string(forKey: defaultsKey) != cdHash else { return }
-        UserDefaults.standard.set(cdHash, forKey: defaultsKey)
+    /// 针对手动覆盖或 Homebrew 升级后的无证书 `ad-hoc` 包：仅在实测无权限后，于后台清理旧版或副本残留的僵尸记录
+    private nonisolated static func purgeStaleAdHocTCCOffMain(bundlePath: String, bundleID: String, tccService: String) {
+        let sigInfo = readCodesignStderr(bundlePath: bundlePath)
+        guard UpdateCheck.isAdHocSigned(codesignOutput: sigInfo) else { return }
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
         proc.arguments = ["reset", tccService, bundleID]
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
-        try? proc.run()
+        do { try proc.run() } catch { return }
         proc.waitUntilExit()
-        MSnipLog.info(.permission, "Cleared stale ad-hoc TCC entry before onboarding: \(tccService)")
+        MSnipLog.info(.permission, "Reset stale ad-hoc TCC entry before onboarding: \(tccService) status=\(proc.terminationStatus)")
     }
 
-    private static func readCodesignStderr(bundlePath: String) -> String {
+    private nonisolated static func readCodesignStderr(bundlePath: String) -> String {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
         proc.arguments = ["-dvvv", bundlePath]
@@ -294,8 +348,11 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
 
     private func closeAll() {
         ToastHUD.dismissImmediate()
+        openPaneTask?.cancel()
+        openPaneTask = nil
         isSessionActive = false
         prefersAccessoryMode = false
+        openedSpecificPane = false
         pollTimer?.invalidate()
         pollTimer = nil
         settingsDock.stopAndHide()
@@ -310,8 +367,11 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
 
     func windowWillClose(_ notification: Notification) {
         if !(prefersAccessoryMode && settingsDock.isDockVisible) {
+            openPaneTask?.cancel()
+            openPaneTask = nil
             isSessionActive = false
             prefersAccessoryMode = false
+            openedSpecificPane = false
             pollTimer?.invalidate()
             pollTimer = nil
             settingsDock.stopAndHide()

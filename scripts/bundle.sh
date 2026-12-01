@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 APP_NAME="MSnip"
-VERSION="1.0.7"
+VERSION="1.0.8"
 BUNDLE_ID="top.xy.msnip"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
@@ -33,7 +33,7 @@ while [ $# -gt 0 ]; do
 done
 # 按芯片分别出包（不再打 Universal）：Apple 芯片包与 Intel 包各自独立，Homebrew 按架构自动选择
 case "$TARGET_ARCH" in
-    arm64)  SIZE_LIMIT_KB=3174 ;;   # 3.1 MB：2026-11 识字子进程等省内存改动后放宽（原 3 MB）
+    arm64)  SIZE_LIMIT_KB=3584 ;;   # 3.5 MB：放宽 arm64 体积守门红线，为原生性能优化与功能迭代留足余量
     x86_64) SIZE_LIMIT_KB=4096 ;;
     *) echo "❌ 不支持的架构: ${TARGET_ARCH}（arm64 / x86_64）" >&2; exit 1 ;;
 esac

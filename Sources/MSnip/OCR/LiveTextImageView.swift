@@ -134,6 +134,7 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
         view.isSupplementaryInterfaceHidden = true
         view.selectableItemsHighlighted = highlightBlocks
         view.setContentsRectNeedsUpdate()
+        view.window?.invalidateCursorRects(for: view)
     }
 
     /// 供桌面贴图窗 (`PinWindow`) 独立异步挂载实况文本图层
@@ -155,7 +156,9 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
         guard let ov = overlay, ov.analysis != nil else { return false }
         let localPt = ov.convert(windowPoint, from: nil)
         guard ov.bounds.contains(localPt) else { return false }
-        return ov.hasInteractiveItem(at: localPt)
+        // ImageAnalysisOverlayView.isFlipped 为 false，但 hasInteractiveItem(at:) / hasText(at:) 均按顶部原点坐标判定
+        let probePt = ov.isFlipped ? localPt : NSPoint(x: localPt.x, y: ov.bounds.height - localPt.y)
+        return ov.hasInteractiveItem(at: probePt) || ov.hasText(at: probePt)
     }
 
     func clearSelection() {
@@ -193,8 +196,10 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
         sparePinOverlays.append(view)
         discardSpares?.cancel()
         let work = DispatchWorkItem {
-            sparePinOverlays.removeAll()
-            discardSpares = nil
+            MainActor.assumeIsolated {
+                sparePinOverlays.removeAll()
+                discardSpares = nil
+            }
         }
         discardSpares = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: work)

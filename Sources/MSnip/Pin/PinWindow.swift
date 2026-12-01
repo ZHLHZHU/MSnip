@@ -154,7 +154,7 @@ final class PinWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-    override func becomeKey() { super.becomeKey(); pinContentView.isSelectedKey = true; syncGlowState() }
+    override func becomeKey() { super.becomeKey(); pinContentView.isSelectedKey = true; syncGlowState(); ensureLiveTextAnalyzedIfNeeded() }
     override func resignKey() { super.resignKey(); pinContentView.isSelectedKey = false; syncGlowState() }
 
     func syncGlowState() {
@@ -188,6 +188,7 @@ final class PinWindow: NSPanel {
             let hitEdge = PinResizeEdge.hitTest(point: cp, in: pinContentView.bounds, outerSlop: PinGlowContainerView.outerResizeReach)
             guard hitEdge != nil || pinContentView.bounds.contains(cp) else { return }
             if !isKeyWindow { makeKeyAndOrderFront(nil) }
+            ensureLiveTextAnalyzedIfNeeded()
             if event.modifierFlags.contains(.command) {
                 pinContentView.startPNGFileDrag(with: event, cgImage: currentCGImage, scaleFactor: imageScale); return
             }
@@ -199,7 +200,6 @@ final class PinWindow: NSPanel {
                 isDraggingWindow = false; super.sendEvent(event); return
             }
             pinContentView.liveTextView.clearSelection()
-            if event.clickCount == 2 { closePin(); return }
             isDraggingWindow = true
             dragMouseStart = NSEvent.mouseLocation
             dragOriginStart = imageScreenFrame.origin
@@ -365,7 +365,7 @@ extension PinWindow {
             }
         }
         liveTextDwellWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
     }
 
     func cancelPendingLiveTextDwell() {
@@ -470,8 +470,8 @@ extension PinWindow {
         editorCanvas = canvas
         toolbarPanel = panel
         panel.reposition(anchoringTo: imageScreenFrame, on: screen)
-        panel.orderFrontRegardless()
         makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
         makeFirstResponder(canvas)
         canvas.onDocStateChanged?()
     }
@@ -621,7 +621,7 @@ extension PinWindow {
         menu.addItem(withTitle: L("重置 100% 大小与不透明"), action: #selector(resetZoom), keyEquivalent: "0")
         menu.addItem(withTitle: L("切换半透明对照 (55%)"), action: #selector(toggleHalfOpacity), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: L("关闭此贴图 (Esc / 双击空白处)"), action: #selector(closePin), keyEquivalent: "")
+        menu.addItem(withTitle: L("关闭此贴图 (Esc)"), action: #selector(closePin), keyEquivalent: "")
         menu.addItem(withTitle: L("关闭全部贴图"), action: #selector(closeAllPins), keyEquivalent: "")
         for item in menu.items { item.target = self }
         return menu

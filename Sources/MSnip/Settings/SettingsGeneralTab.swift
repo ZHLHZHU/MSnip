@@ -176,6 +176,13 @@ extension TranslationSettingsWindow {
         saveDirPathLabel.stringValue = resolvedDir.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         saveDirPathLabel.toolTip = resolvedDir
 
+        refreshPermissionsRows()
+        refreshRecordingControlsUI(with: cfg)
+        refreshShortcutsPageUI(with: cfg)
+    }
+
+    func refreshPermissionsRows() {
+        guard screenPermRow != nil else { return }
         let scrOK = ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()
         screenPermRow.dotColor = scrOK ? GeekTheme.emerald : GeekTheme.amber
         screenPermRow.text = L("屏幕录制"); screenPermRow.detail = scrOK ? L("已授权") : ""
@@ -186,8 +193,14 @@ extension TranslationSettingsWindow {
         axPermRow.text = L("辅助功能"); axPermRow.detail = axOK ? L("已授权") : ""
         axPermBtn.isHidden = axOK
 
-        refreshRecordingControlsUI(with: cfg)
-        refreshShortcutsPageUI(with: cfg)
+        if !isRecordingHotKey && hotKeyEnableSwitch != nil {
+            let cfg = appConfigProvider?() ?? AppConfig()
+            if activeTab == .shortcuts {
+                refreshShortcutsPageUI(with: cfg)
+            } else {
+                _ = syncPriorityTakeoverStatus(with: cfg)
+            }
+        }
     }
 
     func chooseQuickSaveDirectory() {
