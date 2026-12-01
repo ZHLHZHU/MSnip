@@ -166,12 +166,12 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     private func startPolling() {
         pollTimer?.invalidate()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in await self?.refreshStatus() }
+            MainActor.assumeIsolated { self?.refreshStatus() }
         }
     }
 
-    private func refreshStatus() async {
-        let screenOK = await ScreenCapturer.hasScreenCapturePermission()
+    private func refreshStatus() {
+        let screenOK = ScreenCapturer.hasScreenCapturePermission()
         let axOK = AXIsProcessTrusted()
         let changed = (screenOK != lastScreenGranted || axOK != lastAXGranted)
         lastScreenGranted = screenOK
@@ -187,11 +187,12 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
                 ToastHUD.show(message: L("✓ 屏幕录制与辅助功能权限均已生效"))
                 return
             }
-            let completedActivePane = settingsDock.isDockVisible && (
-                (settingsDock.activePane == .screenRecording && screenOK) ||
-                (settingsDock.activePane == .accessibility && axOK)
-            )
-            if completedActivePane {
+            if settingsDock.isDockVisible && settingsDock.activePane == .screenRecording && screenOK {
+                closeAll()
+                ToastHUD.show(message: L("✓ 屏幕录制权限已生效，可以开始截图了"))
+                return
+            }
+            if settingsDock.isDockVisible && settingsDock.activePane == .accessibility && axOK {
                 prefersAccessoryMode = false
                 settingsDock.stopAndHide()
                 presentChecklistWindow()
@@ -568,13 +569,20 @@ extension PermissionGuideController {
 }
 #endif
 
-/// 退出当前进程并在 0.35 秒后由 `open` 重新拉起本应用（授权生效、切换界面语言等需要重启的场景共用）
+/// 等待当前进程完全退出后由 `open` 重新拉起本应用（授权生效、切换语言、应用内自更新共用，避免与单实例检查竞态）
 @MainActor
 enum MSnipRelauncher {
     static func relaunch() {
+        let pid = ProcessInfo.processInfo.processIdentifier
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/sh")
-        proc.arguments = ["-c", "sleep 0.35 && open \"$1\"", "--", Bundle.main.bundlePath]
+        proc.arguments = [
+            "-c",
+            "i=0; while kill -0 \"$2\" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done; open \"$1\"",
+            "--",
+            Bundle.main.bundlePath,
+            "\(pid)"
+        ]
         try? proc.run()
         NSApp.terminate(nil)
     }

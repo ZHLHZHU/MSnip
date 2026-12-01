@@ -43,4 +43,72 @@ func testUpdateCheck() {
     check(!UpdateCheck.isDue(lastCheck: now.addingTimeInterval(-3600), now: now), "1 小时前刚查过不应再查")
     check(UpdateCheck.isDue(lastCheck: now.addingTimeInterval(-25 * 3600), now: now), "超过 24 小时应再查")
     check(UpdateCheck.isDue(lastCheck: now.addingTimeInterval(3600), now: now), "上次检查时间在未来（时间回拨）应立即检查")
+
+    // 5) 安装包资产解析与安全边界（架构匹配、可信下载地址、64 位 SHA-256 摘要）
+    let armSha = String(repeating: "a", count: 64)
+    let x64Sha = String(repeating: "b", count: 64)
+    let withAssets = json([
+        "tag_name": "v1.2.0",
+        "html_url": "https://github.com/xy-tuoren/MSnip/releases/tag/v1.2.0",
+        "assets": [
+            [
+                "name": "MSnip-v1.2.0-macOS-arm64.zip",
+                "browser_download_url": "https://github.com/xy-tuoren/MSnip/releases/download/v1.2.0/MSnip-v1.2.0-macOS-arm64.zip",
+                "digest": "sha256:\(armSha.uppercased())",
+                "size": 1_555_975
+            ],
+            [
+                "name": "MSnip-v1.2.0-macOS-x86_64.zip",
+                "browser_download_url": "https://github.com/xy-tuoren/MSnip/releases/download/v1.2.0/MSnip-v1.2.0-macOS-x86_64.zip",
+                "digest": "sha256:\(x64Sha)",
+                "size": 1_844_198
+            ]
+        ]
+    ])
+    let parsedArm = UpdateCheck.parseLatestRelease(withAssets, arch: "arm64")
+    check(parsedArm?.asset?.name == "MSnip-v1.2.0-macOS-arm64.zip" && parsedArm?.asset?.sha256 == armSha && parsedArm?.asset?.size == 1_555_975,
+          "应按 arm64 匹配对应安装包并规范化小写 SHA-256")
+    let parsedX64 = UpdateCheck.parseLatestRelease(withAssets, arch: "x86_64")
+    check(parsedX64?.asset?.name == "MSnip-v1.2.0-macOS-x86_64.zip" && parsedX64?.asset?.sha256 == x64Sha,
+          "应按 x86_64 匹配对应安装包")
+
+    let badAssetHost = json([
+        "tag_name": "v1.2.0",
+        "assets": [[
+            "name": "MSnip-v1.2.0-macOS-arm64.zip",
+            "browser_download_url": "https://evil.example/MSnip-v1.2.0-macOS-arm64.zip",
+            "digest": "sha256:\(armSha)"
+        ]]
+    ])
+    check(UpdateCheck.parseLatestRelease(badAssetHost, arch: "arm64")?.asset == nil, "不可信主机的安装包下载链接必须被拒绝")
+
+    let badDigest = json([
+        "tag_name": "v1.2.0",
+        "assets": [[
+            "name": "MSnip-v1.2.0-macOS-arm64.zip",
+            "browser_download_url": "https://github.com/xy-tuoren/MSnip/releases/download/v1.2.0/MSnip-v1.2.0-macOS-arm64.zip",
+            "digest": "sha256:short"
+        ]]
+    ])
+    check(UpdateCheck.parseLatestRelease(badDigest, arch: "arm64")?.asset == nil, "缺少合法 64 位 SHA-256 摘要时必须拒绝自动安装")
+
+    // 6) 原地替换路径校验、Team ID 解析与 Mach-O 架构魔数校验
+    check(UpdateCheck.isSelfReplaceable(bundlePath: "/Applications/MSnip.app"), "/Applications/MSnip.app 应允许原地替换")
+    check(UpdateCheck.isSelfReplaceable(bundlePath: "/Users/xy/Applications/MSnip.app"), "用户目录 Applications 应允许原地替换")
+    check(!UpdateCheck.isSelfReplaceable(bundlePath: "/private/var/folders/xx/AppTranslocation/123/d/MSnip.app"), "App Translocation 路径应拒绝原地替换")
+    check(!UpdateCheck.isSelfReplaceable(bundlePath: "/Volumes/MSnip/MSnip.app"), "挂载卷路径应拒绝原地替换")
+    check(!UpdateCheck.isSelfReplaceable(bundlePath: "/Users/xy/code/MSnip/.build/debug/MSnip"), "非 .app 开发二进制应拒绝原地替换")
+
+    check(UpdateCheck.parseTeamIdentifier(codesignOutput: "Format=app bundle\nTeamIdentifier=ABC1234567\n") == "ABC1234567", "应提取 Developer ID TeamIdentifier")
+    check(UpdateCheck.parseTeamIdentifier(codesignOutput: "Signature=adhoc\nTeamIdentifier=not set\n") == nil, "ad-hoc / 本地签名 not set 应返回 nil")
+    check(UpdateCheck.isAdHocSigned(codesignOutput: "Format=app bundle\nSignature=adhoc\nTeamIdentifier=not set\n"), "应识别 ad-hoc 签名")
+    check(!UpdateCheck.isAdHocSigned(codesignOutput: "Authority=Developer ID Application: Foo\nTeamIdentifier=ABC1234567\n"), "Developer ID 不应判为 ad-hoc")
+    check(!UpdateCheck.isAdHocSigned(codesignOutput: "Authority=MSnip Local Signer\nTeamIdentifier=not set\n"), "本地证书签名不应判为 ad-hoc")
+
+    let armHeader = Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01])
+    let x64Header = Data([0xCF, 0xFA, 0xED, 0xFE, 0x07, 0x00, 0x00, 0x01])
+    check(UpdateCheck.matchesMachOArchitecture(headerData: armHeader, arch: "arm64"), "应识别 arm64 64 位 Mach-O 头")
+    check(!UpdateCheck.matchesMachOArchitecture(headerData: x64Header, arch: "arm64"), "arm64 不应接受 x86_64 二进制")
+    check(UpdateCheck.matchesMachOArchitecture(headerData: x64Header, arch: "x86_64"), "应识别 x86_64 64 位 Mach-O 头")
+    check(!UpdateCheck.matchesMachOArchitecture(headerData: Data([0x00, 0x01]), arch: "arm64"), "截断数据应校验失败")
 }

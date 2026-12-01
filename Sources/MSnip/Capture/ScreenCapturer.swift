@@ -91,18 +91,11 @@ enum ScreenCapturer {
         }
     }
 
+    /// 纯静默检查屏幕录制权限（绝不调用会触发 macOS 系统授权弹窗的 `SCShareableContent` / `CGRequestScreenCaptureAccess`）
     @MainActor
-    static func hasScreenCapturePermission() async -> Bool {
+    static func hasScreenCapturePermission() -> Bool {
         if runtimeVerifiedAccess || CGPreflightScreenCaptureAccess() {
             runtimeVerifiedAccess = true
-            return true
-        }
-        if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-           !content.displays.isEmpty {
-            runtimeVerifiedAccess = true
-            for d in content.displays {
-                cachedDisplayFilters[d.displayID] = SCContentFilter(display: d, excludingWindows: [])
-            }
             return true
         }
         return false

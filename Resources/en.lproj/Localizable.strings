@@ -492,6 +492,10 @@
 "完成" = "Done";
 "点击允许后，从系统设置底部将图标拖入列表" = "Click Allow, then drag MSnip into the list";
 "✓ 屏幕录制与辅助功能权限均已生效" = "✓ Screen Recording and Accessibility are both enabled";
+"✓ 屏幕录制权限已生效，可以开始截图了" = "✓ Screen Recording is enabled — ready to capture";
+"MSnip 需要「屏幕录制」权限才能截图" = "MSnip needs Screen Recording permission to capture";
+"点击右侧按钮前往授权，或稍后在菜单栏开启" = "Click the button to grant access, or enable it later from the menu bar";
+"前往授权 ›" = "Grant Access ›";
 "✓ 已开启" = "✓ On";
 "允许" = "Allow";
 
@@ -499,7 +503,7 @@
 "返回权限列表" = "Back to permissions";
 "关闭提示" = "Close";
 "拖入上方列表开启" = "Drag into the list above to enable ";
-"（若列表中已有 MSnip，请先关再开开关）" = " (if MSnip is already listed, turn its switch off and on again)";
+"（若已有 MSnip 请先点「-」移除再重加）" = " (if already listed, click \"-\" to remove it first)";
 
 /* MSnipCore/CommandAndShelfModels.swift */
 "原位划词" = "In Place";
@@ -1535,13 +1539,29 @@
 "MSnip %@ 已发布" = "MSnip %@ is available";
 "当前版本 %@" = "You have version %@";
 "查看更新 ›" = "View Update ›";
+"立即更新 ›" = "Update Now ›";
 "已复制更新命令，粘贴到终端运行" = "Copied the update command. Paste it into Terminal to run it";
 "正在检查更新…" = "Checking for updates…";
 "✓ 已是最新版本（%@）" = "✓ You're up to date (%@)";
 "检查更新失败，请检查网络后重试" = "Couldn't check for updates. Check your connection and try again";
 "更新到 %@…" = "Update to %@…";
 "打开发布页并复制升级命令 %@" = "Open the release page and copy the upgrade command %@";
+"自动下载校验并重启更新到 %@" = "Download, verify, and restart to update to %@";
 "打开发布页下载新版本" = "Open the release page to download the new version";
+"正在下载更新，请稍候…" = "Downloading update, please wait…";
+"当前安装位置无法自动覆盖，已打开发布页" = "Can't overwrite the current install location automatically; opened the release page";
+"正在下载 MSnip %@…" = "Downloading MSnip %@…";
+"完成后将自动校验并重启" = "Will verify and relaunch automatically once finished";
+"✓ 更新已就绪，正在重启 MSnip…" = "✓ Update ready, relaunching MSnip…";
+"下载超时或网络中断" = "Download timed out or connection interrupted";
+"自动更新失败：%@" = "Auto-update failed: %@";
+"打开发布页 ›" = "Open Releases ›";
+"下载失败，请检查网络" = "Download failed, please check your connection";
+"安装包完整性校验未通过" = "Package integrity verification failed";
+"安装包解压失败" = "Failed to extract the update package";
+"安装包版本或架构校验失败" = "Package version or architecture mismatch";
+"安装包签名校验未通过" = "Package code signature verification failed";
+"替换应用失败，请确认权限" = "Failed to replace the app, check folder permissions";
 
 /* MSnip/Settings/GeekSettingsTheme.swift: brand version & updates */
 "点击检查更新" = "Click to check for updates";

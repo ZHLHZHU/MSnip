@@ -1,9 +1,11 @@
 import AppKit
+import CryptoKit
 import Foundation
 import MSnipCore
 
-/// 检查更新：每次打开设置面板（或点击设置窗左上角版本号）时向 GitHub 查询最新正式版；平时后台不主动联网。
-/// 只读取公开的发布信息，请求里除 MSnip 版本号（User-Agent）外不带任何数据；开发构建（读不到版本号）不联网。
+/// 检查更新与应用内一键更新：
+/// - 仅在打开设置面板（或点击设置窗左上角版本号）时向 GitHub 查询最新正式版，平时后台不联网；
+/// - 非 Homebrew 且安装路径可写时，点击更新直接在应用内下载当前芯片安装包，完成 SHA-256 / 签名 / 架构校验后原子替换并重启，免去手动下载与 `xattr`。
 @MainActor
 final class UpdateChecker {
     enum Outcome {
@@ -14,6 +16,7 @@ final class UpdateChecker {
 
     /// 已知可用的新版本（启动时从上次检查结果恢复）；变化时回调 onAvailabilityChanged 同步菜单与设置窗顶栏
     private(set) var available: ReleaseInfo?
+    private(set) var isInstalling = false
     var onAvailabilityChanged: (() -> Void)?
 
     let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
@@ -24,10 +27,14 @@ final class UpdateChecker {
     private enum Key {
         static let latestVersion = "MSnipUpdateLatestVersion"
         static let latestPage = "MSnipUpdateLatestPage"
+        static let latestAssetName = "MSnipUpdateLatestAssetName"
+        static let latestAssetURL = "MSnipUpdateLatestAssetURL"
+        static let latestAssetSHA256 = "MSnipUpdateLatestAssetSHA256"
+        static let latestAssetSize = "MSnipUpdateLatestAssetSize"
         static let etag = "MSnipUpdateETag"
     }
 
-    /// 用 Homebrew 安装的，更新时提示 `brew upgrade` 而不是让用户手动下载覆盖
+    /// 用 Homebrew 安装的，更新时提示 `brew upgrade` 而不是绕过 Cask 覆盖应用
     static var installedViaHomebrew: Bool {
         ["/opt/homebrew/Caskroom/msnip", "/usr/local/Caskroom/msnip"].contains { FileManager.default.fileExists(atPath: $0) }
     }
@@ -44,6 +51,15 @@ final class UpdateChecker {
         check(userInitiated: false)
     }
 
+    func canInstallInPlace(for release: ReleaseInfo) -> Bool {
+        guard !Self.installedViaHomebrew, currentVersion != nil, release.asset != nil else { return false }
+        let appURL = Bundle.main.bundleURL
+        guard UpdateCheck.isSelfReplaceable(bundlePath: appURL.path) else { return false }
+        let fm = FileManager.default
+        return fm.isWritableFile(atPath: appURL.path)
+            && fm.isWritableFile(atPath: appURL.deletingLastPathComponent().path)
+    }
+
     func check(userInitiated: Bool, completion: ((Outcome) -> Void)? = nil) {
         if let completion { pendingCompletions.append(completion) }
         guard !isChecking else { return }
@@ -54,7 +70,8 @@ final class UpdateChecker {
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("MSnip/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         let cached = cachedRelease()
-        if cached != nil, let etag = defaults.string(forKey: Key.etag), !etag.isEmpty {
+        // 仅当缓存里已存有安装包资产信息时才复用 ETag，确保老版本升级后能补全 SHA-256 与直链
+        if cached?.asset != nil, let etag = defaults.string(forKey: Key.etag), !etag.isEmpty {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
         let session = URLSession(configuration: .ephemeral)
@@ -76,7 +93,7 @@ final class UpdateChecker {
                     MSnipLog.info(.app, "Update check: latest=\(release.version) installed=\(currentVersion)")
                 } else if status == 404 {
                     clearCache = true
-                    outcome = .upToDate // 仓库还没有正式发布
+                    outcome = .upToDate
                 } else {
                     MSnipLog.warning(.app, "Update check failed: HTTP \(status)")
                 }
@@ -88,15 +105,238 @@ final class UpdateChecker {
         }
     }
 
+    /// 统一更新入口：直接下载版可写时执行应用内一键更新，Homebrew 或受限路径自动回退发布页
+    func performUpdate(for target: ReleaseInfo? = nil) {
+        let release = target ?? available
+        if Self.installedViaHomebrew {
+            openReleasePage()
+            return
+        }
+        guard let release else {
+            openReleasePage()
+            return
+        }
+        if isInstalling {
+            ToastHUD.show(message: L("正在下载更新，请稍候…"))
+            return
+        }
+        guard let asset = release.asset else {
+            openReleasePage()
+            return
+        }
+        guard canInstallInPlace(for: release) else {
+            ToastHUD.show(message: L("当前安装位置无法自动覆盖，已打开发布页"))
+            openReleasePage()
+            return
+        }
+        installInPlace(release: release, asset: asset)
+    }
+
+    /// 打开发布页；Homebrew 安装的同时把升级命令复制到剪贴板
+    func openReleasePage() {
+        if Self.installedViaHomebrew {
+            ClipboardAndSave.copyText(Self.homebrewUpgradeCommand)
+            ToastHUD.show(message: L("已复制更新命令，粘贴到终端运行"), subtitle: Self.homebrewUpgradeCommand)
+        }
+        NSWorkspace.shared.open(available?.pageURL ?? UpdateCheck.releasesPage)
+    }
+
+    // MARK: - In-App Download, Verify & Atomic Replace
+
+    private func installInPlace(release: ReleaseInfo, asset: ReleaseAsset) {
+        isInstalling = true
+        ToastHUD.show(
+            message: L("正在下载 MSnip %@…", release.version.description),
+            subtitle: L("完成后将自动校验并重启")
+        )
+        let targetAppURL = Bundle.main.bundleURL
+        let verStr = currentVersion ?? "0"
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 120
+        let session = URLSession(configuration: cfg)
+
+        Task { @MainActor [weak self] in
+            defer {
+                session.finishTasksAndInvalidate()
+                self?.isInstalling = false
+            }
+            let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("msnip-upd-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: stageDir) }
+            do {
+                try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                var req = URLRequest(url: asset.downloadURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+                req.setValue("MSnip/\(verStr)", forHTTPHeaderField: "User-Agent")
+                let (downloadedURL, response) = try await session.download(for: req)
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      response.url?.scheme == "https" else {
+                    throw UpdateInstallError.downloadFailed
+                }
+                let zipURL = stageDir.appendingPathComponent("update.zip")
+                try FileManager.default.moveItem(at: downloadedURL, to: zipURL)
+
+                try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        do {
+                            try Self.verifyAndReplaceApp(
+                                zipURL: zipURL,
+                                stageDir: stageDir,
+                                expectedVersion: release.version,
+                                expectedSHA256: asset.sha256,
+                                targetAppURL: targetAppURL
+                            )
+                            cont.resume()
+                        } catch {
+                            cont.resume(throwing: error)
+                        }
+                    }
+                }
+
+                MSnipLog.info(.app, "In-app update installed: \(release.version)")
+                self?.clearCachedRelease()
+                self?.setAvailable(nil)
+                ToastHUD.show(message: L("✓ 更新已就绪，正在重启 MSnip…"))
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    MSnipRelauncher.relaunch()
+                }
+            } catch {
+                let reason = (error as? UpdateInstallError)?.userMessage ?? L("下载超时或网络中断")
+                let tag = (error as? UpdateInstallError)?.logTag ?? "net-\((error as? URLError)?.code.rawValue ?? -1)"
+                MSnipLog.warning(.app, "In-app update failed: \(tag)")
+                ToastHUD.show(
+                    message: L("自动更新失败：%@", reason),
+                    actionTitle: L("打开发布页 ›")
+                ) { [weak self] in self?.openReleasePage() }
+            }
+        }
+    }
+
+    nonisolated static func verifyAndReplaceApp(
+        zipURL: URL,
+        stageDir: URL,
+        expectedVersion: AppVersion,
+        expectedSHA256: String,
+        targetAppURL: URL
+    ) throws {
+        let fm = FileManager.default
+        let attrs = try? fm.attributesOfItem(atPath: zipURL.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        guard size > 0, size <= 64 * 1024 * 1024 else { throw UpdateInstallError.checksumMismatch }
+
+        // 1) SHA-256 完整性校验（分块流式计算）
+        let actualSHA = try sha256Hex(of: zipURL)
+        guard actualSHA == expectedSHA256 else { throw UpdateInstallError.checksumMismatch }
+
+        // 2) 使用系统 ditto 无 shell 解压至私有临时目录
+        let extractDir = stageDir.appendingPathComponent("extract", isDirectory: true)
+        try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
+        guard runTool("/usr/bin/ditto", ["-xk", zipURL.path, extractDir.path]).status == 0 else {
+            throw UpdateInstallError.extractFailed
+        }
+
+        // 3) 核验包身份、版本号、目标芯片架构与代码签名
+        let stagedAppURL = extractDir.appendingPathComponent("MSnip.app", isDirectory: true)
+        let plistURL = stagedAppURL.appendingPathComponent("Contents/Info.plist")
+        let binURL = stagedAppURL.appendingPathComponent("Contents/MacOS/MSnip")
+        guard let plistData = try? Data(contentsOf: plistURL),
+              let plist = (try? PropertyListSerialization.propertyList(from: plistData, format: nil)) as? [String: Any],
+              plist["CFBundleIdentifier"] as? String == "top.xy.msnip",
+              let rawVer = plist["CFBundleShortVersionString"] as? String,
+              AppVersion(rawVer) == expectedVersion,
+              let binHandle = try? FileHandle(forReadingFrom: binURL) else {
+            throw UpdateInstallError.invalidPackage
+        }
+        let headerData = binHandle.readData(ofLength: 8)
+        binHandle.closeFile()
+        guard UpdateCheck.matchesMachOArchitecture(headerData: headerData) else {
+            throw UpdateInstallError.invalidPackage
+        }
+        guard runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", stagedAppURL.path]).status == 0 else {
+            throw UpdateInstallError.invalidSignature
+        }
+        // 若当前已安装的是 Developer ID 签名包，强制要求新版具备相同 Team ID，防止签名降级
+        let currentCodeInfo = runTool("/usr/bin/codesign", ["-dv", targetAppURL.path]).stderr
+        let stagedCodeInfo = runTool("/usr/bin/codesign", ["-dv", stagedAppURL.path]).stderr
+        if let currentTeam = UpdateCheck.parseTeamIdentifier(codesignOutput: currentCodeInfo) {
+            guard UpdateCheck.parseTeamIdentifier(codesignOutput: stagedCodeInfo) == currentTeam else {
+                throw UpdateInstallError.invalidSignature
+            }
+        }
+
+        // 4) 原子替换目标 .app（失败自动保留原版）
+        do {
+            _ = try fm.replaceItemAt(
+                targetAppURL,
+                withItemAt: stagedAppURL,
+                backupItemName: "MSnip.app.update-backup",
+                options: .usingNewMetadataOnly
+            )
+        } catch {
+            throw UpdateInstallError.replaceFailed
+        }
+        try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: targetAppURL.path)
+
+        // 若替换后为无证书 ad-hoc 签名，旧 CDHash 在系统设置里的授权记录已失效；顺手清掉僵尸记录避免出现「假开启开关」
+        if UpdateCheck.isAdHocSigned(codesignOutput: stagedCodeInfo) {
+            _ = runTool("/usr/bin/tccutil", ["reset", "ScreenCapture", "top.xy.msnip"])
+            _ = runTool("/usr/bin/tccutil", ["reset", "Accessibility", "top.xy.msnip"])
+        }
+    }
+
+    private nonisolated static func sha256Hex(of fileURL: URL) throws -> String {
+        let fh = try FileHandle(forReadingFrom: fileURL)
+        defer { fh.closeFile() }
+        var hasher = SHA256()
+        while true {
+            let chunk = fh.readData(ofLength: 262_144)
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        let digest = hasher.finalize()
+        let hexChars = Array("0123456789abcdef".utf8)
+        var out: [UInt8] = []
+        out.reserveCapacity(64)
+        for byte in digest {
+            out.append(hexChars[Int(byte >> 4)])
+            out.append(hexChars[Int(byte & 0x0F)])
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    private nonisolated static func runTool(_ path: String, _ args: [String]) -> (status: Int32, stderr: String) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: path)
+        proc.arguments = args
+        let errPipe = Pipe()
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = errPipe
+        do {
+            try proc.run()
+        } catch {
+            return (-1, "")
+        }
+        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        return (proc.terminationStatus, String(decoding: errData, as: UTF8.self))
+    }
+
+    // MARK: - Cache & State
+
     private func finish(_ outcome: Outcome, parsedRelease: ReleaseInfo? = nil, newETag: String? = nil, clearCache: Bool = false) {
         isChecking = false
         if clearCache {
-            defaults.removeObject(forKey: Key.latestVersion)
-            defaults.removeObject(forKey: Key.latestPage)
-            defaults.removeObject(forKey: Key.etag)
+            clearCachedRelease()
         } else if let parsedRelease {
             defaults.set(parsedRelease.version.description, forKey: Key.latestVersion)
             defaults.set(parsedRelease.pageURL.absoluteString, forKey: Key.latestPage)
+            if let asset = parsedRelease.asset {
+                defaults.set(asset.name, forKey: Key.latestAssetName)
+                defaults.set(asset.downloadURL.absoluteString, forKey: Key.latestAssetURL)
+                defaults.set(asset.sha256, forKey: Key.latestAssetSHA256)
+                defaults.set(asset.size, forKey: Key.latestAssetSize)
+            } else {
+                clearCachedAsset()
+            }
             if let newETag, !newETag.isEmpty {
                 defaults.set(newETag, forKey: Key.etag)
             } else {
@@ -104,22 +344,41 @@ final class UpdateChecker {
             }
         }
         switch outcome {
-        case .available(let release):
-            setAvailable(release)
-        case .upToDate:
-            setAvailable(nil)
-        case .failed:
-            break
+        case .available(let release): setAvailable(release)
+        case .upToDate:               setAvailable(nil)
+        case .failed:                 break
         }
         let completions = pendingCompletions
         pendingCompletions = []
         completions.forEach { $0(outcome) }
     }
 
+    private func clearCachedAsset() {
+        defaults.removeObject(forKey: Key.latestAssetName)
+        defaults.removeObject(forKey: Key.latestAssetURL)
+        defaults.removeObject(forKey: Key.latestAssetSHA256)
+        defaults.removeObject(forKey: Key.latestAssetSize)
+    }
+
+    private func clearCachedRelease() {
+        defaults.removeObject(forKey: Key.latestVersion)
+        defaults.removeObject(forKey: Key.latestPage)
+        defaults.removeObject(forKey: Key.etag)
+        clearCachedAsset()
+    }
+
     private func cachedRelease() -> ReleaseInfo? {
         guard let raw = defaults.string(forKey: Key.latestVersion), let version = AppVersion(raw) else { return nil }
         let page = defaults.string(forKey: Key.latestPage).flatMap(URL.init(string:)).flatMap { UpdateCheck.isTrustedReleasePage($0) ? $0 : nil }
-        return ReleaseInfo(version: version, pageURL: page ?? UpdateCheck.releasesPage)
+        var asset: ReleaseAsset?
+        if let name = defaults.string(forKey: Key.latestAssetName),
+           let rawURL = defaults.string(forKey: Key.latestAssetURL),
+           let url = URL(string: rawURL), UpdateCheck.isTrustedAssetURL(url),
+           let sha = defaults.string(forKey: Key.latestAssetSHA256), sha.count == 64 {
+            let size = (defaults.object(forKey: Key.latestAssetSize) as? NSNumber)?.int64Value ?? 0
+            asset = ReleaseAsset(name: name, downloadURL: url, sha256: sha, size: size)
+        }
+        return ReleaseInfo(version: version, pageURL: page ?? UpdateCheck.releasesPage, asset: asset)
     }
 
     private func restoreLastResult() {
@@ -132,13 +391,35 @@ final class UpdateChecker {
         available = release
         onAvailabilityChanged?()
     }
+}
 
-    /// 打开发布页；Homebrew 安装的同时把升级命令复制到剪贴板
-    func openReleasePage() {
-        if Self.installedViaHomebrew {
-            ClipboardAndSave.copyText(Self.homebrewUpgradeCommand)
-            ToastHUD.show(message: L("已复制更新命令，粘贴到终端运行"), subtitle: Self.homebrewUpgradeCommand)
+private enum UpdateInstallError: Error {
+    case downloadFailed
+    case checksumMismatch
+    case extractFailed
+    case invalidPackage
+    case invalidSignature
+    case replaceFailed
+
+    var logTag: String {
+        switch self {
+        case .downloadFailed:   return "download"
+        case .checksumMismatch: return "sha256"
+        case .extractFailed:    return "extract"
+        case .invalidPackage:   return "package"
+        case .invalidSignature: return "codesign"
+        case .replaceFailed:    return "replace"
         }
-        NSWorkspace.shared.open(available?.pageURL ?? UpdateCheck.releasesPage)
+    }
+
+    var userMessage: String {
+        switch self {
+        case .downloadFailed:   return L("下载失败，请检查网络")
+        case .checksumMismatch: return L("安装包完整性校验未通过")
+        case .extractFailed:    return L("安装包解压失败")
+        case .invalidPackage:   return L("安装包版本或架构校验失败")
+        case .invalidSignature: return L("安装包签名校验未通过")
+        case .replaceFailed:    return L("替换应用失败，请确认权限")
+        }
     }
 }

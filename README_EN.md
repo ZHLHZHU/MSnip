@@ -50,7 +50,7 @@ Download from [Releases](https://github.com/xy-tuoren/MSnip/releases/latest) (ch
 - `MSnip-v*-macOS-arm64.zip`: Apple silicon (M1 and later, ~1.5 MB zip / ~3 MB unpacked)
 - `MSnip-v*-macOS-x86_64.zip`: Intel Macs (~1.7 MB zip / 3.8 MB unpacked)
 
-Unzip and drag into Applications. Because the app is not notarized by Apple yet, if macOS says it is damaged or from an unidentified developer on first launch, run `xattr -cr /Applications/MSnip.app` once.
+Unzip and drag into Applications. Because the app is not notarized by Apple yet, if macOS says it is damaged or from an unidentified developer on first launch, run `xattr -cr /Applications/MSnip.app` once. Future updates can be installed directly in-app with one click from the menu bar or Settings (with SHA-256 and signature verification), without re-downloading in a browser or running `xattr` again.
 
 > [!IMPORTANT]
 > The only official sources are GitHub Releases and Homebrew. MSnip is free for personal use; if you paid for it anywhere, ask the seller for a refund.
@@ -303,7 +303,7 @@ It never uploads screenshots or collects data. MSnip has no account and no analy
 
 - when you configure a cloud translation, OCR or math service in Settings › Services and use it, requests go straight to the endpoint you entered;
 - when you open the math result window, it downloads a pinned, integrity-checked KaTeX script from jsDelivr to typeset formulas, without uploading anything; offline, it falls back to built-in MathML;
-- to check for updates: only when you open Settings (or click the version badge at the top left of Settings) does it read the latest public version number from GitHub, sending nothing but the MSnip version — no background polling while idle in the menu bar. When a new version is out, the top-left version badge lights up and "Update to …" appears at the top of the menu.
+- to check for and install updates: only when you open Settings (or click the version badge at the top left of Settings) does it read the latest public version number from GitHub, sending nothing but the MSnip version — no background polling while idle in the menu bar. When a new version is out, the top-left version badge lights up and "Update to …" appears at the top of the menu; only when you explicitly click Update does it download the matching architecture zip from GitHub Releases, verify its SHA-256 digest and code signature locally, replace the app, and relaunch (Homebrew installs continue to use `brew upgrade --cask msnip`).
 
 To help with troubleshooting, MSnip keeps a local event and error-code log in `~/Library/Logs/MSnip` (no screenshots, recognized or translated text, keys or endpoints; about 1 MB at most). It only leaves your Mac if you click Copy Diagnostics in Settings › General.
 

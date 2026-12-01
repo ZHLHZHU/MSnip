@@ -86,15 +86,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.openShortcutsSettings()
             }
         }
-        // 启动期仅做轻量权限探测，不在空载时提前拉起 ScreenCaptureKit / Metal 图形池以压低常驻内存
-        Task { @MainActor [weak self] in
-            let ok = await ScreenCapturer.hasScreenCapturePermission()
-            let axOK = RegionDetector.checkAccessibilityPermission(prompt: false)
-            MSnipLog.info(.permission, "Launch permissions: screenRecording=\(ok ? "granted" : "missing") accessibility=\(axOK ? "granted" : "missing")")
-            guard let self else { return }
-            self.rebuildMenu()
-            if !ok {
-                self.permissionGuide.show(opening: .screenRecording)
+        // 启动期仅做纯静默权限探测：绝不触发系统弹窗、也不自动抢焦点打开「系统设置」；
+        // 缺少录屏权限时只在菜单栏顶部显示提醒并弹出轻提示，真正触发截图或点击提示时再按需进入授权引导。
+        let ok = ScreenCapturer.hasScreenCapturePermission()
+        let axOK = RegionDetector.checkAccessibilityPermission(prompt: false)
+        MSnipLog.info(.permission, "Launch permissions: screenRecording=\(ok ? "granted" : "missing") accessibility=\(axOK ? "granted" : "missing")")
+        rebuildMenu()
+        if !ok {
+            ToastHUD.show(
+                message: L("MSnip 需要「屏幕录制」权限才能截图"),
+                subtitle: L("点击右侧按钮前往授权，或稍后在菜单栏开启"),
+                actionTitle: L("前往授权 ›")
+            ) { [weak self] in
+                self?.permissionGuide.show(opening: .screenRecording)
             }
         }
     }
@@ -118,8 +122,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let installed = self.updateChecker.currentVersion ?? "-"
             switch outcome {
             case .available(let release):
+                let actionTitle = self.updateChecker.canInstallInPlace(for: release) ? L("立即更新 ›") : L("查看更新 ›")
                 ToastHUD.show(message: L("MSnip %@ 已发布", release.version.description), subtitle: L("当前版本 %@", installed),
-                              actionTitle: L("查看更新 ›")) { [weak self] in self?.updateChecker.openReleasePage() }
+                              actionTitle: actionTitle) { [weak self] in self?.updateChecker.performUpdate(for: release) }
             case .upToDate:
                 ToastHUD.show(message: L("✓ 已是最新版本（%@）", installed))
             case .failed:

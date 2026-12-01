@@ -11,8 +11,8 @@ DEST_APP="/Applications/$APP_NAME.app"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 if [ "${1:-}" = "--rebuild" ] || [ ! -d "$SRC_APP" ]; then
-    echo "==> 构建最新 Release 应用包..."
-    bash "$ROOT_DIR/scripts/bundle.sh"
+    echo "==> 构建最新本机 Release 应用包..."
+    bash "$ROOT_DIR/scripts/bundle.sh" --local-cert
 fi
 
 OLD_CDHASH=""
