@@ -227,6 +227,13 @@ extension OverlayView {
         let screenPt = NSEvent.mouseLocation
         let sf = snapshot.screen.frame
         if sf.contains(screenPt) {
+            if !snapshot.isSamplerReady {
+                snapshot.preheatSamplerInBackground { [weak self] in
+                    guard let self else { return }
+                    if self.selection == nil { self.refreshAutoSnapAtCurrentMouse() }
+                    self.syncMagnifierView()
+                }
+            }
             let localPt = CGPoint(x: screenPt.x - sf.minX, y: sf.maxY - screenPt.y)
             if autoSnap.lastPolledScreenPoint != screenPt {
                 autoSnap.lastPolledScreenPoint = screenPt

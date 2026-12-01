@@ -6,9 +6,12 @@ import WebKit
 
 /// 商业级双栏 LaTeX 数学公式识别与实时预览浮窗控制器
 @MainActor
-final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegate {
+final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegate, ReleasableWindowOwner {
+    var onWindowClosed: (() -> Void)?
+    var isWindowVisible: Bool { window?.isVisible ?? false }
     var onPinImage: ((CGImage, CGFloat, NSScreen) -> Void)?
     var onOpenLatexSettings: (() -> Void)?
+    var onFontSizeChanged: ((CGFloat) -> Void)?
 
     var window: OCRFloatingWindow?
     var titleLabel: NSTextField!
@@ -39,14 +42,19 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
     var copyButton: OCRPillButton!
 
     lazy var config = LatexRecognitionConfig.load()
-    var configObserver: NSObjectProtocol?
-    var appearanceObserver: NSObjectProtocol?
+    nonisolated(unsafe) var configObserver: NSObjectProtocol?
+    nonisolated(unsafe) var appearanceObserver: NSObjectProtocol?
     var codeFontSize: CGFloat = 13.5
     var currentImage: CGImage?
     var currentScale: CGFloat = 2.0
     var currentScreen: NSScreen?
     private var recognitionTask: Task<Void, Never>?
     private var renderDebounceWork: DispatchWorkItem?
+
+    deinit {
+        if let obs = configObserver { NotificationCenter.default.removeObserver(obs) }
+        if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) }
+    }
 
     func present(cgImage: CGImage, scaleFactor: CGFloat, screen: NSScreen) {
         config = LatexRecognitionConfig.load()
@@ -158,6 +166,7 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
 
     func adjustCodeFontSize(step: Int) {
         codeFontSize = (step == 0) ? 13.5 : min(24.0, max(11.0, codeFontSize + CGFloat(step)))
+        onFontSizeChanged?(codeFontSize)
         let font = NSFont.monospacedSystemFont(ofSize: codeFontSize, weight: .regular)
         codeTextView?.font = font
         if var attrs = codeTextView?.typingAttributes { attrs[.font] = font; codeTextView?.typingAttributes = attrs }
@@ -201,6 +210,7 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
         codeTextView = nil; leftCard = nil; rightCard = nil
         formatButtons.removeAll()
         window?.delegate = nil; window?.contentView = nil; window = nil
+        onWindowClosed?()
     }
 
     func textDidChange(_ notification: Notification) {
@@ -348,7 +358,7 @@ extension LatexResultController {
         tv.isVerticallyResizable = true; tv.isHorizontallyResizable = false; tv.autoresizingMask = [.width]
         tv.textContainer?.widthTracksTextView = true; tv.drawsBackground = false
         tv.isRichText = false; tv.allowsUndo = true; tv.delegate = self
-        tv.font = .monospacedSystemFont(ofSize: 13.5, weight: .regular)
+        tv.font = .monospacedSystemFont(ofSize: codeFontSize, weight: .regular)
         tv.textColor = ResultTheme.inkPrimary; tv.insertionPointColor = ResultTheme.accent
         tv.textContainerInset = NSSize(width: 10, height: 10)
         codeScrollView.documentView = tv; self.codeTextView = tv

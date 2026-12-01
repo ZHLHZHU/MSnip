@@ -109,59 +109,16 @@ enum VisionTextExtractor {
         }
     }
 
-    /// 轻量后台二维码/条形码快速扫描（供截图选区自动识别与贴图右键菜单即时调用）
+    /// 轻量后台二维码/条形码快速扫描（优先走独立 Vision 子进程，主进程零神经网络内存驻留）
     static func detectBarcodesOffMain(cgImage: CGImage) async -> [String] {
-        await withCheckedContinuation { cont in
-            DispatchQueue.global(qos: .utility).async {
-                let req = VNDetectBarcodesRequest()
-                req.symbologies = supportedBarcodes
-                let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-                try? handler.perform([req])
-                var payloads: [String] = []
-                for item in req.results ?? [] {
-                    if let s = item.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !s.isEmpty, !payloads.contains(s) {
-                        payloads.append(s)
-                    }
-                }
-                cont.resume(returning: payloads)
-            }
-        }
+        (await VisionWorkerClient.shared.request(op: .barcodes, image: cgImage)).barcodes
     }
 
     /// 离线扫描选区中的隐私敏感子串（API Key / 邮箱 / 手机号 / 身份证 / IP / 银行卡），返回精确局部归一化边界框（左下角 `0..1`）。
     /// 识字偶尔会整行漏掉（如已经很清晰的 2x 截图再放大锐化后）或把 @ 认成 0：增强图与原图各识别一遍，结果取并集；
     /// 同一个邮箱只要有一处认对，图里其他被认错的写法也一并遮住
     static func detectSensitiveBoxesOffMain(cgImage: CGImage) async -> [CGRect] {
-        await withCheckedContinuation { cont in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let prepared = OCRImagePreprocessor.prepare(cgImage)
-                var lines: [(item: VNRecognizedTextObservation, text: VNRecognizedText, enhanced: Bool)] = []
-                for enhanced in [true, false] {
-                    let textReq = makeAccurateTextRequest(exactCodeMode: true)
-                    try? VNImageRequestHandler(cgImage: enhanced ? prepared.cgImage : cgImage, options: [:]).perform([textReq])
-                    for item in textReq.results ?? [] {
-                        if let best = item.topCandidates(1).first { lines.append((item, best, enhanced)) }
-                    }
-                }
-                let hits = lines.map { SensitiveTextDetector.detect(in: $0.text.string) }
-                let cores = SensitiveTextDetector.secretCores(of: hits.flatMap { $0 })
-
-                var boxes: [CGRect] = []
-                for (i, line) in lines.enumerated() {
-                    var ranges = SensitiveTextDetector.echoes(of: cores, in: line.text.string, excluding: hits[i])
-                    for hit in hits[i] { ranges.append(hit.range) }
-                    for range in ranges {
-                        let raw = (try? line.text.boundingBox(for: range))?.boundingBox ?? line.item.boundingBox
-                        let normBox = line.enhanced ? prepared.mapBoxBack(raw) : raw
-                        if normBox.width > 0.002 && normBox.height > 0.002 {
-                            boxes.append(normBox)
-                        }
-                    }
-                }
-                cont.resume(returning: SensitiveTextDetector.mergeBoxes(boxes))
-            }
-        }
+        (await VisionWorkerClient.shared.request(op: .sensitiveBoxes, image: cgImage)).sensitiveBoxes
     }
 
     /// 提取段落级聚合块（归一化左下角坐标系 `0..1`），供页内段落原位翻译渲染
@@ -218,42 +175,111 @@ enum VisionTextExtractor {
         exactCodeMode: Bool,
         detectBarcodes: Bool = true
     ) async -> ([OCRLineObservation], [String]) {
-        await withCheckedContinuation { cont in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let prepared = OCRImagePreprocessor.prepare(cgImage)
-                let textReq = makeAccurateTextRequest(exactCodeMode: exactCodeMode)
-                var requests: [VNRequest] = [textReq]
-                var barcodeReq: VNDetectBarcodesRequest?
-                if detectBarcodes {
-                    let bReq = VNDetectBarcodesRequest()
-                    bReq.symbologies = supportedBarcodes
-                    barcodeReq = bReq
-                    requests.append(bReq)
-                }
+        let resp = await VisionWorkerClient.shared.request(
+            op: .ocr,
+            image: cgImage,
+            exactCodeMode: exactCodeMode,
+            detectBarcodes: detectBarcodes
+        )
+        return (resp.observations, resp.barcodes)
+    }
 
-                let handler = VNImageRequestHandler(cgImage: prepared.cgImage, options: [:])
-                try? handler.perform(requests)
+    /// 进程内实际 Vision 统一执行入口（由 `--vision-worker` 子进程直接调用，亦作为子进程不可用时的透明回退）
+    static func runInProcess(
+        op: VisionWorkerOp,
+        cgImage: CGImage,
+        exactCodeMode: Bool = false,
+        detectBarcodes: Bool = false
+    ) -> VisionWorkerResponse {
+        switch op {
+        case .ocr:
+            let (obs, codes) = runAccurateVisionOCRInProcess(cgImage: cgImage, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes)
+            return VisionWorkerResponse(observations: obs, barcodes: codes)
+        case .barcodes:
+            return VisionWorkerResponse(barcodes: runDetectBarcodesInProcess(cgImage: cgImage))
+        case .sensitiveBoxes:
+            return VisionWorkerResponse(sensitiveBoxes: runDetectSensitiveBoxesInProcess(cgImage: cgImage))
+        }
+    }
 
-                var observations: [OCRLineObservation] = []
-                for item in textReq.results ?? [] {
-                    guard let best = item.topCandidates(1).first else { continue }
-                    let text = OCRTextFormatter.sanitizeLine(best.string)
-                    guard !text.isEmpty else { continue }
-                    // 过滤极低置信度单字符随机噪点（防止图片纹理/图标被误识为孤立杂符）
-                    if text.count == 1 && best.confidence < 0.28 { continue }
-                    observations.append(OCRLineObservation(box: prepared.mapBoxBack(item.boundingBox), text: text))
-                }
-
-                var qrPayloads: [String] = []
-                for item in barcodeReq?.results ?? [] {
-                    if let s = item.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !s.isEmpty, !qrPayloads.contains(s) {
-                        qrPayloads.append(s)
-                    }
-                }
-                cont.resume(returning: (observations, qrPayloads))
+    private static func runDetectBarcodesInProcess(cgImage: CGImage) -> [String] {
+        let req = VNDetectBarcodesRequest()
+        req.symbologies = supportedBarcodes
+        try? VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([req])
+        var payloads: [String] = []
+        for item in req.results ?? [] {
+            if let s = item.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !s.isEmpty, !payloads.contains(s) {
+                payloads.append(s)
             }
         }
+        return payloads
+    }
+
+    private static func runDetectSensitiveBoxesInProcess(cgImage: CGImage) -> [CGRect] {
+        let prepared = OCRImagePreprocessor.prepare(cgImage)
+        var lines: [(item: VNRecognizedTextObservation, text: VNRecognizedText, enhanced: Bool)] = []
+        for enhanced in [true, false] {
+            let textReq = makeAccurateTextRequest(exactCodeMode: true)
+            try? VNImageRequestHandler(cgImage: enhanced ? prepared.cgImage : cgImage, options: [:]).perform([textReq])
+            for item in textReq.results ?? [] {
+                if let best = item.topCandidates(1).first { lines.append((item, best, enhanced)) }
+            }
+        }
+        let hits = lines.map { SensitiveTextDetector.detect(in: $0.text.string) }
+        let cores = SensitiveTextDetector.secretCores(of: hits.flatMap { $0 })
+
+        var boxes: [CGRect] = []
+        for (i, line) in lines.enumerated() {
+            var ranges = SensitiveTextDetector.echoes(of: cores, in: line.text.string, excluding: hits[i])
+            for hit in hits[i] { ranges.append(hit.range) }
+            for range in ranges {
+                let raw = (try? line.text.boundingBox(for: range))?.boundingBox ?? line.item.boundingBox
+                let normBox = line.enhanced ? prepared.mapBoxBack(raw) : raw
+                if normBox.width > 0.002 && normBox.height > 0.002 {
+                    boxes.append(normBox)
+                }
+            }
+        }
+        return SensitiveTextDetector.mergeBoxes(boxes)
+    }
+
+    private static func runAccurateVisionOCRInProcess(
+        cgImage: CGImage,
+        exactCodeMode: Bool,
+        detectBarcodes: Bool = true
+    ) -> ([OCRLineObservation], [String]) {
+        let prepared = OCRImagePreprocessor.prepare(cgImage)
+        let textReq = makeAccurateTextRequest(exactCodeMode: exactCodeMode)
+        var requests: [VNRequest] = [textReq]
+        var barcodeReq: VNDetectBarcodesRequest?
+        if detectBarcodes {
+            let bReq = VNDetectBarcodesRequest()
+            bReq.symbologies = supportedBarcodes
+            barcodeReq = bReq
+            requests.append(bReq)
+        }
+
+        try? VNImageRequestHandler(cgImage: prepared.cgImage, options: [:]).perform(requests)
+
+        var observations: [OCRLineObservation] = []
+        for item in textReq.results ?? [] {
+            guard let best = item.topCandidates(1).first else { continue }
+            let text = OCRTextFormatter.sanitizeLine(best.string)
+            guard !text.isEmpty else { continue }
+            // 过滤极低置信度单字符随机噪点（防止图片纹理/图标被误识为孤立杂符）
+            if text.count == 1 && best.confidence < 0.28 { continue }
+            observations.append(OCRLineObservation(box: prepared.mapBoxBack(item.boundingBox), text: text))
+        }
+
+        var qrPayloads: [String] = []
+        for item in barcodeReq?.results ?? [] {
+            if let s = item.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !s.isEmpty, !qrPayloads.contains(s) {
+                qrPayloads.append(s)
+            }
+        }
+        return (observations, qrPayloads)
     }
 
     private static func makeAccurateTextRequest(exactCodeMode: Bool) -> VNRecognizeTextRequest {

@@ -38,6 +38,7 @@ public final class SmartClipboardProjectionManager {
     private var pendingPasteFallback: DispatchWorkItem?
     private var pendingRevertWork: DispatchWorkItem?
     private var pendingProbeRefresh: DispatchWorkItem?
+    private var pendingOwnershipCheck: DispatchWorkItem?
     private var observerRegistered = false
 
     private init() {}
@@ -154,8 +155,9 @@ public final class SmartClipboardProjectionManager {
 
     private func handleEditorOtherKeyPressed() {
         pendingPasteFallback?.cancel(); pendingPasteFallback = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
-            Task { @MainActor [weak self] in _ = self?.checkOwnershipOrClear() }
+        pendingOwnershipCheck = scheduleDelayed(replacing: pendingOwnershipCheck, after: 0.06) { [weak self] in
+            self?.pendingOwnershipCheck = nil
+            _ = self?.checkOwnershipOrClear()
         }
     }
 
@@ -255,5 +257,6 @@ public final class SmartClipboardProjectionManager {
         pendingPasteFallback?.cancel(); pendingPasteFallback = nil
         pendingRevertWork?.cancel(); pendingRevertWork = nil
         pendingProbeRefresh?.cancel(); pendingProbeRefresh = nil
+        pendingOwnershipCheck?.cancel(); pendingOwnershipCheck = nil
     }
 }

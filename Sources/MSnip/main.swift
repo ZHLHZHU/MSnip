@@ -2,6 +2,11 @@ import AppKit
 import Foundation
 import MSnipCore
 
+// 离线 Vision 独立子进程模式：不触发单实例检查、不初始化 AppKit/Dock，闲置自动退出以 100% 释放神经网络内存
+if CommandLine.arguments.contains("--vision-worker") {
+    VisionWorkerProcess.runMainLoop()
+}
+
 #if DEBUG
 // 调试用离屏渲染设置页（不触发单实例转发、不挂载日志与热键）
 if MainActor.assumeIsolated({ DebugSettingsSnapshot.runIfRequested() }) { exit(0) }

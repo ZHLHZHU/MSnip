@@ -38,6 +38,8 @@ final class PinWindow: NSPanel {
     var isMouseInHoverBar = false
     var isDraggingFromBar = false
     var hideHoverWorkItem: DispatchWorkItem?
+    var hasRequestedLiveText = false
+    var liveTextDwellWorkItem: DispatchWorkItem?
 
     private var isDraggingWindow = false
     private var dragMouseStart: NSPoint = .zero
@@ -352,8 +354,48 @@ extension PinWindow {
         return created
     }
 
+    func scheduleLazyLiveTextIfNeeded() {
+        guard !hasRequestedLiveText, liveTextDwellWorkItem == nil, isHoverBarAllowed else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.liveTextDwellWorkItem = nil
+                guard self.isMouseInPin, !self.isActivelyDraggingOrResizing, self.isHoverBarAllowed else { return }
+                self.ensureLiveTextAnalyzedIfNeeded()
+            }
+        }
+        liveTextDwellWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    func cancelPendingLiveTextDwell() {
+        liveTextDwellWorkItem?.cancel()
+        liveTextDwellWorkItem = nil
+    }
+
+    func ensureLiveTextAnalyzedIfNeeded() {
+        cancelPendingLiveTextDwell()
+        guard !hasRequestedLiveText, editorCanvas == nil, cropOverlay == nil, !isClickThrough else { return }
+        hasRequestedLiveText = true
+        pinContentView.liveTextView.configure(
+            cgImage: currentCGImage,
+            logicalSize: baseSize,
+            highlightBlocks: pinContentView.liveTextView.highlightBlocks
+        )
+    }
+
+    func markLiveTextDirty() {
+        cancelPendingLiveTextDwell()
+        hasRequestedLiveText = false
+        let hl = pinContentView.liveTextView.highlightBlocks
+        pinContentView.liveTextView.setPreviewImageOnly(cgImage: currentCGImage, logicalSize: baseSize, highlightBlocks: hl)
+        if hl { ensureLiveTextAnalyzedIfNeeded() }
+    }
+
     @objc func beginAnnotationEditing() {
         guard editorCanvas == nil, !isClickThrough else { return }
+        cancelPendingLiveTextDwell()
+        hasRequestedLiveText = false
         pinContentView.liveTextView.clearSelection()
         pinContentView.liveTextView.setPreviewImageOnly(cgImage: baseCGImage, logicalSize: baseSize)
         pinContentView.isAnnotating = true
@@ -451,7 +493,7 @@ extension PinWindow {
         activeBaseSampler = nil
         pinContentView.isAnnotating = false
         if reanalyzeLiveText {
-            pinContentView.liveTextView.configure(cgImage: currentCGImage, logicalSize: baseSize)
+            markLiveTextDirty()
             reconcileHoverFromCurrentMouse()
         } else {
             syncHoverBarVisibility()
@@ -480,6 +522,9 @@ extension PinWindow {
     @objc func toggleTextHighlights() {
         pinContentView.liveTextView.highlightBlocks.toggle()
         highlightMenuItem?.state = pinContentView.liveTextView.highlightBlocks ? .on : .off
+        if pinContentView.liveTextView.highlightBlocks {
+            ensureLiveTextAnalyzedIfNeeded()
+        }
     }
     @objc func saveImage() { onSavePNG?(currentCGImage, imageScale) }
     @objc func quickSaveImage() { onQuickSavePNG?(currentCGImage, imageScale) }
@@ -512,13 +557,14 @@ extension PinWindow {
         let nx = ((old.midX - sz.width * 0.5) * imageScale).rounded() / imageScale
         let ny = ((old.midY - sz.height * 0.5) * imageScale).rounded() / imageScale
         setImageScreenFrame(NSRect(origin: NSPoint(x: nx, y: ny), size: sz))
-        pinContentView.liveTextView.configure(cgImage: nextCG, logicalSize: nextBase)
+        markLiveTextDirty()
         if hoverBarPanel.isVisible { hoverBarPanel.reposition(anchoringTo: imageScreenFrame, on: screen) }
         reconcileHoverFromCurrentMouse()
         ToastHUD.show(message: toast)
     }
 
     @objc func closePin() {
+        cancelPendingLiveTextDwell()
         hideHoverWorkItem?.cancel(); hideHoverWorkItem = nil
         hoverBarPanel.hideCleanly()
         endCropEditing()

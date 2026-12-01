@@ -8,7 +8,9 @@ import MSnipCore
 /// 1. 独立权限总览面板：双圆角卡片（屏幕录制 / 辅助功能），主次按钮随授权进度自动切换；
 /// 2. 点击「允许」跳转「系统设置」后，无缝切换为吸附在列表下方的 ChatGPT 拖拽条与蓝白弹跳箭头。
 @MainActor
-final class PermissionGuideController: NSObject, NSWindowDelegate {
+final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWindowOwner {
+    var onWindowClosed: (() -> Void)?
+    var isWindowVisible: Bool { (panel?.isVisible ?? false) || settingsDock.isDockVisible }
     var onPermissionChanged: (() -> Void)?
 
     private var panel: NSPanel?
@@ -241,6 +243,12 @@ final class PermissionGuideController: NSObject, NSWindowDelegate {
         pollTimer = nil
         settingsDock.stopAndHide()
         panel?.close()
+        if panel != nil {
+            panel?.delegate = nil
+            panel?.contentView = nil
+            panel = nil
+            onWindowClosed?()
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -250,6 +258,10 @@ final class PermissionGuideController: NSObject, NSWindowDelegate {
             pollTimer?.invalidate()
             pollTimer = nil
             settingsDock.stopAndHide()
+            panel?.delegate = nil
+            panel?.contentView = nil
+            panel = nil
+            onWindowClosed?()
         }
     }
 }

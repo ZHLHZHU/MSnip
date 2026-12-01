@@ -129,6 +129,7 @@ extension PinWindow {
             pinContentView.syncMouseInsideFlag(true)
             if changed { syncGlowState(); syncResizeChromeVisibility() }
             if changed || !hoverBarPanel.isVisible || !hoverBarPanel.isOnActiveSpace { syncHoverBarVisibility() }
+            scheduleLazyLiveTextIfNeeded()
             return
         }
 
@@ -142,6 +143,7 @@ extension PinWindow {
         }
         guard isMouseInPin else { return }
         isMouseInPin = false
+        cancelPendingLiveTextDwell()
         pinContentView.syncMouseInsideFlag(false)
         clearResizeHoverCursorIfNeeded()
         syncGlowState()
@@ -201,7 +203,9 @@ extension PinWindow {
             pinContentView.syncMouseInsideFlag(inPin)
             if inPin {
                 _ = handleResizeHover(contentPoint: pinContentView.convert(convertPoint(fromScreen: mouse), from: nil))
+                scheduleLazyLiveTextIfNeeded()
             } else {
+                cancelPendingLiveTextDwell()
                 clearResizeHoverCursorIfNeeded()
             }
             if prevPin != inPin || prevBar != inBar { syncGlowState(); syncResizeChromeVisibility() }
@@ -211,6 +215,7 @@ extension PinWindow {
             if prevPin || prevBar {
                 isMouseInPin = false
                 isMouseInHoverBar = false
+                cancelPendingLiveTextDwell()
                 pinContentView.syncMouseInsideFlag(false)
                 clearResizeHoverCursorIfNeeded()
                 syncGlowState()
@@ -219,6 +224,7 @@ extension PinWindow {
         } else if prevPin || prevBar {
             isMouseInPin = false
             isMouseInHoverBar = false
+            cancelPendingLiveTextDwell()
             pinContentView.syncMouseInsideFlag(false)
             clearResizeHoverCursorIfNeeded()
             syncGlowState()
@@ -315,7 +321,8 @@ final class PinContentView: NSView, NSDraggingSource {
 
         liveTextView.frame = bounds
         liveTextView.autoresizingMask = [.width, .height]
-        liveTextView.configure(cgImage: cgImage, logicalSize: baseSize)
+        // 仅先展示贴图画面，延迟到悬停驻留或开启字块高亮时再按需启动 VisionKit，避免每张参考贴图一创建就常驻百 MB 神经网络缓存
+        liveTextView.setPreviewImageOnly(cgImage: cgImage, logicalSize: baseSize)
         addSubview(liveTextView)
         updateTrackingAreas()
     }

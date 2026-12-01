@@ -47,12 +47,15 @@ struct OCRDualPaneSeed {
 
 /// 左图（原生 Live Text 实况划词）+ 右文（可编辑原文 + 流式多引擎译文对照 / 二维码提取）窗口控制器
 @MainActor
-final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate {
+final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate, ReleasableWindowOwner {
+    var onWindowClosed: (() -> Void)?
+    var isWindowVisible: Bool { window?.isVisible ?? false }
     var onPinImage: ((CGImage, CGFloat, NSScreen) -> Void)?
     var onRecognizeLatex: ((CGImage, CGFloat, NSScreen) -> Void)?
     var onOpenOCRSettings: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var ocrAutoCopyProvider: (() -> Bool)?
+    var onPrefsChanged: ((CGFloat, OCRLayoutMode, Bool) -> Void)?
 
     var window: OCRFloatingWindow?
     var titleLabel: NSTextField!
@@ -90,8 +93,13 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
     var selectedEngineID: UUID?; var selectedTargetLang: TranslationTargetLang?
     var lastTranslatedSignature: String?
     var translationTask: Task<Void, Never>?; var visionOCRTask: Task<Void, Never>?
-    var ocrConfigObserver: NSObjectProtocol?; var appearanceObserver: NSObjectProtocol?; var userEditedManually = false
+    nonisolated(unsafe) var ocrConfigObserver: NSObjectProtocol?; nonisolated(unsafe) var appearanceObserver: NSObjectProtocol?; var userEditedManually = false
     var editorFontSize: CGFloat = 13.5; var requestToken: UInt64 = 0; var translationToken: UInt64 = 0
+
+    deinit {
+        if let obs = ocrConfigObserver { NotificationCenter.default.removeObserver(obs) }
+        if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) }
+    }
 
     func present(cgImage: CGImage, scaleFactor: CGFloat, screen: NSScreen, autoTranslate: Bool = false, seed: OCRDualPaneSeed? = nil) {
         self.requestToken &+= 1; self.translationToken &+= 1
@@ -184,6 +192,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
 
     func toggleExactCodeMode() {
         exactCodeMode.toggle()
+        onPrefsChanged?(editorFontSize, layoutMode, exactCodeMode)
         exactModeButton?.isToggledOn = exactCodeMode
         guard let img = currentCGImage else { return }
         requestToken &+= 1
@@ -283,6 +292,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
 
     func adjustEditorFontSize(step: Int) {
         editorFontSize = (step == 0) ? 13.5 : min(24.0, max(11.0, editorFontSize + CGFloat(step)))
+        onPrefsChanged?(editorFontSize, layoutMode, exactCodeMode)
         let font = NSFont.systemFont(ofSize: editorFontSize)
         for tv in [textView, transTextView] {
             guard let tv else { continue }
@@ -325,6 +335,8 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate 
         textView?.string = ""; transTextView?.string = ""
         window?.delegate = nil; window?.contentView = nil; window = nil
         liveImageView = nil; textView = nil; transTextView = nil; leftCard = nil; rightCard = nil; retranslateBtn = nil
+        onPrefsChanged?(editorFontSize, layoutMode, exactCodeMode)
+        onWindowClosed?()
     }
 
     func textDidChange(_ notification: Notification) { userEditedManually = true; updateStatsLabel() }
