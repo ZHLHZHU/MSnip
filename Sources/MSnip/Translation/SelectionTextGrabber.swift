@@ -93,10 +93,34 @@ enum SelectionTextGrabber {
         return true
     }
 
+    /// 仅走只读 AX 通道嗅探当前选中文本（绝不发送 `⌘C`、绝不触碰剪贴板，供鼠标划词悬浮译标使用）
+    static func peekSelectedTextViaAX(pid: pid_t?, atScreenPoint screenPoint: NSPoint? = nil) -> String? {
+        guard AXIsProcessTrusted() else { return nil }
+        if let pid, let app = NSRunningApplication(processIdentifier: pid),
+           TextTranslationPipeline.isSensitiveBundleID(app.bundleIdentifier) {
+            return nil
+        }
+        let outcome = readSelectedTextViaAX(pid: pid, atScreenPoint: screenPoint)
+        guard !outcome.isSecureField else { return nil }
+        return outcome.text
+    }
+
+    /// 判定屏幕坐标（AppKit 左下角系）命中的外部控件是否为按钮/滚动条/菜单等非文本界面元素
+    static func isChromeElement(pid: pid_t?, atScreenPoint screenPoint: NSPoint) -> Bool {
+        guard AXIsProcessTrusted(), let el = elementAtScreenPoint(screenPoint, pid: pid) else { return false }
+        let role = copyStringAttribute(kAXRoleAttribute as CFString, from: el)
+        return SelectionGestureFilter.isIgnoredChromeRole(role)
+    }
+
     // MARK: - Tier 1: Accessibility Direct Read
 
-    private static func readSelectedTextViaAX(pid: pid_t?) -> (text: String?, isSecureField: Bool) {
-        for element in focusedElements(pid: pid) {
+    private static func readSelectedTextViaAX(pid: pid_t?, atScreenPoint screenPoint: NSPoint? = nil) -> (text: String?, isSecureField: Bool) {
+        var candidates = focusedElements(pid: pid)
+        if let pt = screenPoint, let hit = elementAtScreenPoint(pt, pid: pid),
+           !candidates.contains(where: { CFEqual($0, hit) }) {
+            candidates.append(hit)
+        }
+        for element in candidates {
             if isSecureElement(element) { return (nil, true) }
             if let direct = copyStringAttribute(kAXSelectedTextAttribute as CFString, from: element),
                !direct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -110,14 +134,27 @@ enum SelectionTextGrabber {
         return (nil, false)
     }
 
+    private static func elementAtScreenPoint(_ appKitPoint: NSPoint, pid: pid_t?) -> AXUIElement? {
+        guard let primaryH = NSScreen.screens.first?.frame.height, primaryH > 0 else { return nil }
+        let cgX = Float(appKitPoint.x)
+        let cgY = Float(primaryH - appKitPoint.y)
+        let root: AXUIElement = (pid.map { $0 > 0 ? AXUIElementCreateApplication($0) : nil } ?? nil) ?? AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(root, 0.08)
+        var hitRef: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(root, cgX, cgY, &hitRef) == .success else { return nil }
+        return hitRef
+    }
+
     private static func focusedElements(pid: pid_t?) -> [AXUIElement] {
         var elements: [AXUIElement] = []
         let sysWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(sysWide, 0.08)
         if let el = copyElementAttribute(kAXFocusedUIElementAttribute as CFString, from: sysWide) {
             elements.append(el)
         }
         if let pid, pid > 0 {
             let appEl = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(appEl, 0.08)
             if let el = copyElementAttribute(kAXFocusedUIElementAttribute as CFString, from: appEl),
                !elements.contains(where: { CFEqual($0, el) }) {
                 elements.append(el)

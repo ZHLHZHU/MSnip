@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// 纯文本翻译预处理、隐私应用过滤与轻量内存历史环（零外部依赖，100% 可单测）
@@ -364,5 +365,71 @@ public enum CompareEngineSelection {
             return (activeSingleID ?? current[0], current)
         }
         return (current.first, [])
+    }
+}
+
+/// 鼠标划词悬浮译标的手势判定、有效文本过滤与屏幕贴边定位（纯逻辑，100% 可单测）
+public enum SelectionGestureFilter {
+    /// 常见非文本界面控件 AX 角色：点击或拖拽这些控件时绝不误触发悬浮译标
+    private static let ignoredChromeRoles: Set<String> = [
+        "AXButton", "AXScrollBar", "AXValueIndicator", "AXSlider", "AXSplitter",
+        "AXMenuBar", "AXMenuBarItem", "AXMenuItem", "AXMenu", "AXPopUpButton",
+        "AXToolbar", "AXTabGroup", "AXRadioButton", "AXCheckBox", "AXDisclosureTriangle",
+        "AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton",
+        "AXIncrementor", "AXColorWell", "AXDockItem"
+    ]
+
+    public static func isIgnoredChromeRole(_ role: String?) -> Bool {
+        guard let role, !role.isEmpty else { return false }
+        return ignoredChromeRoles.contains(role)
+    }
+
+    /// 判定一次左键抬起手势是否值得嗅探选区（拖选 ≥ 6pt 且时长合理，或双击/三击选词选段，且未按修饰键）
+    public static func shouldInspect(
+        dragDistance: CGFloat,
+        durationSeconds: TimeInterval,
+        clickCount: Int,
+        hasDisqualifyingModifiers: Bool
+    ) -> Bool {
+        guard !hasDisqualifyingModifiers else { return false }
+        if clickCount == 2 || clickCount == 3 {
+            return durationSeconds >= 0 && durationSeconds <= 1.2
+        }
+        return dragDistance >= 6.0 && durationSeconds >= 0.03 && durationSeconds <= 8.0
+    }
+
+    /// 过滤不值得弹出译标的选区（纯空白、纯数字/符号、超过 4000 字的大段文本）
+    public static func isValidBubbleSelection(_ raw: String?) -> Bool {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty, trimmed.count <= 4000 else { return false }
+        for sc in trimmed.unicodeScalars {
+            if CharacterSet.letters.contains(sc) { return true }
+        }
+        return false
+    }
+}
+
+/// 划词悬浮译标贴边坐标计算（AppKit 左下角坐标系，默认落在鼠标右上方避免遮挡下一行，贴顶时自动翻到下方）
+public enum SelectionBubblePlacement {
+    public static func frame(
+        near cursor: CGPoint,
+        screenVisibleFrame vf: CGRect,
+        bubbleSize: CGSize = CGSize(width: 24, height: 24),
+        margin: CGFloat = 8
+    ) -> CGRect {
+        let offsetX: CGFloat = 8
+        let offsetYAbove: CGFloat = 6
+        let offsetYBelow: CGFloat = 8
+        var x = cursor.x + offsetX
+        var y = cursor.y + offsetYAbove
+        if y + bubbleSize.height > vf.maxY - margin {
+            y = cursor.y - offsetYBelow - bubbleSize.height
+        }
+        if x + bubbleSize.width > vf.maxX - margin {
+            x = cursor.x - offsetX - bubbleSize.width
+        }
+        x = min(max(vf.minX + margin, x), max(vf.minX + margin, vf.maxX - margin - bubbleSize.width))
+        y = min(max(vf.minY + margin, y), max(vf.minY + margin, vf.maxY - margin - bubbleSize.height))
+        return CGRect(x: round(x), y: round(y), width: bubbleSize.width, height: bubbleSize.height)
     }
 }

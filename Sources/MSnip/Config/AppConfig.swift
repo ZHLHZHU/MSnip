@@ -26,6 +26,8 @@ struct AppConfig: Codable {
     var ocrPresentation: OCRDefaultPresentation = .auto
     var ocrAutoPolicy: OCRAutoOpenPolicy = .defaultPolicy
     var translateAutoOpenDualPane: Bool = false
+    var selectionBubbleEnabled: Bool = true
+    var textTranslateShowDictionary: Bool = true
     var ocrAutoCopy: Bool = true
     var exportImageFormat: CaptureExportFormat = .png
     var exportAt1xScale: Bool = false
@@ -50,6 +52,7 @@ struct AppConfig: Codable {
         case defaultColorIndex, defaultLineWidth, lastSaveDirectory, recentSaveDirectories
         case colorCopyFormat, showShortcutTips, autoSnapEnabled, preferredRecordingFormat, recordInteractionHUD, recordingOptions, defaultTextCapsule
         case ocrAutoOpenDualPane, ocrPresentation, ocrPresentationRevision, ocrAutoPolicy, translateAutoOpenDualPane, ocrAutoCopy
+        case selectionBubbleEnabled, textTranslateShowDictionary
         case exportImageFormat, exportAt1xScale, appearanceMode, terminalPasteAdaptEnabled
         case filenameTemplate, soundFeedbackEnabled, backdropAspectRatio, backdropWatermark
         case delayedCaptureSeconds, fullScreenCaptureAction, pinGlowStrength, topShelfHoverEnabled, topShelfTriggerMode
@@ -98,6 +101,8 @@ struct AppConfig: Codable {
         ocrAutoOpenDualPane = (ocrPresentation == .dualPane)
         ocrAutoPolicy = value(OCRAutoOpenPolicy.self, .ocrAutoPolicy) ?? .defaultPolicy
         translateAutoOpenDualPane = value(Bool.self, .translateAutoOpenDualPane) ?? false
+        selectionBubbleEnabled = value(Bool.self, .selectionBubbleEnabled) ?? true
+        textTranslateShowDictionary = value(Bool.self, .textTranslateShowDictionary) ?? true
         ocrAutoCopy = value(Bool.self, .ocrAutoCopy) ?? true
         exportImageFormat = value(CaptureExportFormat.self, .exportImageFormat) ?? .png
         exportAt1xScale = value(Bool.self, .exportAt1xScale) ?? false
@@ -146,6 +151,8 @@ struct AppConfig: Codable {
         try c.encode(2, forKey: .ocrPresentationRevision)
         try c.encode(ocrAutoPolicy, forKey: .ocrAutoPolicy)
         try c.encode(translateAutoOpenDualPane, forKey: .translateAutoOpenDualPane)
+        try c.encode(selectionBubbleEnabled, forKey: .selectionBubbleEnabled)
+        try c.encode(textTranslateShowDictionary, forKey: .textTranslateShowDictionary)
         try c.encode(ocrAutoCopy, forKey: .ocrAutoCopy)
         try c.encode(exportImageFormat, forKey: .exportImageFormat)
         try c.encode(exportAt1xScale, forKey: .exportAt1xScale)
@@ -450,7 +457,7 @@ enum AppConfigPortability {
           - Quick Capture: delay=\(config.delayedCaptureSeconds)s, fullScreen=\(config.fullScreenCaptureAction.rawValue), pinGlow=\(Int((config.pinGlowStrength * 100).rounded()))%
           - Export Format: \(config.exportImageFormat.rawValue) (1xScale=\(config.exportAt1xScale))
           - Recording: \(config.preferredRecordingFormat.rawValue), GIF \(ro.clampedGifFPS)fps/\(ro.clampedGifMaxLongSide)px, MP4 \(ro.mp4Resolution.rawValue)/\(ro.mp4FPSMode.rawValue), cursor=\(ro.showsCursor), audio=\(ro.captureSystemAudio)
-          - Translation Active Kind: \(transKind)
+          - Translation Active Kind: \(transKind), selectionBubble=\(config.selectionBubbleEnabled), dict=\(config.textTranslateShowDictionary)
           - Appearance: \(config.appearanceMode.rawValue)
           - Terminal Paste Adapt: \(config.terminalPasteAdaptEnabled)
         \(DiagnosticLogging.reportSection())

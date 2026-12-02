@@ -59,17 +59,28 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
 
     var window: OCRFloatingWindow?
     var titleLabel: NSTextField!
-    var leftCard: NSView!
-    var leftTipLabel: NSTextField!
-    var liveImageView: LiveTextImageView!
     var statusBadgeLabel: NSTextField!
-    var latexButton: OCRPillButton!
     var translateButton: OCRPillButton!
-    var highlightButton: OCRPillButton!
-    var modeSwitch: OCRModeSegmentView!
+    var latexButton: OCRPillButton!
+    var topDivider: NSView!
+    var settingsButton: OCRPillButton!
     var themeButton: OCRPillButton!
     var pinTopButton: OCRPillButton!
-    var rightCard: NSView!
+
+    var leftCard: NSView!
+    var leftDivider: NSView!
+    var leftHeaderLabel: NSTextField!
+    var leftTipLabel: NSTextField!
+    var liveImageView: LiveTextImageView!
+
+    var sourceCard: TextCardView!
+    var sourceDivider: NSView!
+    var sourceHeaderLabel: NSTextField!
+    var statsLabel: NSTextField!
+    var ocrEnginePill: LightDropdownPill!
+    var mergeModeButton: OCRPillButton!
+    var exactModeButton: OCRPillButton!
+    var copySourceMiniBtn: OCRPillButton!
     var qrBannerBox: NSView!
     var qrValueLabel: NSTextField!
     var qrCopyBtn: OCRPillButton!
@@ -77,15 +88,17 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
     var textScrollView: NSScrollView!
     var textView: NSTextView!
 
-    // 流式翻译分栏控件
-    var transControlStrip: NSView!
+    // 独立译文对照卡片
+    var transCard: TextCardView!
+    var transDivider: NSView!
+    var transHeaderLabel: NSTextField!
     var sourceLangPill: LightDropdownPill!; var swapLangBtn: OCRPillButton!
-    var enginePill: LightDropdownPill!; var targetLangPill: LightDropdownPill!
-    var retranslateBtn: OCRPillButton!; var transConfigBtn: OCRPillButton!
+    var targetLangPill: LightDropdownPill!; var enginePill: LightDropdownPill!
+    var retranslateBtn: OCRPillButton!; var copyTransMiniBtn: OCRPillButton!
     var transScrollView: NSScrollView!; var transTextView: NSTextView!
 
-    var statsLabel: NSTextField!; var ocrEnginePill: LightDropdownPill!; var ocrSettingsBtn: OCRPillButton!
-    var exactModeButton: OCRPillButton!; var tableCopyButton: OCRPillButton!; var pinButton: OCRPillButton!; var copyButton: OCRPillButton!
+    var tableCopyButton: OCRPillButton!; var pinButton: OCRPillButton!
+    var copySourceFooterBtn: OCRPillButton!; var copyButton: OCRPillButton!
 
     var currentCGImage: CGImage?; var currentScale: CGFloat = 2.0; var currentScreen: NSScreen?
     var currentOutput: OCRRecognitionOutput?; var layoutMode: OCRLayoutMode = .preserveLines
@@ -119,7 +132,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         ensureWindowCreated()
         guard let win = window else { return }
 
-        modeSwitch.mode = layoutMode
+        mergeModeButton.isToggledOn = (layoutMode == .mergeParagraphs)
         translateButton.isToggledOn = isTranslationActive
         titleLabel.stringValue = isTranslationActive ? L("截图识字与翻译") : L("截图提取文字")
         copyButton.title = isTranslationActive ? L("复制译文 (⌘↩)") : L("复制文本 (⌘↩)")
@@ -131,9 +144,8 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
             width: CGFloat(cgImage.width) / currentScale,
             height: CGFloat(cgImage.height) / currentScale
         )
-        liveImageView.setPreviewImageOnly(cgImage: cgImage, logicalSize: logicalSize, highlightBlocks: highlightButton.isToggledOn)
-        statusBadgeLabel.stringValue = L("正在离线识别…")
-        statusBadgeLabel.textColor = MSnipUITheme.inkSecondary
+        liveImageView.setPreviewImageOnly(cgImage: cgImage, logicalSize: logicalSize, highlightBlocks: false)
+        setStatusBadge(L("正在离线识别…"), color: MSnipUITheme.inkSecondary)
         textView.string = ""
         transTextView.string = autoTranslate ? L("等待文字识别后立即翻译…") : ""
         qrBannerBox.isHidden = true
@@ -143,7 +155,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
 
         if !win.isVisible {
             let frame = ResultWindowKind.ocr.resolveInitialFrame(
-                defaultSize: NSSize(width: 810, height: 510),
+                defaultSize: NSSize(width: 840, height: 520),
                 minSize: win.minSize,
                 on: screen
             )
@@ -156,7 +168,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         NSApp.activate(ignoringOtherApps: true)
         win.orderFrontRegardless()
         win.makeKeyAndOrderFront(nil)
-        ResultWindowChrome.alignTrafficLights(in: win, barHeight: 42)
+        ResultWindowChrome.alignTrafficLights(in: win, barHeight: 38)
 
         let targetImg = cgImage
         if let seed {
@@ -172,8 +184,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
             textView.string = source
             transTextView.string = translated
             lastTranslatedSignature = currentTranslationSignature()
-            statusBadgeLabel.stringValue = "✓ \(seed.preTranslatedProvider ?? L("离线翻译"))"
-            statusBadgeLabel.textColor = MSnipUITheme.success
+            setStatusBadge("✓ \(seed.preTranslatedProvider ?? L("离线翻译"))", color: MSnipUITheme.success)
             updateStatsLabel(); relayoutContent()
             attachLiveTextAndBarcodes(for: image, token: token)
             return
@@ -185,13 +196,39 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         if let output = seed.appleOutput {
             applyRecognitionOutput(output, fallbackWarning: seed.fallbackWarning, skipAutoCopy: true)
             if let live = output.liveAnalysisObject {
-                liveImageView?.applyPrecomputedAnalysis(live, highlightBlocks: highlightButton.isToggledOn)
+                liveImageView?.applyPrecomputedAnalysis(live, highlightBlocks: false)
             } else {
                 attachLiveTextOnly(for: image, token: token)
             }
             return
         }
         runOCRPass(on: image, token: token)
+    }
+
+    func setStatusBadge(_ text: String, color: NSColor) {
+        statusBadgeLabel?.stringValue = text
+        statusBadgeLabel?.textColor = color
+        statusBadgeLabel?.toolTip = text.isEmpty ? nil : text
+    }
+
+    func toggleMergeParagraphs() {
+        let nextMode: OCRLayoutMode = (layoutMode == .mergeParagraphs) ? .preserveLines : .mergeParagraphs
+        layoutMode = nextMode
+        mergeModeButton?.isToggledOn = (nextMode == .mergeParagraphs)
+        onPrefsChanged?(editorFontSize, layoutMode, exactCodeMode)
+        let nextText: String? = currentOutput?.formattedText(for: nextMode)
+            ?? rawNonAppleText.map { nextMode == .mergeParagraphs ? OCRTextFormatter.mergeTranscriptLines($0) : $0 }
+        if let nextText {
+            textView.string = nextText
+            updateStatsLabel()
+            if isTranslationActive {
+                triggerStreamingTranslation()
+            } else if ocrAutoCopyProvider?() ?? true {
+                ClipboardAndSave.copyText(nextText)
+                setStatusBadge(L("✓ 已切换并复制 · %@ 字", nextText.count), color: MSnipUITheme.success)
+                relayoutContent()
+            }
+        }
     }
 
     func toggleExactCodeMode() {
@@ -201,8 +238,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         guard let img = currentCGImage else { return }
         requestToken &+= 1
         let token = requestToken
-        statusBadgeLabel.stringValue = exactCodeMode ? L("正在按防纠错原样重识…") : L("正在按高精度模式重识…")
-        statusBadgeLabel.textColor = MSnipUITheme.inkSecondary
+        setStatusBadge(exactCodeMode ? L("正在按防纠错原样重识…") : L("正在按高精度模式重识…"), color: MSnipUITheme.inkSecondary)
         relayoutContent()
         runOCRPass(on: img, token: token)
     }
@@ -214,8 +250,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
     func applyRecognitionOutput(_ output: OCRRecognitionOutput, fallbackWarning: String? = nil, skipAutoCopy: Bool = false) {
         self.currentOutput = output; self.rawNonAppleText = nil
         if output.isEmpty {
-            statusBadgeLabel.stringValue = fallbackWarning ?? L("未识别到文字或二维码")
-            statusBadgeLabel.textColor = MSnipUITheme.warning
+            setStatusBadge(fallbackWarning ?? L("未识别到文字或二维码"), color: MSnipUITheme.warning)
             textView.string = ""; transTextView.string = ""; qrBannerBox.isHidden = true
             updateStatsLabel(); relayoutContent(); return
         }
@@ -228,17 +263,16 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
             let didAutoCopy = !skipAutoCopy && (ocrAutoCopyProvider?() ?? true)
             if didAutoCopy { ClipboardAndSave.copyText(autoClip) }
             if let warn = fallbackWarning {
-                statusBadgeLabel.stringValue = warn
-                statusBadgeLabel.textColor = MSnipUITheme.warning
+                setStatusBadge(warn, color: MSnipUITheme.warning)
             } else {
-                statusBadgeLabel.stringValue = didAutoCopy ? L("✓ 已自动复制 · %@ 字", autoClip.count) : L("✓ 识别完成 · %@ 字", autoClip.count)
-                statusBadgeLabel.textColor = MSnipUITheme.success
+                setStatusBadge(didAutoCopy ? L("✓ 已自动复制 · %@ 字", autoClip.count) : L("✓ 识别完成 · %@ 字", autoClip.count), color: MSnipUITheme.success)
             }
         }
 
         if let firstQR = output.qrPayloads.first {
             qrBannerBox.isHidden = false
             qrValueLabel.stringValue = L("二维码：%@", firstQR)
+            qrValueLabel.toolTip = firstQR
             let isLink = firstQR.lowercased().hasPrefix("http://") || firstQR.lowercased().hasPrefix("https://")
             qrOpenBtn.isHidden = !isLink
         } else {
@@ -253,45 +287,47 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         }
     }
 
-    func copyPreferredText() {
-        if liveImageView.hasSelection, liveImageView.copySelectionIfActive() {
-            let cnt = liveImageView.selectedText.count
-            statusBadgeLabel.stringValue = cnt > 0 ? L("✓ 已复制左图划选（%@ 字）", cnt) : L("✓ 已复制左图划选文本")
-            statusBadgeLabel.textColor = MSnipUITheme.success
-            relayoutContent()
-            return
-        }
-        if isTranslationActive && !lastTranslationFailed {
-            let selTrans = transTextView.selectedRange()
-            if selTrans.length > 0, let sub = (transTextView.string as NSString?)?.substring(with: selTrans) {
-                ClipboardAndSave.copyText(sub)
-                statusBadgeLabel.stringValue = L("✓ 已复制选中译文（%@ 字）", sub.count)
-                statusBadgeLabel.textColor = MSnipUITheme.success
-                relayoutContent()
-                return
-            }
-            let fullTrans = transTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
-            let isPlaceholder = fullTrans.isEmpty || fullTrans == L("正在翻译…") || fullTrans == L("等待文字识别后立即翻译…") || fullTrans == L("等待识别原文…")
-            if !isPlaceholder {
-                ClipboardAndSave.copyText(fullTrans)
-                statusBadgeLabel.stringValue = L("✓ 已复制全文译文（%@ 字）", fullTrans.count)
-                statusBadgeLabel.textColor = MSnipUITheme.success
-                relayoutContent()
-                return
-            }
-        }
+    func copySourceText() {
         let selectedRange = textView.selectedRange()
         if selectedRange.length > 0, let sub = (textView.string as NSString?)?.substring(with: selectedRange) {
             ClipboardAndSave.copyText(sub)
-            statusBadgeLabel.stringValue = L("✓ 已复制选中文本（%@ 字）", sub.count)
-            statusBadgeLabel.textColor = MSnipUITheme.success
+            setStatusBadge(L("✓ 已复制选中文本（%@ 字）", sub.count), color: MSnipUITheme.success)
             relayoutContent()
             return
         }
+        guard !textView.string.isEmpty else { return }
         ClipboardAndSave.copyText(textView.string)
-        statusBadgeLabel.stringValue = L("✓ 已复制全文（%@ 字）", textView.string.count)
-        statusBadgeLabel.textColor = MSnipUITheme.success
+        setStatusBadge(L("✓ 已复制全文（%@ 字）", textView.string.count), color: MSnipUITheme.success)
         relayoutContent()
+    }
+
+    func copyTranslationText() -> Bool {
+        guard isTranslationActive && !lastTranslationFailed else { return false }
+        let selTrans = transTextView.selectedRange()
+        if selTrans.length > 0, let sub = (transTextView.string as NSString?)?.substring(with: selTrans) {
+            ClipboardAndSave.copyText(sub)
+            setStatusBadge(L("✓ 已复制选中译文（%@ 字）", sub.count), color: MSnipUITheme.success)
+            relayoutContent()
+            return true
+        }
+        let fullTrans = transTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isPlaceholder = fullTrans.isEmpty || fullTrans == L("正在翻译…") || fullTrans == L("等待文字识别后立即翻译…") || fullTrans == L("等待识别原文…")
+        guard !isPlaceholder else { return false }
+        ClipboardAndSave.copyText(fullTrans)
+        setStatusBadge(L("✓ 已复制全文译文（%@ 字）", fullTrans.count), color: MSnipUITheme.success)
+        relayoutContent()
+        return true
+    }
+
+    func copyPreferredText() {
+        if liveImageView.hasSelection, liveImageView.copySelectionIfActive() {
+            let cnt = liveImageView.selectedText.count
+            setStatusBadge(cnt > 0 ? L("✓ 已复制左图划选（%@ 字）", cnt) : L("✓ 已复制左图划选文本"), color: MSnipUITheme.success)
+            relayoutContent()
+            return
+        }
+        if copyTranslationText() { return }
+        copySourceText()
     }
 
     func adjustEditorFontSize(step: Int) {
@@ -310,18 +346,21 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
     func updateStatsLabel() {
         let s = textView?.string ?? ""
         let lines = s.isEmpty ? 0 : s.components(separatedBy: .newlines).filter { !$0.isEmpty }.count
-        statsLabel?.stringValue = L("%@ 行 · %@ 字", lines, s.count)
+        let txt = L("%@ 行 · %@ 字", lines, s.count)
+        statsLabel?.stringValue = txt
+        statsLabel?.toolTip = txt
+        if sourceCard != nil, sourceCard.bounds.width > 0 { layoutSourceCardHeader() }
     }
 
     func windowDidResize(_ notification: Notification) { relayoutContent() }
 
     func windowDidEndLiveResize(_ notification: Notification) {
-        ResultWindowChrome.alignTrafficLights(in: window, barHeight: 42)
+        ResultWindowChrome.alignTrafficLights(in: window, barHeight: 38)
         if let f = window?.frame { ResultWindowKind.ocr.saveFrame(f) }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        ResultWindowChrome.alignTrafficLights(in: window, barHeight: 42)
+        ResultWindowChrome.alignTrafficLights(in: window, barHeight: 38)
         if let win = window { ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: ResultWindowKind.ocr.isAlwaysOnTop) }
     }
 
@@ -333,7 +372,13 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         LanguagePickerPopover.shared.closeIfShown()
         MSnipOptionPopover.shared.closeIfShown()
         if let f = window?.frame { ResultWindowKind.ocr.saveFrame(f) }
-        requestToken &+= 1
+        teardownWindowState()
+        onPrefsChanged?(editorFontSize, layoutMode, exactCodeMode)
+        onWindowClosed?()
+    }
+
+    func teardownWindowState() {
+        requestToken &+= 1; translationToken &+= 1
         translationTask?.cancel(); translationTask = nil; visionOCRTask?.cancel(); visionOCRTask = nil
         if let obs = ocrConfigObserver { NotificationCenter.default.removeObserver(obs); ocrConfigObserver = nil }
         if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs); appearanceObserver = nil }
@@ -342,9 +387,8 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         liveImageView?.clearAll()
         textView?.string = ""; transTextView?.string = ""
         window?.delegate = nil; window?.contentView = nil; window = nil
-        liveImageView = nil; textView = nil; transTextView = nil; leftCard = nil; rightCard = nil; retranslateBtn = nil
-        onPrefsChanged?(editorFontSize, layoutMode, exactCodeMode)
-        onWindowClosed?()
+        liveImageView = nil; textView = nil; transTextView = nil
+        leftCard = nil; sourceCard = nil; transCard = nil; retranslateBtn = nil
     }
 
     func textDidChange(_ notification: Notification) { userEditedManually = true; updateStatsLabel() }
@@ -352,13 +396,13 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
 
 // MARK: - 视图树组装与自适应布局
 
-/// OCR 与流式双栏对照翻译浮窗（Daylight Porcelain 清爽浅色白底风）视图树组装及自适应布局
+/// OCR 与流式双栏对照翻译浮窗（Daylight Porcelain / Carbon Dark 统一卡片语义）视图树组装及自适应布局
 extension OCRResultController {
     func ensureWindowCreated() {
         if window != nil { return }
 
         let win = OCRFloatingWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 840, height: 530),
+            contentRect: NSRect(x: 0, y: 0, width: 840, height: 520),
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -374,7 +418,7 @@ extension OCRResultController {
         win.onQuickCopy = { [weak self] in self?.copyPreferredText() }
         win.onFontZoom = { [weak self] step in self?.adjustEditorFontSize(step: step) }
 
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 840, height: 530))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 840, height: 520))
         root.wantsLayer = true; root.autoresizingMask = [.width, .height]
         win.contentView = root
         buildSubtree(in: root)
@@ -387,14 +431,21 @@ extension OCRResultController {
     }
 
     private func buildSubtree(in root: NSView) {
-        titleLabel = makeLabel(L("截图提取文字"), size: 14, weight: .bold, color: ResultTheme.inkPrimary)
+        // 1) 轻巧顶栏：[● ● ●] 标题 状态徽章 ... [翻译对照] [LaTeX] | [⚙] [🌙] [📌]
+        titleLabel = makeLabel(L("截图提取文字"), size: 13, weight: .bold, color: ResultTheme.inkPrimary)
         root.addSubview(titleLabel)
 
         statusBadgeLabel = makeLabel("", size: 11.5, weight: .medium, color: MSnipUITheme.success)
         statusBadgeLabel.lineBreakMode = .byTruncatingTail
         root.addSubview(statusBadgeLabel)
 
-        latexButton = OCRPillButton(title: "LaTeX", symbol: "function")
+        translateButton = OCRPillButton(title: L("翻译对照"), symbol: "character.bubble", height: 24, fontSize: 11.5)
+        translateButton.toolTip = L("展开或收起下方译文对照区")
+        translateButton.onClick = { [weak self] in self?.toggleTranslationPane() }
+        root.addSubview(translateButton)
+
+        latexButton = OCRPillButton(title: "LaTeX", symbol: "function", height: 24, fontSize: 11.5)
+        latexButton.toolTip = L("将此截图按数学公式重新识别 (LaTeX)")
         latexButton.onClick = { [weak self] in
             guard let self, let img = self.currentCGImage else { return }
             let scr = self.currentScreen ?? NSScreen.main ?? NSScreen.screens.first
@@ -402,123 +453,142 @@ extension OCRResultController {
         }
         root.addSubview(latexButton)
 
-        translateButton = OCRPillButton(title: L("翻译对照"), symbol: "character.bubble")
-        translateButton.onClick = { [weak self] in self?.toggleTranslationPane() }
-        root.addSubview(translateButton)
+        topDivider = NSView(); topDivider.wantsLayer = true
+        root.addSubview(topDivider)
 
-        highlightButton = OCRPillButton(title: L("高亮字块"), symbol: "text.viewfinder")
-        highlightButton.isToggledOn = false
-        highlightButton.onClick = { [weak self] in
+        settingsButton = OCRPillButton(title: "", symbol: "slider.horizontal.3", height: 24)
+        settingsButton.toolTip = L("前往「设置 → 识字与翻译」统一配置 OCR、公式与翻译引擎")
+        settingsButton.setAccessibilityLabel(L("翻译设置"))
+        settingsButton.onClick = { [weak self] in
             guard let self else { return }
-            self.highlightButton.isToggledOn.toggle()
-            self.liveImageView.highlightBlocks = self.highlightButton.isToggledOn
-        }
-        root.addSubview(highlightButton)
-
-        modeSwitch = OCRModeSegmentView()
-        modeSwitch.mode = layoutMode
-        modeSwitch.onModeChanged = { [weak self] newMode in
-            guard let self else { return }
-            self.layoutMode = newMode
-            let nextText: String? = self.currentOutput?.formattedText(for: newMode)
-                ?? self.rawNonAppleText.map { newMode == .mergeParagraphs ? OCRTextFormatter.mergeTranscriptLines($0) : $0 }
-            if let nextText {
-                self.textView.string = nextText
-                self.updateStatsLabel()
-                if self.isTranslationActive {
-                    self.triggerStreamingTranslation()
-                } else if self.ocrAutoCopyProvider?() ?? true {
-                    ClipboardAndSave.copyText(nextText)
-                    self.statusBadgeLabel.stringValue = L("✓ 已切换并复制 · %@ 字", nextText.count)
-                    self.statusBadgeLabel.textColor = MSnipUITheme.success; self.relayoutContent()
-                }
+            if self.isTranslationActive && self.lastTranslationFailed {
+                self.onOpenSettings?()
+            } else {
+                self.onOpenOCRSettings?()
             }
         }
-        root.addSubview(modeSwitch)
+        root.addSubview(settingsButton)
 
         themeButton = ResultWindowChrome.makeThemeButton { [weak self] dark in self?.applyWindowTheme(dark: dark) }
+        themeButton.pillHeight = 24
+        themeButton.setAccessibilityLabel(L("切换深浅外观"))
         root.addSubview(themeButton)
 
         pinTopButton = ResultWindowChrome.makePinButton(kind: .ocr) { [weak self] in self?.window }
+        pinTopButton.pillHeight = 24
+        pinTopButton.setAccessibilityLabel(L("固定窗口"))
         root.addSubview(pinTopButton)
 
-        leftCard = ResultWindowChrome.makeCardContainer()
+        // 2) 左栏原图卡（含 28pt 轻量标题栏 + 原生实况文本划选区）
+        leftCard = ResultWindowChrome.makeCardContainer(cornerRadius: 10)
+        leftDivider = NSView(); leftDivider.wantsLayer = true
+        leftCard.addSubview(leftDivider)
+
+        leftHeaderLabel = makeLabel(L("原图"), size: 11, weight: .semibold, color: ResultTheme.inkSecondary)
+        leftCard.addSubview(leftHeaderLabel)
+
+        leftTipLabel = makeLabel(L("可直接划选 (⌘C)"), size: 10.5, weight: .regular, color: ResultTheme.inkMuted)
+        leftCard.addSubview(leftTipLabel)
+
         let imgWell = NSView()
         imgWell.wantsLayer = true
-        imgWell.layer?.cornerRadius = 8
+        imgWell.layer?.cornerRadius = 7
         imgWell.layer?.cornerCurve = .continuous
         imgWell.identifier = NSUserInterfaceItemIdentifier("ImgWell")
         leftCard.addSubview(imgWell)
 
         liveImageView = LiveTextImageView(scaling: .scaleProportionallyUpOrDown)
         leftCard.addSubview(liveImageView)
-        leftTipLabel = makeLabel(L("原图支持直接划选局部词句 (⌘C)"), size: 11, weight: .medium, color: ResultTheme.inkMuted)
-        leftCard.addSubview(leftTipLabel)
         root.addSubview(leftCard)
 
-        rightCard = ResultWindowChrome.makeCardContainer()
+        // 3) 右上：独立「原文」卡片（归属 OCR 识别引擎、合并段落、代码防纠错与快捷复制）
+        sourceCard = TextCardView(cornerRadius: 10)
+        sourceDivider = NSView(); sourceDivider.wantsLayer = true
+        sourceCard.addSubview(sourceDivider)
+
+        sourceHeaderLabel = makeLabel(L("原文"), size: 11, weight: .semibold, color: ResultTheme.inkSecondary)
+        sourceCard.addSubview(sourceHeaderLabel)
+
+        statsLabel = makeLabel(L("0 行 · 0 字"), size: 10.5, weight: .regular, color: ResultTheme.inkMuted)
+        statsLabel.lineBreakMode = .byTruncatingTail
+        sourceCard.addSubview(statsLabel)
+
+        buildOCREngineControls(in: sourceCard)
+
+        mergeModeButton = OCRPillButton(title: L("合并段落"), symbol: "text.alignleft", height: 20, fontSize: 10.5)
+        mergeModeButton.isToggledOn = (layoutMode == .mergeParagraphs)
+        mergeModeButton.toolTip = L("合并硬换行组成完整段落（再次点击恢复保持原换行）")
+        mergeModeButton.onClick = { [weak self] in self?.toggleMergeParagraphs() }
+        sourceCard.addSubview(mergeModeButton)
+
+        exactModeButton = OCRPillButton(title: "", symbol: "curlybraces", height: 20)
+        exactModeButton.isToggledOn = exactCodeMode
+        exactModeButton.toolTip = L("代码防纠错：关闭 Apple 词典自动纠错，原样识别代码与标识符")
+        exactModeButton.setAccessibilityLabel(L("代码防纠错"))
+        exactModeButton.onClick = { [weak self] in self?.toggleExactCodeMode() }
+        sourceCard.addSubview(exactModeButton)
+
+        copySourceMiniBtn = OCRPillButton(title: "", symbol: "doc.on.doc", height: 20)
+        copySourceMiniBtn.toolTip = L("复制识别原文")
+        copySourceMiniBtn.setAccessibilityLabel(L("复制识别原文"))
+        copySourceMiniBtn.onClick = { [weak self] in self?.copySourceText() }
+        sourceCard.addSubview(copySourceMiniBtn)
+
         qrBannerBox = NSView()
         qrBannerBox.wantsLayer = true
-        qrBannerBox.layer?.cornerRadius = 8
+        qrBannerBox.layer?.cornerRadius = 7
         qrBannerBox.layer?.cornerCurve = .continuous
-        qrValueLabel = makeLabel("", size: 11.5, weight: .semibold, color: ResultTheme.inkPrimary)
+        qrValueLabel = makeLabel("", size: 11, weight: .semibold, color: ResultTheme.inkPrimary)
         qrValueLabel.lineBreakMode = .byTruncatingMiddle
         qrBannerBox.addSubview(qrValueLabel)
 
-        qrCopyBtn = OCRPillButton(title: L("复制码值"))
+        qrCopyBtn = OCRPillButton(title: L("复制码值"), height: 22, fontSize: 11)
         qrCopyBtn.onClick = { [weak self] in
             if let code = self?.currentOutput?.qrPayloads.first ?? self?.nonAppleQRPayloads.first {
                 ClipboardAndSave.copyText(code)
-                self?.statusBadgeLabel.stringValue = L("✓ 二维码内容已复制")
+                self?.setStatusBadge(L("✓ 二维码内容已复制"), color: MSnipUITheme.success)
+                self?.relayoutContent()
             }
         }
         qrBannerBox.addSubview(qrCopyBtn)
 
-        qrOpenBtn = OCRPillButton(title: L("打开链接"))
+        qrOpenBtn = OCRPillButton(title: L("打开链接"), height: 22, fontSize: 11)
         qrOpenBtn.onClick = { [weak self] in
             if let raw = self?.currentOutput?.qrPayloads.first ?? self?.nonAppleQRPayloads.first, let url = URL(string: raw) {
                 NSWorkspace.shared.open(url)
             }
         }
         qrBannerBox.addSubview(qrOpenBtn)
-        rightCard.addSubview(qrBannerBox)
+        sourceCard.addSubview(qrBannerBox)
 
         textScrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 300))
         textScrollView.drawsBackground = false; textScrollView.borderType = .noBorder
         textScrollView.hasVerticalScroller = true; textScrollView.hasHorizontalScroller = false
         textScrollView.autohidesScrollers = true; textScrollView.scrollerStyle = .overlay; textScrollView.horizontalScrollElasticity = .none
         let tv = NSTextView(frame: NSRect(origin: .zero, size: textScrollView.contentSize))
-        tv.minSize = NSSize(width: 0, height: 60)
+        tv.minSize = NSSize(width: 0, height: 50)
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.isVerticallyResizable = true; tv.isHorizontallyResizable = false; tv.autoresizingMask = [.width]
-        tv.textContainer?.widthTracksTextView = true; tv.drawsBackground = false
+        tv.textContainer?.widthTracksTextView = true; tv.textContainer?.lineFragmentPadding = 5; tv.drawsBackground = false
         tv.isEditable = true; tv.isSelectable = true; tv.isRichText = false; tv.allowsUndo = true
-        tv.font = NSFont.systemFont(ofSize: 13.5); tv.textColor = ResultTheme.inkPrimary
-        tv.insertionPointColor = ResultTheme.accent; tv.textContainerInset = NSSize(width: 10, height: 10)
+        tv.font = NSFont.systemFont(ofSize: editorFontSize); tv.textColor = ResultTheme.inkPrimary
+        tv.insertionPointColor = ResultTheme.accent; tv.textContainerInset = NSSize(width: 3, height: 8)
         tv.delegate = self
         let para = NSMutableParagraphStyle()
         para.lineSpacing = 4.5
         tv.defaultParagraphStyle = para
-        tv.typingAttributes = [.font: NSFont.systemFont(ofSize: 13.5), .foregroundColor: ResultTheme.inkPrimary, .paragraphStyle: para]
+        tv.typingAttributes = [.font: NSFont.systemFont(ofSize: editorFontSize), .foregroundColor: ResultTheme.inkPrimary, .paragraphStyle: para]
         textScrollView.documentView = tv
         self.textView = tv
-        rightCard.addSubview(textScrollView)
+        sourceCard.targetTextView = tv
+        sourceCard.addSubview(textScrollView)
+        root.addSubview(sourceCard)
 
-        buildTranslationSubtree(in: rightCard)
-        root.addSubview(rightCard)
+        // 4) 右下：独立「译文」卡片（归属语种切换、翻译引擎、重译与快捷复制）
+        buildTranslationSubtree(in: root)
 
-        statsLabel = makeLabel(L("0 行 · 0 字"), size: 11.5, weight: .medium, color: ResultTheme.inkSecondary)
-        root.addSubview(statsLabel)
-        buildOCREngineControls(in: root)
-
-        exactModeButton = OCRPillButton(title: L("代码防纠错"), symbol: "curlybraces")
-        exactModeButton.isToggledOn = exactCodeMode
-        exactModeButton.onClick = { [weak self] in self?.toggleExactCodeMode() }
-        root.addSubview(exactModeButton)
-
-        buildTableCopyButton(in: root)
-
-        pinButton = OCRPillButton(title: L("贴原图到桌面"), symbol: "pin")
+        // 5) 极简底部动作条（左：贴原图 + 可选表格；右：可选复制原文 + 主 CTA）
+        pinButton = OCRPillButton(title: L("贴原图到桌面"), symbol: "pin", height: 26, fontSize: 11.5)
         pinButton.onClick = { [weak self] in
             guard let self, let img = self.currentCGImage else { return }
             let scr = self.currentScreen ?? NSScreen.main ?? NSScreen.screens.first
@@ -526,7 +596,14 @@ extension OCRResultController {
         }
         root.addSubview(pinButton)
 
-        copyButton = OCRPillButton(title: L("复制文本 (⌘↩)"), symbol: "doc.on.doc", primary: true)
+        buildTableCopyButton(in: root)
+
+        copySourceFooterBtn = OCRPillButton(title: L("复制原文"), symbol: "doc.on.doc", height: 26, fontSize: 11.5)
+        copySourceFooterBtn.toolTip = L("复制识别原文")
+        copySourceFooterBtn.onClick = { [weak self] in self?.copySourceText() }
+        root.addSubview(copySourceFooterBtn)
+
+        copyButton = OCRPillButton(title: L("复制文本 (⌘↩)"), symbol: "doc.on.doc", primary: true, height: 26, fontSize: 11.5)
         copyButton.onClick = { [weak self] in self?.copyPreferredText() }
         root.addSubview(copyButton)
     }
@@ -534,119 +611,155 @@ extension OCRResultController {
     func relayoutContent() {
         guard let root = window?.contentView else { return }
         let W = root.bounds.width, H = root.bounds.height
-        let pad: CGFloat = 14
-        let topH: CGFloat = 42, botH: CGFloat = 48
+        let pad: CGFloat = 12, colGap: CGFloat = 10, cardGap: CGFloat = 8
+        let topH: CGFloat = 38, botH: CGFloat = 42
         ResultWindowChrome.alignTrafficLights(in: window, barHeight: topH)
 
-        let topY = round(H - topH + (topH - 28) * 0.5)
-        let pinTopSz = pinTopButton.intrinsicContentSize
-        pinTopButton.frame = NSRect(x: W - pad - pinTopSz.width, y: topY, width: pinTopSz.width, height: pinTopSz.height)
-        let thSz = themeButton.intrinsicContentSize
-        themeButton.frame = NSRect(x: pinTopButton.frame.minX - thSz.width - 6, y: topY, width: thSz.width, height: thSz.height)
-        let modeSz = modeSwitch.intrinsicContentSize
-        modeSwitch.frame = NSRect(x: themeButton.frame.minX - modeSz.width - 8, y: round(H - topH + (topH - modeSz.height) * 0.5), width: modeSz.width, height: modeSz.height)
-        let hlSz = highlightButton.intrinsicContentSize
-        highlightButton.frame = NSRect(x: modeSwitch.frame.minX - hlSz.width - 8, y: modeSwitch.frame.minY, width: hlSz.width, height: hlSz.height)
-        let trSz = translateButton.intrinsicContentSize
-        translateButton.frame = NSRect(x: highlightButton.frame.minX - trSz.width - 8, y: modeSwitch.frame.minY, width: trSz.width, height: trSz.height)
-        let lxSz = latexButton.intrinsicContentSize
-        latexButton.frame = NSRect(x: translateButton.frame.minX - lxSz.width - 8, y: modeSwitch.frame.minY, width: lxSz.width, height: lxSz.height)
+        // 1) 顶栏排版
+        let topY = round(H - topH + (topH - 24) * 0.5)
+        var rx = W - pad
+        for btn in [pinTopButton!, themeButton!, settingsButton!] {
+            let sz = btn.intrinsicContentSize
+            rx -= sz.width
+            btn.frame = NSRect(x: rx, y: topY, width: sz.width, height: sz.height)
+            rx -= 5
+        }
+        rx -= 1
+        topDivider.frame = NSRect(x: rx, y: round(H - topH + (topH - 14) * 0.5), width: 1, height: 14)
+        rx -= 6
+        for btn in [latexButton!, translateButton!] {
+            let sz = btn.intrinsicContentSize
+            rx -= sz.width
+            btn.frame = NSRect(x: rx, y: topY, width: sz.width, height: sz.height)
+            rx -= 5
+        }
 
         titleLabel.sizeToFit()
-        titleLabel.frame.origin = NSPoint(x: 78, y: round(H - topH + (topH - titleLabel.frame.height) * 0.5))
+        ResultWindowChrome.placeCenteredNonFlipped(titleLabel, x: 76, width: titleLabel.frame.width + 2, centerY: H - topH * 0.5)
         statusBadgeLabel.sizeToFit()
         let badgeX = titleLabel.frame.maxX + 10
-        let maxBadgeW = max(0, latexButton.frame.minX - badgeX - 10)
-        statusBadgeLabel.frame = NSRect(
-            x: badgeX,
-            y: round(H - topH + (topH - statusBadgeLabel.frame.height) * 0.5),
-            width: min(statusBadgeLabel.frame.width, maxBadgeW),
-            height: statusBadgeLabel.frame.height
+        let maxBadgeW = max(0, translateButton.frame.minX - badgeX - 10)
+        ResultWindowChrome.placeCenteredNonFlipped(
+            statusBadgeLabel, x: badgeX, width: min(statusBadgeLabel.frame.width + 2, maxBadgeW), centerY: H - topH * 0.5
         )
 
+        // 2) 双栏主体：左 42% 原图卡 + 右 58% 原文/译文双卡
         let bodyY = botH
-        let bodyH = max(150, H - topH - botH)
-        let leftW = round((W - pad * 2 - 12) * 0.44)
-        let rightW = W - pad * 2 - 12 - leftW
+        let bodyH = max(180, H - topH - botH)
+        let leftW = round((W - pad * 2 - colGap) * 0.42)
+        let rightW = W - pad * 2 - colGap - leftW
+        let rightX = pad + leftW + colGap
 
         leftCard.frame = NSRect(x: pad, y: bodyY, width: leftW, height: bodyH)
-        if let well = leftCard.subviews.first(where: { $0.identifier?.rawValue == "ImgWell" }) {
-            well.frame = NSRect(x: 8, y: 28, width: leftW - 16, height: bodyH - 36)
-        }
+        let leftHdrH: CGFloat = 28
+        let leftHdrY = bodyH - leftHdrH
+        leftDivider.frame = NSRect(x: 0, y: leftHdrY, width: leftW, height: 1)
+        leftHeaderLabel.sizeToFit()
+        ResultWindowChrome.placeCenteredNonFlipped(leftHeaderLabel, x: 12, width: leftHeaderLabel.frame.width + 2, centerY: leftHdrY + leftHdrH * 0.5)
         leftTipLabel.sizeToFit()
-        leftTipLabel.frame.origin = NSPoint(x: round((leftW - leftTipLabel.frame.width) * 0.5), y: 8)
-        liveImageView.frame = NSRect(x: 12, y: 32, width: leftW - 24, height: bodyH - 44)
+        let tipW = min(leftTipLabel.frame.width + 2, max(0, leftW - leftHeaderLabel.frame.maxX - 18))
+        ResultWindowChrome.placeCenteredNonFlipped(leftTipLabel, x: leftW - 10 - tipW, width: tipW, centerY: leftHdrY + leftHdrH * 0.5)
+        if let well = leftCard.subviews.first(where: { $0.identifier?.rawValue == "ImgWell" }) {
+            well.frame = NSRect(x: 6, y: 6, width: leftW - 12, height: max(40, leftHdrY - 12))
+        }
+        liveImageView.frame = NSRect(x: 10, y: 10, width: leftW - 20, height: max(32, leftHdrY - 20))
 
-        rightCard.frame = NSRect(x: pad + leftW + 12, y: bodyY, width: rightW, height: bodyH)
-        var availTopY = bodyH - 6
+        // 3) 右侧独立「原文」与「译文」卡
+        if isTranslationActive {
+            transCard.isHidden = false
+            let qrExtra: CGFloat = qrBannerBox.isHidden ? 0 : 34
+            let netH = bodyH - cardGap
+            let srcH = min(round(netH * 0.52), max(116, round(netH * 0.42) + qrExtra))
+            let dstH = max(116, netH - srcH)
+            sourceCard.frame = NSRect(x: rightX, y: bodyY + dstH + cardGap, width: rightW, height: srcH)
+            transCard.frame = NSRect(x: rightX, y: bodyY, width: rightW, height: dstH)
+            layoutSourceCardContent()
+            layoutTranslationCardContent()
+        } else {
+            transCard.isHidden = true
+            sourceCard.frame = NSRect(x: rightX, y: bodyY, width: rightW, height: bodyH)
+            layoutSourceCardContent()
+        }
+
+        // 4) 底部动作条
+        let botBtnY = round((botH - 26) * 0.5)
+        var leftFooterX = pad
+        let psz = pinButton.intrinsicContentSize
+        pinButton.frame = NSRect(x: leftFooterX, y: botBtnY, width: psz.width, height: psz.height)
+        leftFooterX = pinButton.frame.maxX + 6
+        if let tblBtn = tableCopyButton, !tblBtn.isHidden {
+            let tsz = tblBtn.intrinsicContentSize
+            tblBtn.frame = NSRect(x: leftFooterX, y: botBtnY, width: tsz.width, height: tsz.height)
+        }
+
+        let cpSz = copyButton.intrinsicContentSize
+        copyButton.frame = NSRect(x: W - pad - cpSz.width, y: botBtnY, width: cpSz.width, height: cpSz.height)
+        copySourceFooterBtn.isHidden = !isTranslationActive
+        if isTranslationActive {
+            let csSz = copySourceFooterBtn.intrinsicContentSize
+            copySourceFooterBtn.frame = NSRect(x: copyButton.frame.minX - csSz.width - 6, y: botBtnY, width: csSz.width, height: csSz.height)
+        }
+    }
+
+    func layoutSourceCardHeader() {
+        let W = sourceCard.bounds.width, H = sourceCard.bounds.height
+        let hdrH: CGFloat = 28
+        let hdrY = H - hdrH
+        sourceDivider.frame = NSRect(x: 0, y: hdrY, width: W, height: 1)
+
+        let btnY = round(hdrY + (hdrH - 20) * 0.5)
+        var rx = W - 8
+        copySourceMiniBtn.frame = NSRect(x: rx - 20, y: btnY, width: 20, height: 20)
+        rx = copySourceMiniBtn.frame.minX - 4
+
+        if !exactModeButton.isHidden {
+            exactModeButton.frame = NSRect(x: rx - 20, y: btnY, width: 20, height: 20)
+            rx = exactModeButton.frame.minX - 4
+        }
+
+        let mergeSz = mergeModeButton.intrinsicContentSize
+        mergeModeButton.frame = NSRect(x: rx - mergeSz.width, y: btnY, width: mergeSz.width, height: 20)
+        rx = mergeModeButton.frame.minX - 4
+
+        if let eng = ocrEnginePill {
+            let engTitle = eng.items.indices.contains(eng.selectedIndex) ? eng.items[eng.selectedIndex] : ""
+            let engW = min(132, max(88, ceil(GeekTheme.measureTextWidth(engTitle, font: .systemFont(ofSize: 10.5, weight: .medium))) + 42))
+            eng.frame = NSRect(x: rx - engW, y: btnY, width: engW, height: 20)
+            rx = eng.frame.minX - 6
+        }
+
+        sourceHeaderLabel.sizeToFit()
+        ResultWindowChrome.placeCenteredNonFlipped(sourceHeaderLabel, x: 12, width: sourceHeaderLabel.frame.width + 2, centerY: hdrY + hdrH * 0.5)
+        statsLabel.sizeToFit()
+        let statX = sourceHeaderLabel.frame.maxX + 6
+        let statW = max(0, min(statsLabel.frame.width + 2, rx - statX))
+        ResultWindowChrome.placeCenteredNonFlipped(statsLabel, x: statX, width: statW, centerY: hdrY + hdrH * 0.5)
+    }
+
+    private func layoutSourceCardContent() {
+        let W = sourceCard.bounds.width, H = sourceCard.bounds.height
+        layoutSourceCardHeader()
+        var availTopY = H - 28 - 2
         if !qrBannerBox.isHidden {
-            let qh: CGFloat = 36
-            qrBannerBox.frame = NSRect(x: 8, y: bodyH - qh - 8, width: rightW - 16, height: qh)
-            var rightBtnX = qrBannerBox.bounds.width - 6
+            let qh: CGFloat = 30
+            qrBannerBox.frame = NSRect(x: 8, y: availTopY - qh - 4, width: W - 16, height: qh)
+            var rightBtnX = qrBannerBox.bounds.width - 5
+            let qrBtnY = round((qh - 22) * 0.5)
             if !qrOpenBtn.isHidden {
                 let osz = qrOpenBtn.intrinsicContentSize
                 rightBtnX -= osz.width
-                qrOpenBtn.frame = NSRect(x: rightBtnX, y: 4, width: osz.width, height: 28)
-                rightBtnX -= 6
+                qrOpenBtn.frame = NSRect(x: rightBtnX, y: qrBtnY, width: osz.width, height: 22)
+                rightBtnX -= 5
             }
             let csz = qrCopyBtn.intrinsicContentSize
             rightBtnX -= csz.width
-            qrCopyBtn.frame = NSRect(x: rightBtnX, y: 4, width: csz.width, height: 28)
-            ResultWindowChrome.placeCenteredNonFlipped(qrValueLabel, x: 10, width: max(40, rightBtnX - 18), centerY: qh * 0.5)
-            availTopY = qrBannerBox.frame.minY - 6
+            qrCopyBtn.frame = NSRect(x: rightBtnX, y: qrBtnY, width: csz.width, height: 22)
+            ResultWindowChrome.placeCenteredNonFlipped(qrValueLabel, x: 10, width: max(40, rightBtnX - 16), centerY: qh * 0.5)
+            availTopY = qrBannerBox.frame.minY - 4
         }
-
-        if isTranslationActive {
-            transControlStrip.isHidden = false
-            transScrollView.isHidden = false
-            let stripH: CGFloat = 36
-            let srcH = max(72, round((availTopY - 16 - stripH) * 0.36))
-            let dstH = max(72, availTopY - 16 - stripH - srcH)
-            textScrollView.frame = NSRect(x: 6, y: availTopY - srcH, width: rightW - 12, height: srcH)
-            transControlStrip.frame = NSRect(x: 8, y: textScrollView.frame.minY - stripH - 4, width: rightW - 16, height: stripH)
-            transScrollView.frame = NSRect(x: 8, y: 8, width: rightW - 16, height: dstH - 4)
-
-            let sw = transControlStrip.bounds.width
-            let cfgSz = transConfigBtn.intrinsicContentSize
-            transConfigBtn.frame = NSRect(x: sw - cfgSz.width - 4, y: 4, width: cfgSz.width, height: 28)
-            let rtSz = retranslateBtn.intrinsicContentSize
-            retranslateBtn.frame = NSRect(x: transConfigBtn.frame.minX - rtSz.width - 4, y: 4, width: rtSz.width, height: 28)
-            let swapW: CGFloat = 26, gap: CGFloat = 4
-            let popSpan = max(160, retranslateBtn.frame.minX - 6 - swapW - gap * 4)
-            let srcW = round(popSpan * 0.30)
-            let dstW = round(popSpan * 0.35)
-            let engW = popSpan - srcW - dstW
-            sourceLangPill.frame = NSRect(x: 6, y: 4, width: srcW, height: 28)
-            swapLangBtn.frame = NSRect(x: sourceLangPill.frame.maxX + gap, y: 4, width: swapW, height: 28)
-            targetLangPill.frame = NSRect(x: swapLangBtn.frame.maxX + gap, y: 4, width: dstW, height: 28)
-            enginePill.frame = NSRect(x: targetLangPill.frame.maxX + gap, y: 4, width: engW, height: 28)
-            transTextView.frame.size.width = transScrollView.contentSize.width
-        } else {
-            transControlStrip.isHidden = true; transScrollView.isHidden = true
-            textScrollView.frame = NSRect(x: 6, y: 6, width: rightW - 12, height: max(60, availTopY - 6))
-        }
-        textView.frame.size.width = textScrollView.contentSize.width
-
-        let cpSz = copyButton.intrinsicContentSize
-        copyButton.frame = NSRect(x: W - pad - cpSz.width, y: round((botH - cpSz.height) * 0.5), width: cpSz.width, height: cpSz.height)
-        let psz = pinButton.intrinsicContentSize
-        pinButton.frame = NSRect(x: copyButton.frame.minX - psz.width - 8, y: round((botH - psz.height) * 0.5), width: psz.width, height: psz.height)
-        let leftMaxX = pinButton.frame.minX - 8
-
-        statsLabel.sizeToFit()
-        statsLabel.frame.origin = NSPoint(x: pad + 2, y: round((botH - statsLabel.frame.height) * 0.5))
-        var nextFooterX = statsLabel.frame.maxX + 8
-        if let eng = ocrEnginePill { eng.frame = NSRect(x: nextFooterX, y: round((botH - 28) * 0.5), width: 108, height: 28); nextFooterX = eng.frame.maxX + 6 }
-        if let cfgBtn = ocrSettingsBtn { cfgBtn.frame = NSRect(x: nextFooterX, y: round((botH - 28) * 0.5), width: 30, height: 28); nextFooterX = cfgBtn.frame.maxX + 6 }
-        if !exactModeButton.isHidden {
-            let exSz = exactModeButton.intrinsicContentSize
-            exactModeButton.frame = NSRect(x: nextFooterX, y: round((botH - exSz.height) * 0.5), width: min(exSz.width, max(0, leftMaxX - nextFooterX)), height: exSz.height)
-            nextFooterX = exactModeButton.frame.maxX + 6
-        }
-        if let tblBtn = tableCopyButton, !tblBtn.isHidden {
-            let tsz = tblBtn.intrinsicContentSize
-            tblBtn.frame = NSRect(x: nextFooterX, y: round((botH - tsz.height) * 0.5), width: min(tsz.width, max(0, leftMaxX - nextFooterX)), height: tsz.height)
-        }
+        textScrollView.frame = NSRect(x: 4, y: 2, width: W - 8, height: max(40, availTopY - 2))
+        sourceCard.bodyMaxY = availTopY
+        TextCardMetrics.syncTextViewBounds(textView, in: textScrollView)
     }
 
     private func makeLabel(_ text: String, size: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSTextField {

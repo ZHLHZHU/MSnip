@@ -52,9 +52,18 @@ enum DebugSettingsSnapshot {
             let guide = PermissionGuideController(); guideProbe = guide
             guide.debugRender(to: outDir, suffix: suffix)
             let ocr = OCRResultController(); ocrProbe = ocr
-            ocr.ensureWindowCreated()
-            ocr.window?.delegate = nil
-            ocr.liveImageView?.clearAll()
+            let ocrSample = sampleOCRImage()
+            ocr.debugPrepareForAudit(withTranslation: false, sampleImage: ocrSample)
+            if let root = ocr.window?.contentView {
+                ocr.applyWindowTheme(dark: false)
+                writePNG(root, named: "\(suffix)-ocr-light", to: outDir, background: ResultTheme.canvasBg)
+                ocr.debugPrepareForAudit(withTranslation: true, sampleImage: ocrSample)
+                ocr.applyWindowTheme(dark: false)
+                writePNG(root, named: "\(suffix)-ocr-translate-light", to: outDir, background: ResultTheme.canvasBg)
+                ocr.applyWindowTheme(dark: true)
+                writePNG(root, named: "\(suffix)-ocr-translate-dark", to: outDir, background: ResultTheme.canvasBg)
+            }
+            ocr.teardownWindowState()
             let latex = LatexResultController(); latexProbe = latex
             latex.ensureWindowCreated()
             latex.window?.delegate = nil
@@ -219,6 +228,10 @@ enum DebugSettingsSnapshot {
             let long = LongShotControlBarView()
             long.appearance = app
             writePNG(long, named: "\(suffix)-bar-longshot\(modeSuffix)", to: dir, background: bg)
+
+            let bubble = SelectionBubbleView(frame: NSRect(origin: .zero, size: SelectionBubbleView.preferredSize))
+            bubble.appearance = app
+            writePNG(bubble, named: "\(suffix)-bar-selection-bubble\(modeSuffix)", to: dir, background: bg)
         }
 
         let tipSingle = FloatingTooltipHUD.debugMakeBubbleView(
@@ -361,6 +374,22 @@ enum DebugSettingsSnapshot {
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.setFillColor(CGColor(red: 0.35, green: 0.55, blue: 0.85, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage()
+    }
+
+    private static func sampleOCRImage() -> CGImage? {
+        let w = 640, h = 240
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setFillColor(CGColor(red: 0.14, green: 0.16, blue: 0.20, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        let titleAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedSystemFont(ofSize: 22, weight: .semibold), .foregroundColor: NSColor(white: 0.94, alpha: 1)]
+        let subAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 18, weight: .regular), .foregroundColor: NSColor(red: 0.65, green: 0.80, blue: 0.98, alpha: 1)]
+        ("Lightweight native screenshot & OCR" as NSString).draw(at: NSPoint(x: 32, y: 142), withAttributes: titleAttrs)
+        ("Vision OCR · LaTeX · Side-by-side" as NSString).draw(at: NSPoint(x: 32, y: 86), withAttributes: subAttrs)
+        NSGraphicsContext.restoreGraphicsState()
         return ctx.makeImage()
     }
 

@@ -45,6 +45,11 @@ extension AppController {
         let c = TextTranslateWindowController()
         c.editorFontSize = textTranslateFontSize
         c.onFontSizeChanged = { [weak self] sz in self?.textTranslateFontSize = sz }
+        c.showDictionaryProvider = { [weak self] in self?.config.textTranslateShowDictionary ?? true }
+        c.textTranslateHotKeyProvider = { [weak self] in
+            guard let self, self.config.hotKeysEnabled else { return nil }
+            return self.config.activeCombo(for: .textTranslate)?.displayString
+        }
         c.historyItemsProvider = { [weak self] in self?.textTranslationHistory.items ?? [] }
         c.onRecordHistory = { [weak self] item in self?.textTranslationHistory.record(item) }
         c.onClearHistory = { [weak self] in self?.textTranslationHistory.clear() }
@@ -59,13 +64,49 @@ extension AppController {
         return c
     }
 
+    func setupSelectionBubble() {
+        selectionBubbleController.isSuppressed = { [weak self] in
+            guard let self else { return true }
+            return self.activeSession != nil || self.activeLongShot != nil
+                || self.activeRecording != nil || self.isCapturing || self.isStatusMenuOpen
+                || (self.settingsSlot.loaded?.isRecordingHotKey == true)
+        }
+        selectionBubbleController.onTranslateSelection = { [weak self] text, app, anchor in
+            guard let self, self.activeSession == nil, self.activeLongShot == nil, !self.isCapturing else { return }
+            self.textTranslateController.present(
+                initialText: text,
+                sourceApp: app,
+                needsAccessibilityHint: false,
+                anchorPoint: anchor
+            )
+        }
+        selectionBubbleController.onOpenSettings = { [weak self] in
+            self?.translationSettings.show(tab: .ocrAndLatex)
+        }
+        selectionBubbleController.onDisableBubble = { [weak self] in
+            guard let self else { return }
+            self.config.selectionBubbleEnabled = false
+            self.config.save()
+            self.selectionBubbleController.syncEnabled(false)
+            self.settingsSlot.loaded?.refreshOCRAndLatexUI()
+            let keyHint = self.config.hotKeysEnabled ? self.config.activeCombo(for: .textTranslate)?.displayString : nil
+            let msg = keyHint.map { L("已关闭悬浮译标 · 仍可按 %@ 划词翻译", $0) } ?? L("已关闭悬浮译标")
+            ToastHUD.show(message: msg, actionTitle: L("设置 ›")) { [weak self] in
+                self?.translationSettings.show(tab: .ocrAndLatex)
+            }
+        }
+        selectionBubbleController.syncEnabled(config.selectionBubbleEnabled)
+    }
+
     func makePermissionGuide() -> PermissionGuideController {
         let g = PermissionGuideController()
         g.onPermissionChanged = { [weak self] in
             guard let self else { return }
             self.hotKeyManager.apply(config: self.config)
+            self.selectionBubbleController.syncEnabled(self.config.selectionBubbleEnabled)
             self.rebuildMenu()
             self.settingsSlot.loaded?.refreshPermissionsRows()
+            self.settingsSlot.loaded?.refreshOCRAndLatexUI()
         }
         return g
     }
@@ -92,8 +133,10 @@ extension AppController {
                 self.shelfController.refreshIfVisible()
             }
             self.collageSlot.loaded?.options = self.config.collageOptions
+            self.selectionBubbleController.syncEnabled(self.config.selectionBubbleEnabled)
             self.hotKeyManager.apply(config: self.config)
             self.rebuildMenu()
+            self.settingsSlot.loaded?.refreshTextTranslateHotKeyBadge()
         }
         w.onBeginHotKeyRecording = { [weak self] in self?.hotKeyManager.unregisterAll() }
         w.onEndHotKeyRecording = { [weak self] in guard let self else { return }; self.hotKeyManager.apply(config: self.config) }
@@ -331,6 +374,7 @@ extension AppController {
 
     private func launchTextTranslate(frontApp: NSRunningApplication?, anchorPoint: NSPoint, allowToggleClose: Bool) {
         guard activeSession == nil, activeLongShot == nil, !isCapturing else { return }
+        selectionBubbleController.dismissImmediate()
         if allowToggleClose,
            let loaded = textTranslateSlot.loaded,
            loaded.isWindowVisible,

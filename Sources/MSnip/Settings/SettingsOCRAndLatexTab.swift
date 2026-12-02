@@ -49,10 +49,16 @@ final class OCRLatexSettingsControls {
     var latexTestRow: GeekFlippedView?; var latexTestBtn: GeekButton?; var latexTestStatusLabel: NSTextField?
     var latexTestTask: Task<Void, Never>?
 
-    // 3) 截图翻译偏好（已从「模型与服务」池拆出）
+    // 3) 翻译（通用 + 截图展示偏好）
     var transHeaderLabel: NSTextField?; var transCard: GeekCardView?
     var transModeSegment: GeekSegmentControl?
     var transEnginePill: GeekDropdownPill?
+
+    // 4) 划词与文本翻译
+    var textTransHeaderLabel: NSTextField?; var textTransHotKeyBtn: GeekButton?; var textTransCard: GeekCardView?
+    var selectionBubbleSwitch: GeekToggleSwitch?; var selectionAXHintRow: GeekFlippedView?
+    var textAutoMergeRow: GeekFlippedView?; var textAutoMergeSwitch: GeekToggleSwitch?
+    var textDictRow: GeekFlippedView?; var textDictSwitch: GeekToggleSwitch?
 
     var ocrConfig = OCRRecognitionConfig()
     var latexConfig = LatexRecognitionConfig()
@@ -106,7 +112,7 @@ extension TranslationSettingsWindow {
             tip: L("自动模式下，识别出的非空行数超过该值时自动打开双栏对照；选「不限」或留空则不按行数触发"),
             inputHint: L("输入 0–200 的整数行数（0 或留空为不限），回车或失焦自动保存"),
             inputA11yLabel: L("自定义双栏行数阈值"),
-            cardW: cardW, ctrlX: ctrlX, ctrlW: ctrlW, in: ocrCard,
+            cardW: cardW, in: ocrCard,
             onPick: { [weak self] val in self?.applyOCRAutoLines(val) },
             onCommitRaw: { [weak self] raw in
                 let fb = self?.appConfigProvider?().ocrAutoPolicy.maxSilentLines ?? OCRAutoOpenPolicy.defaultMaxSilentLines
@@ -120,7 +126,7 @@ extension TranslationSettingsWindow {
             tip: L("自动模式下，识别出的有效字数（不含空白）超过该值时自动打开双栏对照；选「不限」或留空则不按字数触发"),
             inputHint: L("输入 0–10000 的整数字数（0 或留空为不限），回车或失焦自动保存"),
             inputA11yLabel: L("自定义双栏字数阈值"),
-            cardW: cardW, ctrlX: ctrlX, ctrlW: ctrlW, in: ocrCard,
+            cardW: cardW, in: ocrCard,
             onPick: { [weak self] val in self?.applyOCRAutoChars(val) },
             onCommitRaw: { [weak self] raw in
                 let fb = self?.appConfigProvider?().ocrAutoPolicy.maxSilentChars ?? OCRAutoOpenPolicy.defaultMaxSilentChars
@@ -289,20 +295,19 @@ extension TranslationSettingsWindow {
         inputHint: String,
         inputA11yLabel: String,
         cardW: CGFloat,
-        ctrlX: CGFloat,
-        ctrlW: CGFloat,
         in card: GeekCardView,
         onPick: @escaping (Int) -> Void,
         onCommitRaw: @escaping (String) -> Void
     ) -> (GeekFlippedView, GeekSegmentControl, NSTextField) {
-        let rowH: CGFloat = 44, ctrlH: CGFloat = 28, ctrlY: CGFloat = 8
-        let unitW: CGFloat = MSnipL10n.usesEnglish ? 38 : 20, inputW: CGFloat = 68
-        let presetW = ctrlW - inputW - unitW - 14
+        let insetX: CGFloat = 16, rowH: CGFloat = 44, ctrlH: CGFloat = 28, ctrlY: CGFloat = 8
+        let unitW: CGFloat = MSnipL10n.usesEnglish ? 38 : 18, inputW: CGFloat = 58, presetW: CGFloat = 188
+        let totalW = presetW + 8 + inputW + 4 + unitW
+        let startX = cardW - insetX - totalW
         let row = makeOCRLatexDynRow(label, cardW: cardW, in: card, tip: tip)
 
         let seg = GeekSegmentControl(items: presets.map { $0 == 0 ? L("不限") : "\($0)" }, selectedIndex: 0, mono: true)
         seg.toolTip = tip
-        seg.frame = NSRect(x: ctrlX, y: ctrlY, width: presetW, height: ctrlH)
+        seg.frame = NSRect(x: startX, y: ctrlY, width: presetW, height: ctrlH)
         seg.onSelect = { idx in guard presets.indices.contains(idx) else { return }; onPick(presets[idx]) }
         row.addSubview(seg)
 
@@ -320,7 +325,7 @@ extension TranslationSettingsWindow {
         unitLbl.font = .systemFont(ofSize: 12.5, weight: .regular)
         unitLbl.textColor = GeekTheme.inkSecondary
         unitLbl.alignment = .right
-        GeekTheme.placeCentered(unitLbl, x: box.frame.maxX + 4, width: unitW + 2, centerY: rowH * 0.5)
+        GeekTheme.placeCentered(unitLbl, x: box.frame.maxX + 4, width: unitW, centerY: rowH * 0.5)
         row.addSubview(unitLbl)
         return (row, seg, field)
     }
@@ -475,57 +480,9 @@ extension TranslationSettingsWindow {
             title: L("测试公式"), cardW: cardW, in: lxCard
         ) { [weak self] in self?.onTestLatexClicked() }
 
-        // 3) 截图翻译（从「模型与服务」池拆出，与 OCR / LaTeX 并列管理功能级偏好）
-        let trHdr = NSTextField(labelWithString: L("截图翻译"))
-        trHdr.font = .systemFont(ofSize: 12.0, weight: .semibold); trHdr.textColor = GeekTheme.inkSecondary
-        GeekTheme.placeCentered(trHdr, x: headerX, width: 180, centerY: 0)
-        content.addSubview(trHdr); ocrLatex.transHeaderLabel = trHdr
-
-        let trCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 4))
-        content.addSubview(trCard); ocrLatex.transCard = trCard
-
-        let trModeTip = L("原位译文：在截图选区内直接悬浮替换译文；双栏面板：打开双栏流式翻译对照窗（按住 ⌥ 点击可临时切换）。只对截图时生效，翻译贴图和长截图总是打开双栏面板")
-        addRowLabel(L("默认展示方式"), y: 0, height: rowH, in: trCard, toolTip: trModeTip)
-        let trModeSeg = GeekSegmentControl(items: [L("原位译文"), L("双栏面板")], selectedIndex: 0)
-        trModeSeg.toolTip = trModeTip; trModeSeg.frame = NSRect(x: cardW - insetX - 200, y: ctrlY, width: 200, height: ctrlH)
-        trModeSeg.onSelect = { [weak self] idx in
-            self?.onAppConfigMutated? { $0.translateAutoOpenDualPane = (idx == 1) }
-        }
-        ocrLatex.transModeSegment = trModeSeg; trCard.addSubview(trModeSeg)
-
-        trCard.addHairline(atY: rowH)
-        addRowLabel(L("默认翻译引擎"), y: rowH, height: rowH, in: trCard, toolTip: L("从「模型与服务」池中挑选默认用于截图翻译的引擎（可独立于 OCR / 公式引擎）"))
-        let trEngPill = GeekDropdownPill(symbol: "cpu", items: [])
-        trEngPill.frame = NSRect(x: ctrlX, y: rowH + ctrlY, width: ctrlW - 84, height: ctrlH)
-        trEngPill.onSelect = { [weak self] idx in
-            guard let self, self.ocrLatex.translationProfiles.indices.contains(idx) else { return }
-            let pickedID = self.ocrLatex.translationProfiles[idx].id
-            self.draft.activeProfileID = pickedID
-            if let row = self.draft.profiles.firstIndex(where: { $0.id == pickedID }) {
-                self.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-            }
-            self.persistDraft(); self.refreshTranslationEnginePill()
-        }
-        ocrLatex.transEnginePill = trEngPill; trCard.addSubview(trEngPill)
-        let trManage = GeekButton(title: L("管理服务"), style: .subtle)
-        trManage.frame = NSRect(x: cardW - insetX - 78, y: rowH + ctrlY, width: 78, height: ctrlH)
-        trManage.onClick = { [weak self] in self?.switchTab(.translation) }
-        trCard.addSubview(trManage)
-
-        trCard.addHairline(atY: rowH * 2)
-        addRowLabel(L("默认目标语言"), y: rowH * 2, height: rowH, in: trCard)
-        targetLangPill = GeekDropdownPill(symbol: "globe")
-        targetLangPill.customDisplayTitle = draft.targetLang.displayName
-        targetLangPill.frame = NSRect(x: ctrlX, y: rowH * 2 + ctrlY, width: ctrlW, height: ctrlH)
-        targetLangPill.onCustomClick = { [weak self] anchor in self?.presentTargetLanguagePicker(from: anchor) }
-        trCard.addSubview(targetLangPill)
-
-        trCard.addHairline(atY: rowH * 3)
-        addRowLabel(L("翻译完成后自动复制"), y: rowH * 3, height: rowH, in: trCard)
-        autoCopySwitch = GeekToggleSwitch(isOn: draft.autoCopyTranslation)
-        autoCopySwitch.frame = NSRect(x: switchX, y: rowH * 3 + switchY, width: 38, height: switchH)
-        autoCopySwitch.onToggle = { [weak self] on in self?.draft.autoCopyTranslation = on; self?.persistDraft() }
-        trCard.addSubview(autoCopySwitch)
+        buildTranslateAndSelectionSections(
+            in: content, cardX: cardX, cardW: cardW, headerX: headerX, ctrlX: ctrlX, ctrlW: ctrlW, switchX: switchX
+        )
     }
 
     func visionProfileDropdownItems() -> [String] {
@@ -571,6 +528,10 @@ extension TranslationSettingsWindow {
         if let oIdx = OCRDefaultPresentation.allCases.firstIndex(of: appCfg.ocrPresentation) { ocrLatex.ocrModeSegment?.selectedIndex = oIdx }
         syncOCRAutoPolicyControls(with: appCfg.ocrAutoPolicy)
         ocrLatex.ocrAutoCopySwitch?.isOn = appCfg.ocrAutoCopy
+        ocrLatex.selectionBubbleSwitch?.isOn = appCfg.selectionBubbleEnabled
+        ocrLatex.textAutoMergeSwitch?.isOn = draft.autoMergeLineBreaks
+        ocrLatex.textDictSwitch?.isOn = appCfg.textTranslateShowDictionary
+        refreshTextTranslateHotKeyBadge()
         ocrLatex.ocrEnginePill?.selectedIndex = OCREngineKind.allCases.firstIndex(of: ocrLatex.ocrConfig.engineKind) ?? 0
 
         let profileTitles = visionProfileDropdownItems()
@@ -606,13 +567,16 @@ extension TranslationSettingsWindow {
     func relayoutOCRLatexCards() {
         guard let trCard = ocrLatex.transCard, let ocrCard = ocrLatex.ocrCard, let lxCard = ocrLatex.latexCard else { return }
 
-        // 1) 截图翻译（排第一）
+        // 1) 翻译（排第一）
         let trHeaderY: CGFloat = 18
         if let hdr = ocrLatex.transHeaderLabel { GeekTheme.placeCentered(hdr, x: 44, width: 180, centerY: trHeaderY + 8.0) }
         trCard.frame.origin.y = trHeaderY + 24
 
-        // 2) 文字识别 (OCR)（排第二，按引擎动态展开）
-        let ocrHeaderY = trCard.frame.maxY + 20
+        // 2) 划词与文本翻译（排第二）
+        let textSectionBottom = layoutTextTranslateSection(belowTopY: trCard.frame.maxY + 20)
+
+        // 3) 文字识别 (OCR)（排第三，按引擎动态展开）
+        let ocrHeaderY = textSectionBottom + 20
         if let hdr = ocrLatex.ocrHeaderLabel { GeekTheme.placeCentered(hdr, x: 44, width: 180, centerY: ocrHeaderY + 8.0) }
         ocrCard.frame.origin.y = ocrHeaderY + 24
 

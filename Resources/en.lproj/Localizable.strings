@@ -341,9 +341,31 @@
 "原位译文" = "In Place";
 "双栏面板" = "Side by Side";
 "默认翻译引擎" = "Translation engine";
-"从「模型与服务」池中挑选默认用于截图翻译的引擎（可独立于 OCR / 公式引擎）" = "The service from the Services tab used to translate screenshots (separate from the OCR and formula engines)";
+"从「模型与服务」池中挑选默认翻译引擎（同时用于截图翻译与划词 / 文本翻译）" = "Default service from Services tab (shared by screenshot and selection/text translation)";
 "默认目标语言" = "Target language";
-"翻译完成后自动复制" = "Copy translation automatically";
+"截图翻译展示方式" = "Screenshot display";
+"截图翻译后自动复制" = "Copy screenshot translation";
+"开启后，截图翻译（原位或双栏）完成时自动将译文写入剪贴板；划词 / 文本翻译小窗不会自动覆盖剪贴板" = "Copy screenshot translations automatically (in-place or side-by-side); text translate popups do not overwrite your clipboard";
+"划词与文本翻译" = "Selection & Text Translation";
+"快捷键 · %@ ›" = "Shortcut · %@ ›";
+"在任意应用中选中文字后按此快捷键直接划词翻译，未选中则打开输入翻译小窗（点击前往「快捷键」修改）" = "Select text in any app and press this shortcut to translate, or press with no selection to open the quick input window (click to change)";
+"选中文字后显示悬浮译标" = "Show floating button on text selection";
+"在其他应用中鼠标拖选或双击文字后，光标附近浮出轻巧译标，点击即翻；不触碰剪贴板，右键译标可快速关闭（需「辅助功能」权限）" = "Show a compact translate button near the cursor after dragging or double-clicking text in other apps; reads via Accessibility without touching your clipboard (right-click the button to disable)";
+"自动划词取词与悬浮译标需要「辅助功能」权限" = "Accessibility permission is needed for selection capture and the floating button";
+"划词时自动合并断行" = "Auto-unwrap hard line breaks";
+"从 PDF、论文或终端划词取词时，自动将多行硬换行合并成连贯段落后再翻译（小窗内可随时点「合并断行」还原）" = "Join hard line breaks from PDFs, papers, or terminals before translating (toggle Unwrap in the popup to revert)";
+"查词自动显示系统词典" = "Show system dictionary for words";
+"选中或输入 1–3 个词时，在译文上方同步展示 macOS 内建词典音标与释义" = "Show macOS Dictionary phonetics and definitions above translations for 1–3 word lookups";
+"划词 / 文本翻译" = "Translate Text / Selection";
+"在任意应用中选中文字按快捷键直接划词翻译；未选中文字时弹出输入翻译小窗" = "Select text in any app and press the shortcut to translate, or open the input popup when nothing is selected";
+"划词翻译设置…" = "Selection Translation Settings…";
+"关闭悬浮译标" = "Hide Floating Button";
+"翻译选中文字（右键可关闭悬浮译标）" = "Translate selected text (right-click to disable floating button)";
+"已关闭悬浮译标 · 仍可按 %@ 划词翻译" = "Floating button off · Press %@ to translate selected text";
+"已关闭悬浮译标" = "Floating button turned off";
+"设置 ›" = "Settings ›";
+"输入文字按 ↩ 翻译 · 选中文字按 %@ 划词" = "Type & press ↩ · Select text + %@ to translate";
+"用于窗口与控件自动吸附、划词自动取词与悬浮译标、译文一键回填，以及编辑器内置终端粘贴适配" = "Used for window/control auto-snap, text selection capture & floating button, paste-back, and editor terminal paste adaptation";
 "暂无可用 AI 接口（点右侧添加）" = "No AI service yet (add one on the right)";
 "自动跟随当前接口（%@）" = "Follow current service (%@)";
 "自动跟随当前接口" = "Follow current service";
@@ -1049,14 +1071,20 @@
 "✓ 已复制全文（%@ 字）" = "✓ Copied all text (%@ char(s))";
 "%@ 行 · %@ 字" = "%@ line(s) · %@ char(s)";
 "翻译对照" = "Translate";
-"高亮字块" = "Highlight";
+"展开或收起下方译文对照区" = "Show or hide the translation pane below";
+"将此截图按数学公式重新识别 (LaTeX)" = "Re-recognize this screenshot as a LaTeX formula";
 "✓ 已切换并复制 · %@ 字" = "✓ Switched and copied · %@ chars";
-"原图支持直接划选局部词句 (⌘C)" = "Select text right on the image (⌘C)";
+"原图" = "Image";
+"可直接划选 (⌘C)" = "Select text (⌘C)";
 "复制码值" = "Copy Code";
 "✓ 二维码内容已复制" = "✓ QR code content copied";
 "打开链接" = "Open Link";
 "0 行 · 0 字" = "0 lines · 0 chars";
 "代码防纠错" = "Exact Mode";
+"代码防纠错：关闭 Apple 词典自动纠错，原样识别代码与标识符" = "Exact Mode: turn off Apple dictionary auto-correction to keep code and identifiers literal";
+"合并硬换行组成完整段落（再次点击恢复保持原换行）" = "Merge hard line breaks into paragraphs (click again to preserve lines)";
+"复制原文" = "Copy Source";
+"复制识别原文" = "Copy recognized source text";
 
 /* OCR/OCRResultTranslation.swift */
 "快速切换文字识别引擎（Apple 离线 / AI 视觉 / 百度 / 腾讯 / 有道 / 自定义 HTTP）" = "Switch the OCR engine (Apple offline / AI vision / Baidu / Tencent / Youdao / custom HTTP)";
@@ -1067,13 +1095,12 @@
 "复制为 Markdown 表格（按住 ⌥ 点击复制 TSV，可直接粘贴进 Excel / Numbers 分列）" = "Copy as a Markdown table (⌥-click to copy TSV for Excel / Numbers)";
 "✓ 已复制 TSV 表格（%@×%@）" = "✓ Copied TSV table (%@×%@)";
 "✓ 已复制 Markdown 表格（%@×%@）" = "✓ Copied Markdown table (%@×%@)";
+"译文" = "Translation";
+"切换当前翻译引擎" = "Switch translation service";
 "按当前原文与所选翻译引擎重新翻译" = "Translate the current text again with the selected service";
-"接口设置" = "Services";
 "正在请求翻译…" = "Requesting translation…";
 " (备选)" = " (fallback)";
-"翻译未完成：%@\n\n点击上方「接口设置」可切换免费的 macOS 原生离线翻译或检查 API Key。" = "Translation failed: %@\n\nClick Services above to switch to free macOS offline translation or check your API key.";
 "翻译未完成" = "Translation failed";
-"保持换行" = "Keep Lines";
 "合并段落" = "Merge";
 
 /* OCR/ResultWindowChrome.swift */

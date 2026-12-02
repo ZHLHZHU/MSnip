@@ -243,8 +243,9 @@ extension TextTranslateWindowController {
         translationToken &+= 1
         let token = translationToken
 
-        // 1) 单词 / 短语毫秒查系统内建词典（仅翻译模式）
-        if selectedMode == .translate && TextTranslationPipeline.isLikelyDictionaryQuery(source) {
+        // 1) 单词 / 短语毫秒查系统内建词典（仅翻译模式且开启系统词典设置）
+        let allowDict = showDictionaryProvider?() ?? true
+        if allowDict && selectedMode == .translate && TextTranslationPipeline.isLikelyDictionaryQuery(source) {
             dictionaryTask = Task { @MainActor [weak self] in
                 let entry = await SystemDictionaryLookup.lookupOffMain(source)
                 guard let self, !Task.isCancelled, self.translationToken == token else { return }

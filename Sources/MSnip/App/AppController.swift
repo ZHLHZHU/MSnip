@@ -51,6 +51,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     lazy var shelfController: ShelfPanelController = makeShelfController()
     lazy var historyPreviewSlot = OnDemandWindowSlot { HistoryPreviewController() }
     lazy var quickAccessOverlay: QuickAccessOverlayController = { hasQuickAccessInitialized = true; return makeQuickAccessOverlay() }()
+    let selectionBubbleController = SelectionBubbleController()
     var activeSession: OverlaySession?
     var activeLongShot: LongShotSession?
     var activeRecording: RegionRecordingSession?
@@ -64,6 +65,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var axRefreshWorkItem: DispatchWorkItem?
 
     func applicationWillTerminate(_ notification: Notification) {
+        selectionBubbleController.shutdown()
         VisionWorkerClient.shared.shutdown()
         config.flushPendingSave()
         historyRing.flushPendingWrites()
@@ -107,14 +109,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         if self.settingsSlot.loaded?.isRecordingHotKey != true {
                             self.hotKeyManager.apply(config: self.config)
                         }
+                        self.selectionBubbleController.syncEnabled(self.config.selectionBubbleEnabled)
                         self.rebuildMenu()
                         self.settingsSlot.loaded?.refreshPermissionsRows()
+                        self.settingsSlot.loaded?.refreshOCRAndLatexUI()
                     }
                 }
                 self.axRefreshWorkItem = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
             }
         }
+        setupSelectionBubble()
         hotKeyManager.apply(config: config)
         if config.hotKeysEnabled && !hotKeyManager.failedActions.isEmpty {
             let names = hotKeyManager.failedActions.map(\.rawValue).compactSorted().joined(separator: ", ")
@@ -234,6 +239,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         guard activeSession == nil, activeLongShot == nil, !isCapturing else { return }
         ToastHUD.dismissImmediate()
+        selectionBubbleController.dismissImmediate()
         if hasQuickAccessInitialized { quickAccessOverlay.dismissImmediate() }
 
         isCapturing = true
@@ -428,6 +434,7 @@ extension AppController {
             return
         }
         ToastHUD.dismissImmediate()
+        selectionBubbleController.dismissImmediate()
         if hasQuickAccessInitialized { quickAccessOverlay.dismissImmediate() }
         isCapturing = true
         Task { @MainActor [weak self] in

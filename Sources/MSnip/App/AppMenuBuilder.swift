@@ -99,7 +99,10 @@ extension AppController {
         // 2) 识别与翻译（公式识别最不常用、默认无快捷键，放最后）
         addHotKeyItem(title: L("快捷识字"), symbol: "text.viewfinder", action: #selector(startQuickOCR), slot: .ocr)
         addHotKeyItem(title: L("截图翻译"), symbol: "character.bubble", action: #selector(startQuickTranslate), slot: .translate)
-        addHotKeyItem(title: L("文本翻译"), symbol: "text.bubble", action: #selector(startTextTranslate), slot: .textTranslate)
+        addHotKeyItem(
+            title: L("划词 / 文本翻译"), symbol: "text.bubble", action: #selector(startTextTranslate), slot: .textTranslate,
+            toolTip: L("在任意应用中选中文字按快捷键直接划词翻译；未选中文字时弹出输入翻译小窗")
+        )
         addHotKeyItem(title: L("公式识别（LaTeX）"), symbol: "function", action: #selector(startQuickLatex(_:)), slot: .latex)
 
         menu.addItem(.separator())

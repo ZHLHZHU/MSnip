@@ -147,6 +147,7 @@ extension TranslationSettingsWindow {
 
         permCard.addHairline(atY: rowH)
         axPermRow = GeekDotLabel(frame: NSRect(x: insetX, y: rowH, width: cardW - insetX * 2, height: rowH))
+        axPermRow.toolTip = L("用于窗口与控件自动吸附、划词自动取词与悬浮译标、译文一键回填，以及编辑器内置终端粘贴适配")
         permCard.addSubview(axPermRow)
         axPermBtn = GeekButton(title: L("前往开启"), style: .subtle)
         axPermBtn.frame = NSRect(x: cardW - insetX - 84, y: rowH + segY, width: 84, height: segH)

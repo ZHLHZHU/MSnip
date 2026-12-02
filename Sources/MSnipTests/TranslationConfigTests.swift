@@ -398,4 +398,32 @@ func testTranslationConfigAndModels() {
     check(cappedFourth.compareIDs == [pB.id, pA.id, pC.id], "已满 3 个时再点第 4 个不得静默顶掉已有选择")
     let backToSingle = CompareEngineSelection.toggle(profileID: pB.id, compareIDs: enterTwo.compareIDs, activeSingleID: enterTwo.activeSingleID, availableIDs: avail)
     check(backToSingle.activeSingleID == pA.id && backToSingle.compareIDs.isEmpty, "从 2 引擎取消勾选剩余 1 个时应自动归一为单引擎态并切换主引擎")
+
+    // 11) 鼠标划词悬浮译标：手势过滤、文本有效性校验与贴边坐标计算
+    check(SelectionGestureFilter.shouldInspect(dragDistance: 24, durationSeconds: 0.25, clickCount: 1, hasDisqualifyingModifiers: false),
+          "正常拖选应触发选区嗅探")
+    check(!SelectionGestureFilter.shouldInspect(dragDistance: 2, durationSeconds: 0.1, clickCount: 1, hasDisqualifyingModifiers: false),
+          "普通单击微小抖动不得误触发")
+    check(SelectionGestureFilter.shouldInspect(dragDistance: 0, durationSeconds: 0.08, clickCount: 2, hasDisqualifyingModifiers: false),
+          "双击选词应触发选区嗅探")
+    check(!SelectionGestureFilter.shouldInspect(dragDistance: 40, durationSeconds: 0.2, clickCount: 1, hasDisqualifyingModifiers: true),
+          "按住 ⌘/⌃/⌥ 拖拽不得触发划词译标")
+    check(SelectionGestureFilter.isIgnoredChromeRole("AXScrollBar") && SelectionGestureFilter.isIgnoredChromeRole("AXButton")
+          && !SelectionGestureFilter.isIgnoredChromeRole("AXStaticText"),
+          "按钮与滚动条等界面控件角色应被排除，静态文本允许触发")
+    check(SelectionGestureFilter.isValidBubbleSelection("Hello world")
+          && SelectionGestureFilter.isValidBubbleSelection("划词翻译")
+          && !SelectionGestureFilter.isValidBubbleSelection("   \n\t ")
+          && !SelectionGestureFilter.isValidBubbleSelection("123456---")
+          && !SelectionGestureFilter.isValidBubbleSelection(String(repeating: "a", count: 4001)),
+          "有效划词文本须包含文字且长度在 1–4000 字符之间")
+
+    let vf = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let normalBubble = SelectionBubblePlacement.frame(near: CGPoint(x: 500, y: 500), screenVisibleFrame: vf)
+    check(normalBubble.minX == 508 && normalBubble.minY == 506 && normalBubble.width == 24 && normalBubble.height == 24,
+          "正常位置应落在光标右上方且为 24×24")
+    let topBubble = SelectionBubblePlacement.frame(near: CGPoint(x: 500, y: 885), screenVisibleFrame: vf)
+    check(topBubble.maxY < 885 && topBubble.minY >= vf.minY + 8, "贴近屏幕顶边时悬浮译标应自动翻到光标下方")
+    let rightBubble = SelectionBubblePlacement.frame(near: CGPoint(x: 1435, y: 500), screenVisibleFrame: vf)
+    check(rightBubble.maxX <= vf.maxX - 8, "贴近屏幕右缘时悬浮译标应折回光标左侧并不越界")
 }

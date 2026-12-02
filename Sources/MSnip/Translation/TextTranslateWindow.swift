@@ -40,6 +40,8 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
     var onOpenSettings: (() -> Void)?
     var onOpenAccessibilityGuide: (() -> Void)?
     var onFontSizeChanged: ((CGFloat) -> Void)?
+    var showDictionaryProvider: (() -> Bool)?
+    var textTranslateHotKeyProvider: (() -> String?)?
     var historyItemsProvider: (() -> [TextTranslationHistoryItem])?
     var onRecordHistory: ((TextTranslationHistoryItem) -> Void)?
     var onClearHistory: (() -> Void)?
@@ -203,6 +205,11 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         dictionaryCard.isHidden = true
 
         updateSourceMetaAndPlaceholder(autoResize: false)
+        if let key = textTranslateHotKeyProvider?(), !key.isEmpty {
+            sourcePlaceholderLabel.stringValue = L("输入文字按 ↩ 翻译 · 选中文字按 %@ 划词", key)
+        } else {
+            sourcePlaceholderLabel.stringValue = L("输入或粘贴文字，按 ↩ 翻译（⇧↩ 换行）")
+        }
         updatePasteBackButtonVisibility()
 
         if !win.isVisible {
