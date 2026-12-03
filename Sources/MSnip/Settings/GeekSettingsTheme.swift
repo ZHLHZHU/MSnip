@@ -103,13 +103,33 @@ final class GeekSurfaceView: GeekFlippedView {
 }
 
 final class GeekHoverRowView: NSView {
-    private var hovered = false { didSet { if oldValue != hovered { needsDisplay = true } } }
+    /// 同一时间只高亮一行。列表滚动时光标下的行换了，系统常常不给旧行发 mouseExited，
+    /// 只靠进出事件会留下好几行灰底
+    private static weak var current: GeekHoverRowView?
+    private var hovered = false {
+        didSet {
+            guard oldValue != hovered else { return }
+            needsDisplay = true
+            if hovered {
+                if let prev = Self.current, prev !== self { prev.hovered = false }
+                Self.current = self
+            } else if Self.current === self {
+                Self.current = nil
+            }
+        }
+    }
     override var isFlipped: Bool { true }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach { removeTrackingArea($0) }
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+        // 滚动后可见区域变了会走到这里：按光标此刻的位置重新判断，而不是沿用滚动前的状态
+        if let win = window {
+            hovered = visibleRect.contains(convert(win.mouseLocationOutsideOfEventStream, from: nil))
+        } else {
+            hovered = false
+        }
     }
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }
