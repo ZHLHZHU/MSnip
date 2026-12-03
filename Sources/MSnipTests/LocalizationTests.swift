@@ -24,10 +24,13 @@ func testLocalization() {
     check(MSnipL10n.format("Hid %@ pin(s)", ["1,200"]) == "Hid 1,200 pins", "带千分位的数量也应按复数处理")
 
     // 2) L()：命中译文表返回译文，缺译回落中文原文
-    MSnipL10n.setOverrideTable(["复制": "Copy", "共 %@ 项": "%@ items", "%@ 秒后截图": "Capture in %@ s"])
+    MSnipL10n.setOverrideTable(["复制": "Copy", "共 %@ 项": "%@ item(s)", "%@ 秒后截图": "Capture in %@ s",
+                                "从 %@ 到 %@": "%2$@ ← %1$@"])
     check(L("复制") == "Copy", "命中译文表时应返回英文")
     check(L("粘贴") == "粘贴", "缺少译文时应回落中文原文")
     check(L("共 %@ 项", 5) == "5 items" && L("%@ 秒后截图", 3) == "Capture in 3 s", "插值文案应先查表再填参数")
+    check(L("共 %@ 项", 1) == "1 item" && L("共 %@ 项", "007") == "007 items", "数字与字符串入口应保留原值，并按数量选单复数")
+    check(L("从 %@ 到 %@", "甲", "乙") == "乙 ← 甲" && L("从 %@ 到 %@", "A", 7) == "7 ← A", "双字符串与混合类型入口都应遵循译文参数顺序")
     MSnipL10n.setOverrideTable(["Apple 离线翻译": "Apple Translation", "有道智云": "Youdao"])
     var legacy = TranslationProviderProfile.makePreset(.appleNative)
     legacy.name = "macOS 原生离线翻译（免费）"

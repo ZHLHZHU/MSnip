@@ -205,6 +205,22 @@ public func L(_ key: String) -> String {
     MSnipL10n.lookup(key)
 }
 
+// 常见的数字和字符串直接传值，把参数数组的构造留在函数内，减少各调用处重复的装箱代码。
+@inline(never)
+public func L(_ key: String, _ value: String) -> String {
+    MSnipL10n.format(MSnipL10n.lookup(key), [value])
+}
+
+@inline(never)
+public func L(_ key: String, _ value: Int) -> String {
+    MSnipL10n.format(MSnipL10n.lookup(key), [String(value)])
+}
+
+@inline(never)
+public func L(_ key: String, _ first: String, _ second: String) -> String {
+    MSnipL10n.format(MSnipL10n.lookup(key), [first, second])
+}
+
 @inline(never)
 public func L(_ key: String, _ args: CustomStringConvertible...) -> String {
     MSnipL10n.format(MSnipL10n.lookup(key), args.map { $0.description })

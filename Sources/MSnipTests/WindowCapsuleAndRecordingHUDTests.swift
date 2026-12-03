@@ -219,6 +219,13 @@ func testWindowCapsuleAndRecordingHUD() {
     var rev = [9, 7, 5, 3, 1, 8, 6, 4, 2, 0]
     rev.compactSort()
     check(rev == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "CompactSort 应对乱序数组精确升序排列")
+    // 最后一段可能只有一个元素，也可能恰好没有右半段；跨多轮归并仍须按原下标打破平局。
+    for count in [2, 3, 8, 9, 17, 33, 129] {
+        let keys = (0..<count).map { $0 * 13 % 7 }
+        let order = CompactSort.sortedIndices(count: count) { keys[$0] > keys[$1] }
+        let expected = keys.indices.sorted { keys[$0] == keys[$1] ? $0 < $1 : keys[$0] > keys[$1] }
+        check(order == expected, "CompactSort 在 \(count) 个元素时应完整且稳定地降序归并")
+    }
     let pairs = [(2, "a"), (1, "b"), (2, "c"), (1, "d"), (2, "e"), (0, "f"), (1, "g")]
     let stable = pairs.compactSorted { $0.0 < $1.0 }
     check(stable.map(\.1) == ["f", "b", "d", "g", "a", "c", "e"], "CompactSort 必须严格保持相等元素的原始相对顺序")

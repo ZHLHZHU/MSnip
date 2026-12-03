@@ -71,6 +71,10 @@ BUILD_FLAGS=(
     -Xswiftc -gnone
     -Xswiftc -cross-module-optimization
     -Xswiftc -Xfrontend -Xswiftc -enable-single-module-llvm-emission
+    # 把重复的 LLVM 指令序列提取为共享函数，缩小两种架构的可执行文件。
+    -Xswiftc -Xllvm -Xswiftc -ir-outliner
+    # 只在打包时禁用 LLVM 增量代码生成，避免沿用启用上述选项之前的目标文件。
+    -Xswiftc -Xfrontend -Xswiftc -disable-incremental-llvm-codegen
     -Xswiftc -Xfrontend -Xswiftc -internalize-at-link
     -Xlinker -dead_strip
     -Xlinker -dead_strip_dylibs
