@@ -375,26 +375,23 @@
 /* Translation/SettingsShortcutsTab.swift */
 "全局热键 (%@)" = "Global (%@)";
 "截图内按键 (%@)" = "In Capture (%@)";
-"无冲突 · 已占热键" = "No Conflicts · In Use";
 "点击实时查看 macOS 系统热键占用、后台运行中应用冲突，并支持一键更换推荐键" = "Click to see which shortcuts macOS and running apps use, and swap in suggested keys";
 "启用全局热键" = "Global shortcuts";
 "恢复默认" = "Reset";
 "快捷预设" = "Preset";
-"全局触发动作" = "Global Actions";
 "点击键帽录入双键（如 ⌥A、⌃1、F1） · Esc 取消 · ⌫ 停用单项" = "Click a key to record a shortcut (e.g. ⌥A, ⌃1, F1) · Esc cancels · ⌫ disables";
 "点击录入新组合键 · 录入时按 ⌫ 停用该项" = "Click to record a new shortcut · Press ⌫ while recording to disable it";
 "✓ 已恢复为当前预设方案默认热键" = "✓ Restored the preset's default shortcuts";
 "✓ 已恢复全部截图内按键为默认单键" = "✓ Restored all in-capture keys to their defaults";
 "系统热键注册" = "System registration";
 "注册失败" = "Failed";
-"常规 Carbon 热键注册被系统拒绝（已被独占），请更换键位或开启上方「冲突时强制优先接管」" = "macOS refused to register this shortcut (it is taken). Choose another key or turn on “Priority Override” above";
+"常规 Carbon 热键注册被系统拒绝（已被独占），请更换键位或开启下方「冲突时强制优先接管」" = "macOS refused to register this shortcut (it is taken). Choose another key or turn on “Priority Override” below";
 "已优先接管 · 查看" = "Priority On · View";
 "%@ 项冲突 · 查看" = "%@ Conflict(s) · View";
 "%@ 项预警 · 查看" = "%@ Warning(s) · View";
 "按单键…" = "Press a key…";
 "请按下「%@」快捷键（实时检测系统与应用冲突 · Esc 取消 · ⌫ 停用）" = "Press the shortcut for “%@” (checked against system and app shortcuts · Esc cancels · ⌫ disables)";
 "点击键帽直接按单键修改（中英文通用 · 冲突自动互换 · ⌫ 恢复默认）" = "Click a key and press a single key to change it (works with any input source · duplicates are swapped · ⌫ resets)";
-"截图画布单键映射" = "Single-Key Actions in Capture";
 "点击后按下任意单字母键修改（默认 %@）" = "Click, then press a letter key to change it (default %@)";
 "请直接按下「%@」的单键（无需按 ⌘/⌥ · Esc 取消 · ⌫ 恢复默认 %@）" = "Press a single key for “%@” (no ⌘/⌥ needed · Esc cancels · ⌫ resets to %@)";
 "已停用「%@」全局热键（可随时点击重新绑定或点右上角恢复默认）" = "Disabled the global shortcut for “%@” (click to set it again, or use Reset)";
@@ -1693,3 +1690,15 @@
 "隐藏全部贴图（%@）" = "Hide All Pins (%@)";
 "取消贴图穿透（%@）" = "Turn Off Pin Click-Through (%@)";
 "关闭全部贴图（%@）" = "Close All Pins (%@)";
+/* 快捷键页：分组、预设、冲突入口与高级栏 */
+"截图与录屏" = "Capture & Recording";
+"识别与翻译" = "Recognition & Translation";
+"贴图与整理" = "Pins & Organizing";
+"无冲突" = "No Conflicts";
+"%@ · 已改动" = "%@ · Modified";
+"高级" = "Advanced";
+"关闭后所有全局热键都不响应，菜单栏菜单照常可用" = "When off, no global shortcut responds; the menu bar menu still works";
+"已关闭" = "Off";
+"开启全局热键后生效" = "Takes effect when global shortcuts are on";
+"● 已生效" = "● Active";
+"⚠ 需要辅助功能权限" = "⚠ Needs Accessibility access";

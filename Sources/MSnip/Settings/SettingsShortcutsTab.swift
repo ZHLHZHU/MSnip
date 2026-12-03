@@ -2,12 +2,13 @@ import AppKit
 import Foundation
 import MSnipCore
 
-/// 设置窗口独立「快捷键」标签页（全局系统热键 + 强制接管一键开关 + 截图内 25 项单键自定义）
+/// 设置窗口独立「快捷键」标签页：顶栏只放视图切换、预设与恢复默认；全局热键按菜单分组列出，
+/// 冲突状态在列表右上角，总开关与强制接管收在底部「高级」栏；截图内 25 项单键另一页
 extension TranslationSettingsWindow {
     func buildShortcutsPage(in page: GeekFlippedView) {
         let cardW = page.bounds.width - 56 // 724
 
-        // 1) 顶部模式与操作栏（全局热键 | 截图内按键 + 开关 + 恢复默认，严格 8pt 外圈边距）
+        // 1) 顶栏：左边切换视图，右边是预设下拉（仅全局热键）与恢复默认
         let topStrip = GeekCardView(frame: NSRect(x: 28, y: 16, width: cardW, height: 48))
         page.addSubview(topStrip)
 
@@ -20,35 +21,31 @@ extension TranslationSettingsWindow {
         shortcutModeSegment.setAccessibilityLabel(L("快捷键"))
         topStrip.addSubview(shortcutModeSegment)
 
-        let auditBtn = GeekButton(title: L("无冲突 · 已占热键"), symbol: "checkmark.shield", style: .emeraldSoft)
-        auditBtn.toolTip = L("点击实时查看 macOS 系统热键占用、后台运行中应用冲突，并支持一键更换推荐键")
-        auditBtn.frame = NSRect(x: 286, y: 8, width: 174, height: 32)
-        auditBtn.onClick = { [weak self] in self?.presentHotKeyConflictPopover() }
-        shortcutAudit.auditButton = auditBtn
-        topStrip.addSubview(auditBtn)
-
-        hotKeyEnableLabel = NSTextField(labelWithString: L("启用全局热键"))
-        hotKeyEnableLabel.font = .systemFont(ofSize: 13.0, weight: .medium)
-        hotKeyEnableLabel.textColor = GeekTheme.inkSecondary
-        hotKeyEnableLabel.alignment = .right
-        hotKeyEnableLabel.sizeToFit()
-        let enableLabelW = max(96, ceil(hotKeyEnableLabel.frame.width) + 4)
-        GeekTheme.placeCentered(hotKeyEnableLabel, x: cardW - 162 - enableLabelW, width: enableLabelW, centerY: 24.0)
-        topStrip.addSubview(hotKeyEnableLabel)
-
-        hotKeyEnableSwitch = GeekToggleSwitch(isOn: true)
-        hotKeyEnableSwitch.frame = NSRect(x: cardW - 152, y: 13, width: 38, height: 22)
-        hotKeyEnableSwitch.onToggle = { [weak self] on in
-            self?.onAppConfigMutated? { $0.hotKeysEnabled = on }
-            _ = self?.rescanHotKeyConflicts()
-            self?.refreshGeneralAndPermissionsUI()
-        }
-        topStrip.addSubview(hotKeyEnableSwitch)
-
         resetShortcutsBtn = GeekButton(title: L("恢复默认"), symbol: "arrow.counterclockwise", style: .subtle)
         resetShortcutsBtn.frame = NSRect(x: cardW - 102, y: 8, width: 94, height: 32)
         resetShortcutsBtn.onClick = { [weak self] in self?.resetCurrentShortcutSubMode() }
         topStrip.addSubview(resetShortcutsBtn)
+
+        presetPill = GeekDropdownPill(symbol: "keyboard", items: HotKeyPreset.allCases.map(\.segmentTitle))
+        presetPill.frame = NSRect(x: resetShortcutsBtn.frame.minX - 8 - 236, y: 9, width: 236, height: 30)
+        presetPill.setAccessibilityLabel(L("快捷预设"))
+        presetPill.onSelect = { [weak self] idx in
+            guard let self, HotKeyPreset.allCases.indices.contains(idx) else { return }
+            self.cancelInlineHotKeyRecording(restoreHotKeys: false)
+            let preset = HotKeyPreset.allCases[idx]
+            self.onAppConfigMutated? { $0.hotKeyPreset = preset; $0.clearCustomHotKeys(); $0.hotKeysEnabled = true }
+            _ = self.rescanHotKeyConflicts()
+            self.refreshGeneralAndPermissionsUI()
+        }
+        topStrip.addSubview(presetPill)
+
+        let presetLbl = NSTextField(labelWithString: L("快捷预设"))
+        presetLbl.font = .systemFont(ofSize: 12.5, weight: .regular); presetLbl.textColor = GeekTheme.inkSecondary
+        presetLbl.alignment = .right; presetLbl.sizeToFit()
+        let presetLblW = ceil(presetLbl.frame.width) + 4
+        GeekTheme.placeCentered(presetLbl, x: presetPill.frame.minX - 8 - presetLblW, width: presetLblW, centerY: 24.0)
+        presetLabel = presetLbl
+        topStrip.addSubview(presetLbl)
 
         // 2) 子页面容器
         let subFrame = NSRect(x: 0, y: 74, width: page.bounds.width, height: page.bounds.height - 74)
@@ -63,84 +60,87 @@ extension TranslationSettingsWindow {
     }
 
     private func buildGlobalShortcutsSubPage(in container: GeekFlippedView, cardW: CGFloat) {
-        let presetCard = GeekCardView(frame: NSRect(x: 28, y: 4, width: cardW, height: 46))
-        container.addSubview(presetCard)
+        // 列表上方：左边是录入说明（录入时变成实时提示），右边是冲突体检入口（无冲突时只是灰字）
+        let auditBtn = GeekButton(title: L("无冲突"), symbol: "checkmark.shield", style: .ghost)
+        auditBtn.toolTip = L("点击实时查看 macOS 系统热键占用、后台运行中应用冲突，并支持一键更换推荐键")
+        auditBtn.frame = NSRect(x: 28 + cardW - 132, y: 0, width: 132, height: 26)
+        auditBtn.onClick = { [weak self] in self?.presentHotKeyConflictPopover() }
+        shortcutAudit.auditButton = auditBtn
+        container.addSubview(auditBtn)
 
-        let pLbl = NSTextField(labelWithString: L("快捷预设"))
-        pLbl.font = .systemFont(ofSize: 13.5, weight: .regular); pLbl.textColor = GeekTheme.inkPrimary
-        GeekTheme.placeCentered(pLbl, x: 16, width: 68, centerY: 23.0)
-        presetCard.addSubview(pLbl)
-
-        presetSegment = GeekSegmentControl(items: HotKeyPreset.allCases.map(\.segmentTitle), selectedIndex: 0, mono: true)
-        presetSegment.frame = NSRect(x: 88, y: 7, width: cardW - 104, height: 32)
-        presetSegment.onSelect = { [weak self] idx in
-            guard let self, HotKeyPreset.allCases.indices.contains(idx) else { return }
-            self.cancelInlineHotKeyRecording(restoreHotKeys: false)
-            let preset = HotKeyPreset.allCases[idx]
-            self.onAppConfigMutated? { $0.hotKeyPreset = preset; $0.clearCustomHotKeys(); $0.hotKeysEnabled = true }
-            _ = self.rescanHotKeyConflicts()
-            self.refreshGeneralAndPermissionsUI()
-        }
-        presetCard.addSubview(presetSegment)
-        buildPriorityTakeoverCard(in: container, cardW: cardW)
-
-        addSectionHeader(L("全局触发动作"), x: 44, y: 112, in: container)
         hotKeyHintLabel = NSTextField(labelWithString: L("点击键帽录入双键（如 ⌥A、⌃1、F1） · Esc 取消 · ⌫ 停用单项"))
         hotKeyHintLabel.font = .systemFont(ofSize: 11.5, weight: .regular); hotKeyHintLabel.textColor = GeekTheme.inkMuted
-        hotKeyHintLabel.alignment = .right; hotKeyHintLabel.lineBreakMode = .byTruncatingTail
+        hotKeyHintLabel.lineBreakMode = .byTruncatingTail
         hotKeyHintLabel.toolTip = hotKeyHintLabel.stringValue
-        GeekTheme.placeCentered(hotKeyHintLabel, x: 164, width: (28 + cardW - 16) - 164, centerY: 120.0)
+        GeekTheme.placeCentered(hotKeyHintLabel, x: 44, width: auditBtn.frame.minX - 8 - 44, centerY: 13.0)
         container.addSubview(hotKeyHintLabel)
 
-        let listCard = GeekCardView(frame: NSRect(x: 28, y: 136, width: cardW, height: max(276, container.bounds.height - 150)))
+        let advancedH: CGFloat = 44
+        let listTop: CGFloat = 32
+        let listH = max(240, container.bounds.height - listTop - advancedH - 18)
+        let listCard = GeekCardView(frame: NSRect(x: 28, y: listTop, width: cardW, height: listH))
         container.addSubview(listCard)
 
         let scroll = NSScrollView(frame: listCard.bounds.insetBy(dx: 0, dy: 1))
         configureVerticalScroll(scroll)
 
-        let rowH: CGFloat = 54
-        let actions = GlobalHotKeyAction.allCases
+        // 每行只留图标、动作名与键帽，说明放进悬停提示；按菜单的三组排列
+        let headerH: CGFloat = 28, rowH: CGFloat = 38
+        let groups = GlobalHotKeyActionGroup.allCases
         let docW = scroll.contentSize.width
-        let docView = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: docW, height: CGFloat(actions.count) * rowH))
+        let totalH = CGFloat(groups.count) * headerH + CGFloat(GlobalHotKeyAction.allCases.count) * rowH + 6
+        let docView = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: docW, height: totalH))
         docView.autoresizingMask = [.width]
-        for (i, slot) in actions.enumerated() {
-            let ry = CGFloat(i) * rowH
-            let row = GeekHoverRowView(frame: NSRect(x: 0, y: ry, width: docW, height: rowH))
-            if i > 0 {
-                row.addSubview(GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.divider))
+        var y: CGFloat = 2
+        for (gIdx, group) in groups.enumerated() {
+            let hdrBar = GeekFlippedView(frame: NSRect(x: 0, y: y, width: docW, height: headerH))
+            if gIdx > 0 {
+                hdrBar.addSubview(GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.border))
             }
-            row.addSubview(GeekShortcutIconBadge(symbol: slot.symbol, frame: NSRect(x: 16, y: 11, width: 32, height: 32)))
+            let hdr = NSTextField(labelWithString: group.title)
+            hdr.font = .systemFont(ofSize: 11.5, weight: .semibold)
+            hdr.textColor = GeekTheme.accent
+            GeekTheme.placeCentered(hdr, x: 16, width: 280, centerY: headerH * 0.5 + 1)
+            hdrBar.addSubview(hdr)
+            docView.addSubview(hdrBar)
+            y += headerH
 
-            let titleLbl = NSTextField(labelWithString: slot.title)
-            titleLbl.font = .systemFont(ofSize: 13.5, weight: .medium)
-            titleLbl.textColor = GeekTheme.inkPrimary
-            row.addSubview(titleLbl)
+            for (i, slot) in group.actions.enumerated() {
+                let row = GeekHoverRowView(frame: NSRect(x: 0, y: y, width: docW, height: rowH))
+                if i > 0 {
+                    row.addSubview(GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.divider))
+                }
+                row.addSubview(GeekShortcutIconBadge(symbol: slot.symbol, pointSize: 12.5, frame: NSRect(x: 16, y: 5, width: 28, height: 28)))
 
-            let subLbl = NSTextField(labelWithString: slot.subtitle)
-            subLbl.font = .systemFont(ofSize: 11.5, weight: .regular)
-            subLbl.textColor = GeekTheme.inkSecondary
-            subLbl.lineBreakMode = .byTruncatingTail
-            subLbl.toolTip = slot.subtitle
-            row.toolTip = "\(slot.title)\n\(slot.subtitle)"
-            row.addSubview(subLbl)
-            shortcutAudit.rowSubLabels[slot] = subLbl
-            GeekTheme.placeTwoLineStack(titleLbl, subLbl, x: 60, width: docW - 216, centerY: rowH * 0.5, gap: 2.0)
+                let titleLbl = NSTextField(labelWithString: slot.title)
+                titleLbl.font = .systemFont(ofSize: 13.5, weight: .regular)
+                titleLbl.textColor = GeekTheme.inkPrimary
+                titleLbl.lineBreakMode = .byTruncatingTail
+                titleLbl.toolTip = "\(slot.title)\n\(slot.subtitle)"
+                row.toolTip = titleLbl.toolTip
+                GeekTheme.placeCentered(titleLbl, x: 54, width: docW - 54 - 160, centerY: rowH * 0.5)
+                row.addSubview(titleLbl)
+                shortcutAudit.rowTitleLabels[slot] = titleLbl
 
-            let badge = HotKeyConflictBadgeView(frame: NSRect(x: docW - 266, y: 16, width: 114, height: 22))
-            badge.isHidden = true
-            badge.onClick = { [weak self] in self?.presentHotKeyConflictPopover() }
-            shortcutAudit.rowBadges[slot] = badge
-            row.addSubview(badge)
+                let badge = HotKeyConflictBadgeView(frame: NSRect(x: docW - 266, y: 8, width: 114, height: 22))
+                badge.isHidden = true
+                badge.onClick = { [weak self] in self?.presentHotKeyConflictPopover() }
+                shortcutAudit.rowBadges[slot] = badge
+                row.addSubview(badge)
 
-            let pill = GeekHotKeyPill(frame: NSRect(x: docW - 144, y: 12, width: 128, height: 30))
-            pill.toolTip = L("点击录入新组合键 · 录入时按 ⌫ 停用该项")
-            pill.onClick = { [weak self] in self?.toggleInlineGlobalHotKey(slot) }
-            hotKeyPills[slot] = pill
-            row.addSubview(pill)
-            docView.addSubview(row)
+                let pill = GeekHotKeyPill(frame: NSRect(x: docW - 144, y: 5, width: 128, height: 28))
+                pill.toolTip = L("点击录入新组合键 · 录入时按 ⌫ 停用该项")
+                pill.onClick = { [weak self] in self?.toggleInlineGlobalHotKey(slot) }
+                hotKeyPills[slot] = pill
+                row.addSubview(pill)
+                docView.addSubview(row)
+                y += rowH
+            }
         }
         scroll.documentView = docView
         listCard.addSubview(scroll)
+
+        buildHotKeyAdvancedBar(in: container, cardW: cardW, y: listCard.frame.maxY + 10, height: advancedH)
     }
 
     func switchShortcutSubMode(_ idx: Int) {
@@ -150,9 +150,8 @@ extension TranslationSettingsWindow {
         shortcutModeSegment.selectedIndex = idx
         globalShortcutsBox.isHidden = (idx != 0)
         canvasShortcutsBox.isHidden = (idx != 1)
-        hotKeyEnableLabel.isHidden = (idx != 0)
-        hotKeyEnableSwitch.isHidden = (idx != 0)
-        shortcutAudit.auditButton?.isHidden = (idx != 0)
+        presetPill.isHidden = (idx != 0)
+        presetLabel?.isHidden = (idx != 0)
         if idx == 0 { _ = rescanHotKeyConflicts() }
         refreshGeneralAndPermissionsUI()
     }
@@ -179,9 +178,9 @@ extension TranslationSettingsWindow {
         }
         let priorityActive = syncPriorityTakeoverStatus(with: cfg)
         hotKeyEnableSwitch.isOn = cfg.hotKeysEnabled
-        presetSegment.selectedIndex = cfg.hasCustomHotKeys
-            ? -1
-            : (HotKeyPreset.allCases.firstIndex(of: cfg.hotKeyPreset) ?? 0)
+        presetPill.selectedIndex = HotKeyPreset.allCases.firstIndex(of: cfg.hotKeyPreset) ?? 0
+        // 改过单项后仍以所选预设为底，只是标出「已改动」；重新选择预设会清掉单项改动
+        presetPill.customDisplayTitle = cfg.hasCustomHotKeys ? L("%@ · 已改动", cfg.hotKeyPreset.segmentTitle) : nil
         let failedRegs = (cfg.hotKeysEnabled && !priorityActive) ? (shortcutAudit.failedHotKeyActionsProvider?() ?? []) : []
         var blockingCount = 0
         var warningCount = 0
@@ -196,7 +195,7 @@ extension TranslationSettingsWindow {
                     severity: .blocking,
                     owner: L("系统热键注册"),
                     shortBadge: L("注册失败"),
-                    detailMessage: L("常规 Carbon 热键注册被系统拒绝（已被独占），请更换键位或开启上方「冲突时强制优先接管」"),
+                    detailMessage: L("常规 Carbon 热键注册被系统拒绝（已被独占），请更换键位或开启下方「冲突时强制优先接管」"),
                     requiresDoublePressConfirm: true
                 ), at: 0)
             }
@@ -205,8 +204,8 @@ extension TranslationSettingsWindow {
                 if sev == .blocking { blockingCount += 1 } else { warningCount += 1 }
             }
             shortcutAudit.rowBadges[slot]?.configure(conflict: top, overridden: priorityActive)
-            if let subLbl = shortcutAudit.rowSubLabels[slot], let rowW = subLbl.superview?.bounds.width {
-                subLbl.frame.size.width = (top != nil) ? (rowW - 332) : (rowW - 216)
+            if let titleLbl = shortcutAudit.rowTitleLabels[slot], let rowW = titleLbl.superview?.bounds.width {
+                titleLbl.frame.size.width = (top != nil) ? (rowW - 54 - 274) : (rowW - 54 - 160)
             }
             hotKeyPills[slot]?.configure(
                 label: active?.displayString,
@@ -231,10 +230,13 @@ extension TranslationSettingsWindow {
                 btn.symbolName = "exclamationmark.triangle"
                 btn.style = .amberSoft
             } else {
-                btn.title = L("无冲突 · 已占热键")
+                btn.title = L("无冲突")
                 btn.symbolName = "checkmark.shield"
-                btn.style = .emeraldSoft
+                btn.style = .ghost
             }
+            let w = max(96, btn.fittingWidth + 8)
+            btn.frame = NSRect(x: btn.frame.maxX - w, y: btn.frame.minY, width: w, height: btn.frame.height)
+            hotKeyHintLabel.frame.size.width = max(120, btn.frame.minX - 8 - hotKeyHintLabel.frame.minX)
         }
         for act in CanvasAction.allCases {
             let k = cfg.canvasKey(for: act)
@@ -277,14 +279,12 @@ extension TranslationSettingsWindow {
 /// 设置窗口「截图内按键」子页面构建与全局/画布双模式按键录入路由扩展
 extension TranslationSettingsWindow {
     func buildCanvasShortcutsSubPage(in container: GeekFlippedView, cardW: CGFloat) {
-        addSectionHeader(L("截图画布单键映射"), x: 44, y: 8, in: container)
         canvasKeyHintLabel = NSTextField(labelWithString: L("点击键帽直接按单键修改（中英文通用 · 冲突自动互换 · ⌫ 恢复默认）"))
         canvasKeyHintLabel.font = .systemFont(ofSize: 11.5, weight: .regular)
         canvasKeyHintLabel.textColor = GeekTheme.inkMuted
-        canvasKeyHintLabel.alignment = .right
         canvasKeyHintLabel.lineBreakMode = .byTruncatingTail
         canvasKeyHintLabel.toolTip = canvasKeyHintLabel.stringValue
-        GeekTheme.placeCentered(canvasKeyHintLabel, x: 172, width: (28 + cardW - 16) - 172, centerY: 16.0)
+        GeekTheme.placeCentered(canvasKeyHintLabel, x: 44, width: cardW - 32, centerY: 13.0)
         container.addSubview(canvasKeyHintLabel)
 
         let listCard = GeekCardView(frame: NSRect(x: 28, y: 32, width: cardW, height: max(380, container.bounds.height - 46)))

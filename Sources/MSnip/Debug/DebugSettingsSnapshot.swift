@@ -502,6 +502,7 @@ extension TranslationSettingsWindow {
         globalShortcutsBox.isHidden = true
         canvasShortcutsBox.isHidden = false
         shortcutModeSegment.selectedIndex = 1
+        presetPill.isHidden = true; presetLabel?.isHidden = true // 与 switchShortcutSubMode 一致：预设只属于全局热键
         write(root, named: "\(suffix)-1-canvas-window", to: dir)
         for (i, scroll) in scrollViews(in: canvasShortcutsBox).enumerated() {
             guard let doc = scroll.documentView else { continue }

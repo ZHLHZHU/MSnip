@@ -36,37 +36,52 @@ final class GeekShortcutIconBadge: NSView {
     }
 }
 
-/// 强制优先接管一键开关卡片与实时状态同步扩展
+/// 快捷键页底部「高级」栏：全局热键总开关与冲突时强制优先接管（说明放在悬停提示里）
 extension TranslationSettingsWindow {
-    func buildPriorityTakeoverCard(in container: GeekFlippedView, cardW: CGFloat) {
-        let prioCard = GeekCardView(frame: NSRect(x: 28, y: 58, width: cardW, height: 44))
-        container.addSubview(prioCard)
-        prioCard.addSubview(GeekShortcutIconBadge(symbol: "bolt.shield", pointSize: 12.5, frame: NSRect(x: 16, y: 8, width: 28, height: 28)))
+    func buildHotKeyAdvancedBar(in container: GeekFlippedView, cardW: CGFloat, y: CGFloat, height: CGFloat) {
+        let bar = GeekCardView(frame: NSRect(x: 28, y: y, width: cardW, height: height))
+        container.addSubview(bar)
+        let midY = height * 0.5
 
+        let tag = NSTextField(labelWithString: L("高级"))
+        tag.font = .systemFont(ofSize: 11.5, weight: .semibold); tag.textColor = GeekTheme.inkMuted
+        tag.sizeToFit()
+        GeekTheme.placeCentered(tag, x: 16, width: ceil(tag.frame.width) + 4, centerY: midY)
+        bar.addSubview(tag)
+
+        hotKeyEnableLabel = NSTextField(labelWithString: L("启用全局热键"))
+        hotKeyEnableLabel.font = .systemFont(ofSize: 13.0, weight: .regular)
+        hotKeyEnableLabel.textColor = GeekTheme.inkPrimary
+        hotKeyEnableLabel.toolTip = L("关闭后所有全局热键都不响应，菜单栏菜单照常可用")
+        hotKeyEnableLabel.sizeToFit()
+        let enableW = ceil(hotKeyEnableLabel.frame.width) + 4
+        GeekTheme.placeCentered(hotKeyEnableLabel, x: tag.frame.maxX + 14, width: enableW, centerY: midY)
+        bar.addSubview(hotKeyEnableLabel)
+
+        hotKeyEnableSwitch = GeekToggleSwitch(isOn: true)
+        hotKeyEnableSwitch.frame = NSRect(x: hotKeyEnableLabel.frame.maxX + 8, y: round(midY - 11), width: 38, height: 22)
+        hotKeyEnableSwitch.onToggle = { [weak self] on in
+            self?.onAppConfigMutated? { $0.hotKeysEnabled = on }
+            _ = self?.rescanHotKeyConflicts()
+            self?.refreshGeneralAndPermissionsUI()
+        }
+        bar.addSubview(hotKeyEnableSwitch)
+
+        let divX = hotKeyEnableSwitch.frame.maxX + 16
+        bar.addSubview(GeekSurfaceView(frame: NSRect(x: divX, y: 11, width: 1, height: height - 22), fill: GeekTheme.divider))
+
+        let prioTip = L("开启后使用头部优先事件接管压过冲突应用与系统热键（需辅助功能权限）；关闭即彻底卸载监听、零残留无副作用")
         let prioTitle = NSTextField(labelWithString: L("冲突时强制优先接管"))
-        prioTitle.font = .systemFont(ofSize: 13.5, weight: .semibold); prioTitle.textColor = GeekTheme.inkPrimary
+        prioTitle.font = .systemFont(ofSize: 13.0, weight: .regular); prioTitle.textColor = GeekTheme.inkPrimary
+        prioTitle.toolTip = prioTip
         prioTitle.sizeToFit()
-        let prioTitleW = max(146, ceil(prioTitle.frame.width) + 4)
-        GeekTheme.placeCentered(prioTitle, x: 54, width: prioTitleW, centerY: 22.0)
-        prioCard.addSubview(prioTitle)
-
-        let prioStatus = NSTextField(labelWithString: L("已关闭 · 零底层监听（一键开关无副作用）"))
-        prioStatus.font = .systemFont(ofSize: 12.0, weight: .regular); prioStatus.textColor = GeekTheme.inkMuted
-        prioStatus.lineBreakMode = .byTruncatingTail
-        GeekTheme.placeCentered(prioStatus, x: 58 + prioTitleW, width: cardW - 344 - (prioTitleW - 146), centerY: 22.0)
-        shortcutAudit.priorityStatusLabel = prioStatus
-        prioCard.addSubview(prioStatus)
-
-        let permBtn = GeekButton(title: L("去授权"), style: .amberSoft)
-        permBtn.frame = NSRect(x: cardW - 128, y: 9, width: 64, height: 26)
-        permBtn.isHidden = true
-        permBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.accessibility) }
-        shortcutAudit.priorityPermBtn = permBtn
-        prioCard.addSubview(permBtn)
+        let prioTitleW = ceil(prioTitle.frame.width) + 4
+        GeekTheme.placeCentered(prioTitle, x: divX + 16, width: prioTitleW, centerY: midY)
+        bar.addSubview(prioTitle)
 
         let prioSw = GeekToggleSwitch(isOn: false)
-        prioSw.toolTip = L("开启后使用头部优先事件接管压过冲突应用与系统热键（需辅助功能权限）；关闭即彻底卸载监听、零残留无副作用")
-        prioSw.frame = NSRect(x: cardW - 54, y: 11, width: 38, height: 22)
+        prioSw.toolTip = prioTip
+        prioSw.frame = NSRect(x: cardW - 54, y: round(midY - 11), width: 38, height: 22)
         prioSw.onToggle = { [weak self] on in
             guard let self else { return }
             self.onAppConfigMutated? { $0.forcePriorityHotKeys = on; if on { $0.hotKeysEnabled = true } }
@@ -76,7 +91,23 @@ extension TranslationSettingsWindow {
             self.refreshGeneralAndPermissionsUI()
         }
         shortcutAudit.prioritySwitch = prioSw
-        prioCard.addSubview(prioSw)
+        bar.addSubview(prioSw)
+
+        let permBtn = GeekButton(title: L("去授权"), style: .amberSoft)
+        let permW = permBtn.widthFitting(atLeast: 64)
+        permBtn.frame = NSRect(x: prioSw.frame.minX - 10 - permW, y: round(midY - 13), width: permW, height: 26)
+        permBtn.isHidden = true
+        permBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.accessibility) }
+        shortcutAudit.priorityPermBtn = permBtn
+        bar.addSubview(permBtn)
+
+        let prioStatus = NSTextField(labelWithString: L("已关闭"))
+        prioStatus.font = .systemFont(ofSize: 12.0, weight: .regular); prioStatus.textColor = GeekTheme.inkMuted
+        prioStatus.lineBreakMode = .byTruncatingTail
+        let statusX = prioTitle.frame.maxX + 10
+        GeekTheme.placeCentered(prioStatus, x: statusX, width: max(40, permBtn.frame.minX - 8 - statusX), centerY: midY)
+        shortcutAudit.priorityStatusLabel = prioStatus
+        bar.addSubview(prioStatus)
     }
 
     func syncPriorityTakeoverStatus(with cfg: AppConfig) -> Bool {
@@ -88,19 +119,26 @@ extension TranslationSettingsWindow {
         let active = cfg.hotKeysEnabled && cfg.forcePriorityHotKeys && (isPriorityTapActiveProvider?() ?? false)
         shortcutAudit.prioritySwitch?.isOn = cfg.forcePriorityHotKeys
         if !cfg.forcePriorityHotKeys {
-            shortcutAudit.priorityStatusLabel?.setTextWithTooltip(L("已关闭 · 零底层监听（一键开关无副作用）"), color: GeekTheme.inkMuted)
+            shortcutAudit.priorityStatusLabel?.setStatus(L("已关闭"), tip: L("已关闭 · 零底层监听（一键开关无副作用）"), color: GeekTheme.inkMuted)
             shortcutAudit.priorityPermBtn?.isHidden = true
         } else if !cfg.hotKeysEnabled {
-            shortcutAudit.priorityStatusLabel?.setTextWithTooltip(L("全局热键总开关关闭中 · 开启总开关后生效"), color: GeekTheme.inkSecondary)
+            shortcutAudit.priorityStatusLabel?.setStatus(L("开启全局热键后生效"), tip: L("全局热键总开关关闭中 · 开启总开关后生效"), color: GeekTheme.inkSecondary)
             shortcutAudit.priorityPermBtn?.isHidden = true
         } else if active {
-            shortcutAudit.priorityStatusLabel?.setTextWithTooltip(L("● 已生效 · 优先压过冲突应用与系统热键（关闭即彻底卸载）"), color: GeekTheme.emerald)
+            shortcutAudit.priorityStatusLabel?.setStatus(L("● 已生效"), tip: L("● 已生效 · 优先压过冲突应用与系统热键（关闭即彻底卸载）"), color: GeekTheme.emerald)
             shortcutAudit.priorityPermBtn?.isHidden = true
         } else {
-            shortcutAudit.priorityStatusLabel?.setTextWithTooltip(L("⚠ 需先授予「辅助功能」权限，当前自动回退常规热键"), color: GeekTheme.amber)
+            shortcutAudit.priorityStatusLabel?.setStatus(L("⚠ 需要辅助功能权限"), tip: L("⚠ 需先授予「辅助功能」权限，当前自动回退常规热键"), color: GeekTheme.amber)
             shortcutAudit.priorityPermBtn?.isHidden = false
         }
         return active
+    }
+}
+
+private extension NSTextField {
+    /// 状态栏位窄：只显示短状态，完整说明放进悬停提示
+    func setStatus(_ text: String, tip: String, color: NSColor) {
+        textColor = color; stringValue = text; toolTip = tip
     }
 }
 
@@ -109,7 +147,7 @@ extension TranslationSettingsWindow {
 final class ShortcutConflictUIState {
     var auditButton: GeekButton?
     var rowBadges: [GlobalHotKeyAction: HotKeyConflictBadgeView] = [:]
-    var rowSubLabels: [GlobalHotKeyAction: NSTextField] = [:]
+    var rowTitleLabels: [GlobalHotKeyAction: NSTextField] = [:]
     var prioritySwitch: GeekToggleSwitch?
     var priorityStatusLabel: NSTextField?
     var priorityPermBtn: GeekButton?

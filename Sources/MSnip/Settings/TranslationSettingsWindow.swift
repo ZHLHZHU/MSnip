@@ -65,7 +65,8 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var hotKeyEnableLabel: NSTextField!
     var hotKeyEnableSwitch: GeekToggleSwitch!
     var resetShortcutsBtn: GeekButton!
-    var presetSegment: GeekSegmentControl!
+    var presetPill: GeekDropdownPill!
+    var presetLabel: NSTextField?
     var hotKeyHintLabel: NSTextField!
     var canvasKeyHintLabel: NSTextField!
     var hotKeyPills: [GlobalHotKeyAction: GeekHotKeyPill] = [:]

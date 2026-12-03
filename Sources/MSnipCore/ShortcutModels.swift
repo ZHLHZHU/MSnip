@@ -73,6 +73,41 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
     }
 }
 
+extension GlobalHotKeyAction {
+    /// 设置页快捷键列表里所在的分组（与菜单栏菜单的分组一致）
+    public var group: GlobalHotKeyActionGroup {
+        switch self {
+        case .capture, .fullScreenCapture, .longShot, .delayedCapture, .repeatCapture, .record: return .captureAndRecord
+        case .ocr, .translate, .textTranslate, .latex: return .recognizeAndTranslate
+        case .pin, .toggleShelf, .togglePins: return .pinsAndOrganize
+        }
+    }
+}
+
+/// 全局热键在设置页的分组：截图与录屏 / 识别与翻译 / 贴图与整理
+public enum GlobalHotKeyActionGroup: Int, CaseIterable, Sendable {
+    case captureAndRecord = 0
+    case recognizeAndTranslate = 1
+    case pinsAndOrganize = 2
+
+    public var title: String {
+        switch self {
+        case .captureAndRecord:      return L("截图与录屏")
+        case .recognizeAndTranslate: return L("识别与翻译")
+        case .pinsAndOrganize:       return L("贴图与整理")
+        }
+    }
+
+    /// 组内动作，按菜单里的顺序排列
+    public var actions: [GlobalHotKeyAction] {
+        switch self {
+        case .captureAndRecord:      return [.capture, .fullScreenCapture, .longShot, .delayedCapture, .repeatCapture, .record]
+        case .recognizeAndTranslate: return [.ocr, .translate, .textTranslate, .latex]
+        case .pinsAndOrganize:       return [.pin, .toggleShelf, .togglePins]
+        }
+    }
+}
+
 /// 单项全局快捷键覆盖状态（支持覆盖为自定义组合键，或显式停用某项预设热键）
 public enum HotKeyBindingOverride: Codable, Equatable, Sendable {
     case custom(KeyCombo)

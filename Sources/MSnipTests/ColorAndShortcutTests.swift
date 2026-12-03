@@ -95,6 +95,12 @@ func testPixelCaliperMeasurement() {
 }
 
 func testShortcutPresetsOverridesAndCanvasSwap() {
+    // 0) 设置页按分组列出全局热键：每个动作恰好出现一次，且列在自己所属的组里
+    let grouped = GlobalHotKeyActionGroup.allCases.flatMap(\.actions)
+    check(grouped.count == GlobalHotKeyAction.allCases.count && Set(grouped) == Set(GlobalHotKeyAction.allCases),
+          "全局热键分组应不重不漏地覆盖全部动作")
+    check(GlobalHotKeyActionGroup.allCases.allSatisfy { g in g.actions.allSatisfy { $0.group == g } },
+          "分组里的动作的 group 应指回该分组")
     // 1) 默认预设 optASD 必须采用零冲突左手双键（⌥+字母），严禁抢占 ⌘1 / ⌘⇧P
     let defPreset = HotKeyPreset.optASD
     check(defPreset.defaultCombo(for: .capture)?.displayString == "⌥A", "默认截图热键应为左手双键 ⌥A")
