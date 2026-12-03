@@ -415,18 +415,23 @@ final class ProviderRowCellView: NSTableCellView {
         }
         MSnipUITheme.drawStatusDot(ctx: ctx, center: CGPoint(x: 14, y: bounds.midY), color: dotColor, halo: isPrimary)
 
-        let badgeText: String = isPrimary ? L("使用中") : (isReady ? L("已就绪") : L("填 Key"))
-        let badgeBg: NSColor = isPrimary ? GeekTheme.emeraldSoft : (isReady ? GeekTheme.accentSoft : GeekTheme.pillSubtle)
-        let badgeFg: NSColor = isPrimary ? GeekTheme.emerald : (isReady ? GeekTheme.accent : GeekTheme.inkMuted)
-        let bw: CGFloat = 44, bh: CGFloat = 20
-        let br = CGRect(x: bounds.width - bw - 8, y: GeekTheme.snap((bounds.height - bh) * 0.5), width: bw, height: bh)
-        ctx.setFillColor(badgeBg.cgColor)
-        ctx.addPath(CGPath(roundedRect: br, cornerWidth: 5.0, cornerHeight: 5.0, transform: nil)); ctx.fillPath()
-        GeekTheme.drawText(badgeText, in: br, font: .systemFont(ofSize: 10.5, weight: .semibold), color: badgeFg, align: .center)
+        let showBadge = bounds.width >= 186
+        var titleMaxX = bounds.width - 8
+        if showBadge {
+            let badgeText: String = isPrimary ? L("使用中") : (isReady ? L("已就绪") : L("填 Key"))
+            let badgeBg: NSColor = isPrimary ? GeekTheme.emeraldSoft : (isReady ? GeekTheme.accentSoft : GeekTheme.pillSubtle)
+            let badgeFg: NSColor = isPrimary ? GeekTheme.emerald : (isReady ? GeekTheme.accent : GeekTheme.inkMuted)
+            let bw: CGFloat = 44, bh: CGFloat = 20
+            let br = CGRect(x: bounds.width - bw - 8, y: GeekTheme.snap((bounds.height - bh) * 0.5), width: bw, height: bh)
+            ctx.setFillColor(badgeBg.cgColor)
+            ctx.addPath(CGPath(roundedRect: br, cornerWidth: 5.0, cornerHeight: 5.0, transform: nil)); ctx.fillPath()
+            GeekTheme.drawText(badgeText, in: br, font: .systemFont(ofSize: 10.5, weight: .semibold), color: badgeFg, align: .center)
+            titleMaxX = br.minX - 4
+        }
 
         let titleFont = NSFont.systemFont(ofSize: 13.0, weight: (isRowSelected || isPrimary) ? .semibold : .medium)
         let titleFg = (isRowSelected || hovered) ? GeekTheme.inkPrimary : GeekTheme.inkSecondary
-        GeekTheme.drawText(titleText, in: CGRect(x: 24, y: 0, width: max(30, br.minX - 28), height: bounds.height), font: titleFont, color: titleFg)
+        GeekTheme.drawText(titleText, in: CGRect(x: 24, y: 0, width: max(30, titleMaxX - 24), height: bounds.height), font: titleFont, color: titleFg)
     }
 }
 
@@ -607,9 +612,9 @@ extension TranslationSettingsWindow {
             modeControls.appearanceSegment?.selectedIndex = idx
         }
         let dark = GeekTheme.isDark
-        modeControls.themeToggleBtn?.title = dark ? L("明亮") : L("暗黑")
         modeControls.themeToggleBtn?.symbolName = dark ? "sun.max" : "moon"
         modeControls.themeToggleBtn?.toolTip = dark ? L("当前暗黑模式 · 点击一键切换明亮模式") : L("当前明亮模式 · 点击一键切换暗黑模式")
+        syncTopBarThemeButtonTitle(for: window?.contentView?.bounds.width ?? Self.defaultWindowSize.width)
     }
 }
 

@@ -508,6 +508,30 @@ extension TranslationSettingsWindow {
             guard let doc = scroll.documentView else { continue }
             write(doc, named: "\(suffix)-1-canvas-scroll\(i)", to: dir)
         }
+        // 缩放自适应审计：在最小尺寸与放大尺寸下检查全部 4 个标签页（含窄窗更新微胶囊与截图内单键）无重叠与零截断
+        shortcutSubMode = 0
+        globalShortcutsBox.isHidden = false
+        canvasShortcutsBox.isHidden = true
+        shortcutModeSegment.selectedIndex = 0
+        presetPill.isHidden = false; presetLabel?.isHidden = false
+        for (sizeTag, targetSize) in [("min", Self.minWindowSize), ("wide", NSSize(width: 1020, height: 740))] {
+            win.setContentSize(targetSize)
+            layoutSettingsWindow()
+            for (tab, _) in pages {
+                show(tab)
+                if tab == .ocrAndLatex { relayoutOCRLatexCards() }
+                write(root, named: "\(suffix)-\(tab.rawValue)-window-\(sizeTag)", to: dir)
+            }
+            if sizeTag == "min" {
+                show(.general)
+                refreshAvailableUpdate("1.0.4")
+                write(root, named: "\(suffix)-0-window-min-update", to: dir)
+                refreshAvailableUpdate(nil)
+            }
+        }
+        win.setContentSize(Self.defaultWindowSize)
+        layoutSettingsWindow()
+
         // 通用页左上角版本胶囊「有新版本」高亮态（深浅双模）
         show(.general)
         refreshAvailableUpdate("1.0.4")

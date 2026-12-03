@@ -113,16 +113,12 @@ extension TranslationSettingsWindow {
         nativeCardBox.isHidden = !isNative
         guideCard.isHidden = isNative || isLLMKind
 
-        let fullW = formScrollView.contentSize.width - 114
         if !guideCard.isHidden {
             guideLabel.setTextWithTooltip(p.quickGuideText)
-            let hasLink = (p.consoleURL != nil)
-            getKeyBtn.isHidden = !hasLink
-            guideLabel.frame.size.width = hasLink ? (guideCard.bounds.width - 118) : (guideCard.bounds.width - 28)
+            getKeyBtn.isHidden = (p.consoleURL == nil)
         }
         let hasLLMLink = isLLMKind && (LLMQuickPreset.match(endpoint: p.endpoint)?.consoleURL != nil)
         presetGetKeyBtn.isHidden = !hasLLMLink
-        llmPresetPill.frame.size.width = hasLLMLink ? (fullW - 94) : fullW
 
         // 大模型统一表单：请求协议 + 快捷模版 + 接口地址 + API 密钥 + 模型名称(+拉取) 一屏直出
         let primaryNeedsAppId = (kind == .tencent || kind == .baidu || kind == .youdao)
@@ -139,11 +135,6 @@ extension TranslationSettingsWindow {
         apiKeyRow.isHidden = !primaryNeedsKey
         fetchModelsBtn.isHidden = !isLLMKind
         pickCachedModelBtn.isHidden = !isLLMKind
-        let nextModelW = isLLMKind ? (fullW - 112) : fullW
-        modelInputBox.frame.size.width = nextModelW
-        modelField.frame.size.width = max(40, nextModelW - 20)
-        pickCachedModelBtn.frame.origin.x = modelInputBox.frame.maxX + 6
-        fetchModelsBtn.frame.origin.x = pickCachedModelBtn.frame.maxX + 6
         syncCachedModelButton(for: p)
 
         let keyPlaceholder = (isLLMKind && p.isLocalNoKeyEndpoint) ? L("可选（本机/局域网免鉴权可留空）") : L("粘贴 API Key 即可使用")
@@ -199,6 +190,7 @@ extension TranslationSettingsWindow {
         let minH = formScrollView.contentSize.height
         let contentH = isNative ? minH : max(minH, cursorY + 12)
         formContentView.frame = NSRect(x: 0, y: 0, width: formScrollView.contentSize.width, height: contentH)
+        syncTranslationDetailDynamicWidths()
     }
 
     private func configureFieldLabels(for p: TranslationProviderProfile) {

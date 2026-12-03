@@ -75,6 +75,7 @@ extension TranslationSettingsWindow {
         let switchX = cardW - insetX - 38, ctrlW: CGFloat = 396, ctrlX = cardW - insetX - ctrlW
 
         let scroll = NSScrollView(frame: page.bounds)
+        scroll.autoresizingMask = [.width, .height]
         configureVerticalScroll(scroll)
         let content = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: 780))
         content.autoresizingMask = [.width]
@@ -87,12 +88,14 @@ extension TranslationSettingsWindow {
         GeekTheme.placeCentered(ocrHdr, x: headerX, width: 180, centerY: 0)
         content.addSubview(ocrHdr); ocrLatex.ocrHeaderLabel = ocrHdr
         let ocrCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 3))
+        ocrCard.autoresizingMask = [.width]
         content.addSubview(ocrCard); ocrLatex.ocrCard = ocrCard
 
         let engTip = L("支持 Apple 离线 Vision、视觉大模型、百度/腾讯/有道云 OCR 及自定义 HTTP 通用接口；切换后自动展开对应配置")
         addRowLabel(L("默认识字引擎"), y: 0, height: rowH, in: ocrCard, toolTip: engTip)
         let ocrEngPill = GeekDropdownPill(symbol: "text.viewfinder", items: OCREngineKind.allCases.map(\.displayName))
         ocrEngPill.toolTip = engTip; ocrEngPill.frame = NSRect(x: ctrlX, y: ctrlY, width: ctrlW, height: ctrlH)
+        ocrEngPill.autoresizingMask = [.minXMargin]
         ocrEngPill.onSelect = { [weak self] idx in
             guard let self, OCREngineKind.allCases.indices.contains(idx) else { return }
             self.commitOCRAndLatexEdits()
@@ -105,6 +108,7 @@ extension TranslationSettingsWindow {
         let ovRow = makeOCRLatexDynRow(L("AI 视觉接口"), cardW: cardW, in: ocrCard, tip: L("复用「模型与服务」中的 OpenAI / Claude / Gemini 接口进行高精度识字与表格提取"))
         let ocrProfPill = GeekDropdownPill(symbol: "cpu", items: [])
         ocrProfPill.frame = NSRect(x: ctrlX, y: ctrlY, width: ctrlW - 84, height: ctrlH)
+        ocrProfPill.autoresizingMask = [.minXMargin]
         ocrProfPill.onSelect = { [weak self] idx in
             guard let self else { return }
             self.ocrLatex.ocrConfig.visionProfileID = self.selectedVisionProfileID(at: idx)
@@ -113,6 +117,7 @@ extension TranslationSettingsWindow {
         ovRow.addSubview(ocrProfPill); ocrLatex.ocrVisionProfilePill = ocrProfPill
         let ocrManageBtn = GeekButton(title: L("管理服务"), style: .subtle)
         ocrManageBtn.frame = NSRect(x: cardW - insetX - 78, y: ctrlY, width: 78, height: ctrlH)
+        ocrManageBtn.autoresizingMask = [.minXMargin]
         ocrManageBtn.onClick = { [weak self] in self?.switchTab(.translation) }
         ovRow.addSubview(ocrManageBtn); ocrLatex.ocrVisionProfileRow = ovRow
 
@@ -188,6 +193,7 @@ extension TranslationSettingsWindow {
         let modeRow = makeOCRLatexDynRow(L("默认展示方式"), cardW: cardW, in: ocrCard, tip: ocrTip)
         let modeSeg = GeekSegmentControl(items: OCRDefaultPresentation.allCases.map(\.title), selectedIndex: 0)
         modeSeg.toolTip = ocrTip; modeSeg.frame = NSRect(x: cardW - insetX - 276, y: ctrlY, width: 276, height: ctrlH)
+        modeSeg.autoresizingMask = [.minXMargin]
         modeSeg.onSelect = { [weak self] idx in
             let all = OCRDefaultPresentation.allCases
             guard all.indices.contains(idx) else { return }
@@ -232,6 +238,7 @@ extension TranslationSettingsWindow {
         )
         let tblSw = GeekToggleSwitch(isOn: true)
         tblSw.frame = NSRect(x: switchX, y: switchY, width: 38, height: switchH)
+        tblSw.autoresizingMask = [.minXMargin]
         tblSw.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.ocrAutoPolicy.openOnTable = on } }
         tblRow.addSubview(tblSw); ocrLatex.ocrAutoTableSwitch = tblSw; ocrLatex.ocrAutoTableRow = tblRow
 
@@ -241,6 +248,7 @@ extension TranslationSettingsWindow {
         )
         let largeSw = GeekToggleSwitch(isOn: true)
         largeSw.frame = NSRect(x: switchX, y: switchY, width: 38, height: switchH)
+        largeSw.autoresizingMask = [.minXMargin]
         largeSw.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.ocrAutoPolicy.openOnLargeRegion = on } }
         largeRow.addSubview(largeSw); ocrLatex.ocrAutoLargeRegionSwitch = largeSw; ocrLatex.ocrAutoLargeRegionRow = largeRow
 
@@ -255,7 +263,10 @@ extension TranslationSettingsWindow {
     func makeTestDynRow(title: String, cardW: CGFloat, in card: GeekCardView, action: @escaping () -> Void) -> (GeekFlippedView, GeekButton, NSTextField) {
         let insetX: CGFloat = 16, rowH: CGFloat = 44
         let row = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: cardW, height: rowH))
-        row.addSubview(GeekSurfaceView(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: 1), fill: GeekTheme.divider))
+        row.autoresizingMask = [.width]
+        let div = GeekSurfaceView(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: 1), fill: GeekTheme.divider)
+        div.autoresizingMask = [.width]
+        row.addSubview(div)
         let btn = GeekButton(title: title, symbol: "bolt.horizontal", style: .subtle)
         let btnW = btn.widthFitting(atLeast: 102)
         btn.frame = NSRect(x: insetX, y: 8, width: btnW, height: 28)
@@ -264,6 +275,7 @@ extension TranslationSettingsWindow {
         lbl.font = .monospacedSystemFont(ofSize: 11.5, weight: .medium); lbl.textColor = GeekTheme.inkSecondary
         lbl.lineBreakMode = .byTruncatingTail
         GeekTheme.placeCentered(lbl, x: insetX + btnW + 10, width: cardW - insetX * 2 - btnW - 10, centerY: rowH * 0.5)
+        lbl.autoresizingMask = [.width]
         row.addSubview(lbl); card.addSubview(row)
         return (row, btn, lbl)
     }
@@ -271,7 +283,10 @@ extension TranslationSettingsWindow {
     func makeOCRLatexDynRow(_ label: String, cardW: CGFloat, in card: GeekCardView, tip: String? = nil) -> GeekFlippedView {
         let insetX: CGFloat = 16, rowH: CGFloat = 44
         let row = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: cardW, height: rowH))
-        row.addSubview(GeekSurfaceView(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: 1), fill: GeekTheme.divider))
+        row.autoresizingMask = [.width]
+        let div = GeekSurfaceView(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: 1), fill: GeekTheme.divider)
+        div.autoresizingMask = [.width]
+        row.addSubview(div)
         let lbl = NSTextField(labelWithString: label)
         lbl.font = .systemFont(ofSize: 13.5, weight: .regular); lbl.textColor = GeekTheme.inkPrimary; lbl.sizeToFit(); lbl.toolTip = tip
         GeekTheme.placeCentered(lbl, x: 16, width: lbl.frame.width + 6, centerY: rowH * 0.5)
@@ -300,11 +315,13 @@ extension TranslationSettingsWindow {
         let seg = GeekSegmentControl(items: presets.map { $0 == 0 ? L("不限") : "\($0)" }, selectedIndex: 0, mono: true)
         seg.toolTip = tip
         seg.frame = NSRect(x: startX, y: ctrlY, width: presetW, height: ctrlH)
+        seg.autoresizingMask = [.minXMargin]
         seg.onSelect = { idx in guard presets.indices.contains(idx) else { return }; onPick(presets[idx]) }
         row.addSubview(seg)
 
         let field = NSTextField()
         let box = GeekInputBox(frame: NSRect(x: seg.frame.maxX + 8, y: ctrlY, width: inputW, height: ctrlH), field: field, placeholder: L("不限"), mono: true)
+        box.autoresizingMask = [.minXMargin]
         field.alignment = .center
         field.setAccessibilityLabel(inputA11yLabel)
         box.hintToolTip = inputHint
@@ -318,6 +335,7 @@ extension TranslationSettingsWindow {
         unitLbl.textColor = GeekTheme.inkSecondary
         unitLbl.alignment = .right
         GeekTheme.placeCentered(unitLbl, x: box.frame.maxX + 4, width: unitW, centerY: rowH * 0.5)
+        unitLbl.autoresizingMask = [.minXMargin]
         row.addSubview(unitLbl)
         return (row, seg, field)
     }
@@ -351,7 +369,9 @@ extension TranslationSettingsWindow {
     ) -> (GeekFlippedView, NSTextField) {
         let row = makeOCRLatexDynRow(label, cardW: cardW, in: card, tip: tip)
         let tf = NSTextField(); tf.delegate = self
-        row.addSubview(GeekInputBox(frame: NSRect(x: ctrlX, y: 8, width: ctrlW, height: 28), field: tf, placeholder: placeholder, mono: mono))
+        let box = GeekInputBox(frame: NSRect(x: ctrlX, y: 8, width: ctrlW, height: 28), field: tf, placeholder: placeholder, mono: mono)
+        box.autoresizingMask = [.minXMargin]
+        row.addSubview(box)
         return (row, tf)
     }
 
@@ -364,10 +384,13 @@ extension TranslationSettingsWindow {
         let sf = NSSecureTextField(); sf.delegate = self
         let hasGet = (consoleURL != nil)
         let boxW = hasGet ? (ctrlW - 132) : (ctrlW - 56)
-        row.addSubview(GeekInputBox(frame: NSRect(x: ctrlX, y: ctrlY, width: boxW, height: ctrlH), field: sf, placeholder: placeholder, mono: true))
+        let box = GeekInputBox(frame: NSRect(x: ctrlX, y: ctrlY, width: boxW, height: ctrlH), field: sf, placeholder: placeholder, mono: true)
+        box.autoresizingMask = [.minXMargin]
+        row.addSubview(box)
 
         let pasteBtn = GeekButton(title: L("粘贴"), style: .subtle)
         pasteBtn.frame = NSRect(x: ctrlX + boxW + 6, y: ctrlY, width: 50, height: ctrlH)
+        pasteBtn.autoresizingMask = [.minXMargin]
         pasteBtn.onClick = { [weak self] in
             if let s = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
                 sf.stringValue = s; self?.commitOCRAndLatexEdits(); self?.saveOCRAndLatexConfigs()
@@ -378,6 +401,7 @@ extension TranslationSettingsWindow {
         if let urlStr = consoleURL {
             let getBtn = GeekButton(title: L("获取"), symbol: "arrow.up.right", style: .accent)
             getBtn.frame = NSRect(x: cardW - insetX - 70, y: ctrlY, width: 70, height: ctrlH)
+            getBtn.autoresizingMask = [.minXMargin]
             getBtn.onClick = { if let u = URL(string: urlStr) { NSWorkspace.shared.open(u) } }
             row.addSubview(getBtn)
         }
@@ -393,7 +417,7 @@ extension TranslationSettingsWindow {
         in content: GeekFlippedView, cardX: CGFloat, cardW: CGFloat, headerX: CGFloat,
         ctrlX: CGFloat, ctrlW: CGFloat, switchX: CGFloat
     ) {
-        let insetX: CGFloat = 16, rowH: CGFloat = 44, ctrlH: CGFloat = 28, ctrlY: CGFloat = 8, switchH: CGFloat = 22, switchY: CGFloat = 11
+        let insetX: CGFloat = 16, rowH: CGFloat = 44, ctrlH: CGFloat = 28, ctrlY: CGFloat = 8
 
         // 2) LaTeX 公式识别（按所选引擎动态展开对应接口/凭据行）
         let lxHdr = NSTextField(labelWithString: L("LaTeX 公式识别"))
@@ -402,11 +426,13 @@ extension TranslationSettingsWindow {
         content.addSubview(lxHdr); ocrLatex.latexHeaderLabel = lxHdr
 
         let lxCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 4))
+        lxCard.autoresizingMask = [.width]
         content.addSubview(lxCard); ocrLatex.latexCard = lxCard
 
         addRowLabel(L("公式识别引擎"), y: 0, height: rowH, in: lxCard)
         let lxEngPill = GeekDropdownPill(symbol: "function", items: LatexEngineKind.allCases.map(\.displayName))
         lxEngPill.frame = NSRect(x: ctrlX, y: ctrlY, width: ctrlW, height: ctrlH)
+        lxEngPill.autoresizingMask = [.minXMargin]
         lxEngPill.onSelect = { [weak self] idx in
             guard let self, LatexEngineKind.allCases.indices.contains(idx) else { return }
             self.commitOCRAndLatexEdits()
@@ -418,6 +444,7 @@ extension TranslationSettingsWindow {
         let lvRow = makeOCRLatexDynRow(L("AI 视觉接口"), cardW: cardW, in: lxCard, tip: L("复用「模型与服务」里的多模态大模型识别复杂分式、积分与矩阵"))
         let lvPill = GeekDropdownPill(symbol: "cpu", items: [])
         lvPill.frame = NSRect(x: ctrlX, y: ctrlY, width: ctrlW - 84, height: ctrlH)
+        lvPill.autoresizingMask = [.minXMargin]
         lvPill.onSelect = { [weak self] idx in
             guard let self else { return }
             self.ocrLatex.latexConfig.visionProfileID = self.selectedVisionProfileID(at: idx)
@@ -426,6 +453,7 @@ extension TranslationSettingsWindow {
         lvRow.addSubview(lvPill); ocrLatex.latexVisionProfilePill = lvPill
         let lvManage = GeekButton(title: L("管理服务"), style: .subtle)
         lvManage.frame = NSRect(x: cardW - insetX - 78, y: ctrlY, width: 78, height: ctrlH)
+        lvManage.autoresizingMask = [.minXMargin]
         lvManage.onClick = { [weak self] in self?.switchTab(.translation) }
         lvRow.addSubview(lvManage); ocrLatex.latexVisionProfileRow = lvRow
 
@@ -447,15 +475,22 @@ extension TranslationSettingsWindow {
         )
 
         let offRow = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: cardW, height: 38))
-        offRow.addSubview(GeekSurfaceView(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: 1), fill: GeekTheme.divider))
+        offRow.autoresizingMask = [.width]
+        let offDiv = GeekSurfaceView(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: 1), fill: GeekTheme.divider)
+        offDiv.autoresizingMask = [.width]
+        offRow.addSubview(offDiv)
         let offLbl = NSTextField(labelWithString: L("完全离线运行（基于 Apple Vision + 数学符号转换），无需联网，适合基础行内公式"))
         offLbl.font = .systemFont(ofSize: 12.0); offLbl.textColor = GeekTheme.inkSecondary
+        offLbl.lineBreakMode = .byTruncatingTail
+        offLbl.toolTip = offLbl.stringValue
         GeekTheme.placeCentered(offLbl, x: insetX, width: cardW - insetX * 2, centerY: 19)
+        offLbl.autoresizingMask = [.width]
         offRow.addSubview(offLbl); lxCard.addSubview(offRow); ocrLatex.offlineHintRow = offRow
 
         let wrapRow = makeOCRLatexDynRow(L("默认复制格式"), cardW: cardW, in: lxCard)
         let wrapSeg = GeekSegmentControl(items: LatexWrapFormat.allCases.map(\.shortTitle), selectedIndex: 2, mono: true)
         wrapSeg.frame = NSRect(x: ctrlX, y: ctrlY, width: ctrlW, height: ctrlH)
+        wrapSeg.autoresizingMask = [.minXMargin]
         wrapSeg.onSelect = { [weak self] idx in
             guard let self, LatexWrapFormat.allCases.indices.contains(idx) else { return }
             self.ocrLatex.latexConfig.preferredWrap = LatexWrapFormat.allCases[idx]; self.saveOCRAndLatexConfigs()
@@ -551,9 +586,20 @@ extension TranslationSettingsWindow {
     func relayoutOCRLatexCards() {
         guard let trCard = ocrLatex.transCard, let ocrCard = ocrLatex.ocrCard, let lxCard = ocrLatex.latexCard else { return }
 
+        let viewW = ocrLatex.scrollView?.bounds.width ?? Self.defaultWindowSize.width
+        let cardX = Self.adaptiveSidePad(for: viewW)
+        let cardW = max(480, viewW - cardX * 2)
+        let headerX = cardX + 16
+        for card in [trCard, ocrLatex.textTransCard, ocrCard, lxCard].compactMap({ $0 }) {
+            if abs(card.frame.minX - cardX) > 0.5 || abs(card.frame.width - cardW) > 0.5 {
+                card.frame.origin.x = cardX
+                card.frame.size.width = cardW
+            }
+        }
+
         // 1) 翻译（排第一）
         let trHeaderY: CGFloat = 18
-        if let hdr = ocrLatex.transHeaderLabel { GeekTheme.placeCentered(hdr, x: 44, width: 180, centerY: trHeaderY + 8.0) }
+        if let hdr = ocrLatex.transHeaderLabel { GeekTheme.placeCentered(hdr, x: headerX, width: 180, centerY: trHeaderY + 8.0) }
         trCard.frame.origin.y = trHeaderY + 24
 
         // 2) 划词与文本翻译（排第二）
@@ -561,7 +607,7 @@ extension TranslationSettingsWindow {
 
         // 3) 文字识别 (OCR)（排第三，按引擎动态展开）
         let ocrHeaderY = textSectionBottom + 20
-        if let hdr = ocrLatex.ocrHeaderLabel { GeekTheme.placeCentered(hdr, x: 44, width: 180, centerY: ocrHeaderY + 8.0) }
+        if let hdr = ocrLatex.ocrHeaderLabel { GeekTheme.placeCentered(hdr, x: headerX, width: 180, centerY: ocrHeaderY + 8.0) }
         ocrCard.frame.origin.y = ocrHeaderY + 24
 
         let isAuto = (ocrLatex.currentPresentation == .auto)
@@ -589,7 +635,7 @@ extension TranslationSettingsWindow {
 
         // 3) LaTeX 公式识别（排最后，按引擎动态展开）
         let lxHeaderY = ocrCard.frame.maxY + 20
-        if let hdr = ocrLatex.latexHeaderLabel { GeekTheme.placeCentered(hdr, x: 44, width: 180, centerY: lxHeaderY + 8.0) }
+        if let hdr = ocrLatex.latexHeaderLabel { GeekTheme.placeCentered(hdr, x: headerX, width: 180, centerY: lxHeaderY + 8.0) }
         lxCard.frame.origin.y = lxHeaderY + 24
 
         let lk = ocrLatex.latexConfig.engineKind

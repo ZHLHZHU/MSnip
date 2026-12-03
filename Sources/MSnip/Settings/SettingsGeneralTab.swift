@@ -29,13 +29,38 @@ extension TranslationSettingsWindow {
         let rowH: CGFloat = 44, segH: CGFloat = 28, segY: CGFloat = 8, sectionGap: CGFloat = 20
 
         let scroll = NSScrollView(frame: page.bounds)
+        scroll.autoresizingMask = [.width, .height]
         configureVerticalScroll(scroll)
         let content = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: 860))
         content.autoresizingMask = [.width]
         scroll.documentView = content; page.addSubview(scroll)
         var y: CGFloat = 18
 
-        // 1) 基础（6 行：外观模式、界面语言、开机自启、快捷键提示、自动识别、保存位置）
+        // 1) 系统权限（2 行，置顶方便一眼确认录屏与辅助功能状态）
+        let permCard = makeSettingsCard(title: L("系统权限"), rows: 2, y: y, cardX: cardX, cardW: cardW, in: content)
+
+        screenPermRow = GeekDotLabel(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: rowH))
+        screenPermRow.autoresizingMask = [.width]
+        permCard.addSubview(screenPermRow)
+        screenPermBtn = GeekButton(title: L("前往开启"), style: .accent)
+        screenPermBtn.frame = NSRect(x: cardW - insetX - 84, y: segY, width: 84, height: segH)
+        screenPermBtn.autoresizingMask = [.minXMargin]
+        screenPermBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.screenRecording) }
+        permCard.addSubview(screenPermBtn)
+
+        permCard.addHairline(atY: rowH)
+        axPermRow = GeekDotLabel(frame: NSRect(x: insetX, y: rowH, width: cardW - insetX * 2, height: rowH))
+        axPermRow.autoresizingMask = [.width]
+        axPermRow.toolTip = L("用于窗口与控件自动吸附、划词自动取词与悬浮译标、译文一键回填，以及编辑器内置终端粘贴适配")
+        permCard.addSubview(axPermRow)
+        axPermBtn = GeekButton(title: L("前往开启"), style: .subtle)
+        axPermBtn.frame = NSRect(x: cardW - insetX - 84, y: rowH + segY, width: 84, height: segH)
+        axPermBtn.autoresizingMask = [.minXMargin]
+        axPermBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.accessibility) }
+        permCard.addSubview(axPermBtn)
+
+        // 2) 基础（6 行：外观模式、界面语言、开机自启、快捷键提示、自动识别、保存位置）
+        y = permCard.frame.maxY + sectionGap
         let baseCard = makeSettingsCard(title: L("基础"), rows: 6, y: y, cardX: cardX, cardW: cardW, in: content)
 
         modeControls.appearanceSegment = addSegmentRow(
@@ -78,19 +103,22 @@ extension TranslationSettingsWindow {
         saveDirPathLabel.lineBreakMode = .byTruncatingMiddle
         saveDirPathLabel.alignment = .right
         GeekTheme.placeCentered(saveDirPathLabel, x: 156, width: chooseX - 156 - 12, centerY: rowH * 5 + rowH * 0.5)
+        saveDirPathLabel.autoresizingMask = [.width]
         baseCard.addSubview(saveDirPathLabel)
 
         chooseBtn.frame = NSRect(x: chooseX, y: rowH * 5 + segY, width: chooseW, height: segH)
+        chooseBtn.autoresizingMask = [.minXMargin]
         chooseBtn.onClick = { [weak self] in self?.chooseQuickSaveDirectory() }
         baseCard.addSubview(chooseBtn)
 
         openDirBtn.frame = NSRect(x: openX, y: rowH * 5 + segY, width: openW, height: segH)
+        openDirBtn.autoresizingMask = [.minXMargin]
         openDirBtn.onClick = { [weak self] in
             NSWorkspace.shared.open(ClipboardAndSave.resolveQuickSaveDirectory(preferred: self?.appConfigProvider?().lastSaveDirectory))
         }
         baseCard.addSubview(openDirBtn)
 
-        // 2) 格式与安全（6 行；识字、公式与翻译偏好已统一收口至「识字与翻译」标签页）
+        // 3) 格式与安全（6 行；识字、公式与翻译偏好已统一收口至「识字与翻译」标签页）
         y = baseCard.frame.maxY + sectionGap
         let fmtCard = makeSettingsCard(title: L("格式与安全"), rows: 6, y: y, cardX: cardX, cardW: cardW, in: content)
 
@@ -99,6 +127,7 @@ extension TranslationSettingsWindow {
         let expPill = GeekDropdownPill(symbol: "photo", items: supportedFmts.map(\.menuTitle), selectedIndex: 0)
         expPill.toolTip = L("快存与另存为的默认图片格式（按当前 macOS 原生硬件编码能力自动列出支持格式，低版本系统安全兼容）")
         expPill.frame = NSRect(x: cardW - insetX - 240, y: segY, width: 240, height: segH)
+        expPill.autoresizingMask = [.minXMargin]
         expPill.onSelect = { [weak self] idx in
             guard let self, supportedFmts.indices.contains(idx) else { return }
             self.onAppConfigMutated? { $0.exportImageFormat = supportedFmts[idx] }
@@ -133,27 +162,7 @@ extension TranslationSettingsWindow {
             : L("将密钥转存至系统钥匙串（提示：建议先运行 scripts/setup-cert.sh 配置固定证书以免升级弹窗）")
         keychainSwitch = addSwitchRow(L("钥匙串加密存储 API 密钥"), row: 5, tip: kcTip, in: fmtCard) { [weak self] on in self?.changeCredentialStorage(to: on) }
 
-        // 4) 系统权限（2 行）
-        y = fmtCard.frame.maxY + sectionGap
-        let permCard = makeSettingsCard(title: L("系统权限"), rows: 2, y: y, cardX: cardX, cardW: cardW, in: content)
-
-        screenPermRow = GeekDotLabel(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: rowH))
-        permCard.addSubview(screenPermRow)
-        screenPermBtn = GeekButton(title: L("前往开启"), style: .accent)
-        screenPermBtn.frame = NSRect(x: cardW - insetX - 84, y: segY, width: 84, height: segH)
-        screenPermBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.screenRecording) }
-        permCard.addSubview(screenPermBtn)
-
-        permCard.addHairline(atY: rowH)
-        axPermRow = GeekDotLabel(frame: NSRect(x: insetX, y: rowH, width: cardW - insetX * 2, height: rowH))
-        axPermRow.toolTip = L("用于窗口与控件自动吸附、划词自动取词与悬浮译标、译文一键回填，以及编辑器内置终端粘贴适配")
-        permCard.addSubview(axPermRow)
-        axPermBtn = GeekButton(title: L("前往开启"), style: .subtle)
-        axPermBtn.frame = NSRect(x: cardW - insetX - 84, y: rowH + segY, width: 84, height: segH)
-        axPermBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.accessibility) }
-        permCard.addSubview(axPermBtn)
-
-        let bottomY = appendRecordingAndBackupCards(in: content, startY: permCard.frame.maxY + sectionGap, cardX: cardX, cardW: cardW)
+        let bottomY = appendRecordingAndBackupCards(in: content, startY: fmtCard.frame.maxY + sectionGap, cardX: cardX, cardW: cardW)
         content.frame.size.height = bottomY + 24
     }
 
@@ -237,6 +246,7 @@ extension TranslationSettingsWindow {
     func makeSettingsCard(title: String, rows: Int, y: CGFloat, cardX: CGFloat, cardW: CGFloat, in content: NSView) -> GeekCardView {
         addSectionHeader(title, x: cardX + 16, y: y, in: content)
         let card = GeekCardView(frame: NSRect(x: cardX, y: y + 24, width: cardW, height: 44 * CGFloat(rows)))
+        card.autoresizingMask = [.width]
         content.addSubview(card)
         return card
     }
@@ -251,6 +261,7 @@ extension TranslationSettingsWindow {
         let sw = GeekToggleSwitch(isOn: isOn)
         sw.toolTip = tip
         sw.frame = NSRect(x: card.bounds.width - 16 - 38, y: y + 11, width: 38, height: 22)
+        sw.autoresizingMask = [.minXMargin]
         sw.onToggle = onToggle
         card.addSubview(sw)
         return sw
@@ -267,6 +278,7 @@ extension TranslationSettingsWindow {
         let seg = GeekSegmentControl(items: items, symbols: symbols, selectedIndex: selectedIndex, mono: mono)
         seg.toolTip = tip
         seg.frame = NSRect(x: card.bounds.width - 16 - width, y: y + 8, width: width, height: 28)
+        seg.autoresizingMask = [.minXMargin]
         seg.onSelect = onSelect
         card.addSubview(seg)
         return seg
@@ -330,10 +342,12 @@ extension TranslationSettingsWindow {
         bindBtn.toolTip = L("前往「快捷键」标签页为「延时截图」与「截取当前全屏」绑定全局热键")
         let bindW = bindBtn.widthFitting(atLeast: 96)
         bindBtn.frame = NSRect(x: cardX + cardW - insetX - bindW, y: startY - 4, width: bindW, height: 24)
+        bindBtn.autoresizingMask = [.minXMargin]
         bindBtn.onClick = { [weak self] in self?.switchTab(.shortcuts) }
         content.addSubview(bindBtn)
 
         let card = GeekCardView(frame: NSRect(x: cardX, y: startY + headerToCard, width: cardW, height: rowH * 2))
+        card.autoresizingMask = [.width]
         content.addSubview(card)
 
         // 1) 延时截图默认秒数（常用档位 3 / 5 / 10 秒 + 1–60 秒自定义圆角输入框）
@@ -350,6 +364,7 @@ extension TranslationSettingsWindow {
         )
         presetSeg.toolTip = delayTip
         presetSeg.frame = NSRect(x: rightColX, y: segY, width: presetW, height: segH)
+        presetSeg.autoresizingMask = [.minXMargin]
         presetSeg.onSelect = { [weak self] idx in
             let presets = DelayedCaptureSettings.quickPresets
             guard presets.indices.contains(idx) else { return }
@@ -368,6 +383,7 @@ extension TranslationSettingsWindow {
         )
         delayField.alignment = .center
         delayBox.hintToolTip = L("输入任意 1–60 的整数秒数，回车或失焦自动保存")
+        delayBox.autoresizingMask = [.minXMargin]
         let delayDel = InlineGeekFieldDelegate(onCommit: { [weak self] raw in
             let fallback = self?.appConfigProvider?().delayedCaptureSeconds ?? DelayedCaptureSettings.defaultSeconds
             let secs = DelayedCaptureSettings.parseSeconds(raw, fallback: fallback)
@@ -383,6 +399,7 @@ extension TranslationSettingsWindow {
         unitLbl.textColor = GeekTheme.inkSecondary
         unitLbl.alignment = .right
         GeekTheme.placeCentered(unitLbl, x: delayBox.frame.maxX + 6, width: unitW, centerY: rowH * 0.5)
+        unitLbl.autoresizingMask = [.minXMargin]
         card.addSubview(unitLbl)
 
         // 2) 截取当前全屏默认动作（仅复制 | 仅保存 | 复制并保存，右列与上一行严格 248pt 齐平）
@@ -396,6 +413,7 @@ extension TranslationSettingsWindow {
         )
         fsSeg.toolTip = fsTip
         fsSeg.frame = NSRect(x: rightColX, y: rowH + segY, width: rightColW, height: segH)
+        fsSeg.autoresizingMask = [.minXMargin]
         fsSeg.onSelect = { [weak self] idx in
             let all = FullScreenCaptureAction.allCases
             guard all.indices.contains(idx) else { return }
@@ -538,11 +556,13 @@ extension TranslationSettingsWindow {
         fnPreview.alignment = .right
         fnPreview.lineBreakMode = .byTruncatingMiddle
         GeekTheme.placeCentered(fnPreview, x: 146, width: max(40, rightColX - 158), centerY: rowH * 0.5)
+        fnPreview.autoresizingMask = [.width]
         extCard.addSubview(fnPreview)
         modeControls.extra.filenamePreviewLabel = fnPreview
 
         let fnField = NSTextField()
         let fnBox = GeekInputBox(frame: NSRect(x: rightColX, y: segY, width: rightColW, height: segH), field: fnField, placeholder: SaveFilenameTemplate.defaultTemplate, mono: true)
+        fnBox.autoresizingMask = [.minXMargin]
         fnBox.hintToolTip = fnTip
         let fnDel = InlineGeekFieldDelegate(
             onChange: { [weak self] _ in self?.updateFilenamePreview() },
@@ -565,6 +585,7 @@ extension TranslationSettingsWindow {
         let glowSlider = GeekProgressSlider(value: 0.45, defaultValue: 0.45, zeroLabel: L("关闭"))
         glowSlider.toolTip = glowTip
         glowSlider.frame = NSRect(x: rightColX, y: rowH + segY, width: rightColW, height: segH)
+        glowSlider.autoresizingMask = [.minXMargin]
         glowSlider.onChange = { [weak self] v in self?.onPreviewPinGlow?(v) }
         glowSlider.onCommit = { [weak self] v in self?.onAppConfigMutated? { $0.pinGlowStrength = v } }
         modeControls.extra.pinGlowSlider = glowSlider
@@ -600,6 +621,7 @@ extension TranslationSettingsWindow {
         let importBtn = GeekButton(title: L("导入配置"), style: .subtle)
         let importW = importBtn.widthFitting(atLeast: 78)
         importBtn.frame = NSRect(x: cardW - insetX - importW, y: segY, width: importW, height: segH)
+        importBtn.autoresizingMask = [.minXMargin]
         importBtn.onClick = { [weak self] in
             guard let self, let imported = AppConfigPortability.importConfigInteractive() else { return }
             self.onAppConfigMutated? { $0 = imported }
@@ -610,6 +632,7 @@ extension TranslationSettingsWindow {
         let exportBtn = GeekButton(title: L("导出配置"), style: .subtle)
         let exportW = exportBtn.widthFitting(atLeast: 78)
         exportBtn.frame = NSRect(x: importBtn.frame.minX - 8 - exportW, y: segY, width: exportW, height: segH)
+        exportBtn.autoresizingMask = [.minXMargin]
         exportBtn.onClick = { [weak self] in
             AppConfigPortability.exportConfigInteractive(self?.appConfigProvider?() ?? AppConfig())
         }
@@ -621,6 +644,7 @@ extension TranslationSettingsWindow {
         let diagBtn = GeekButton(title: L("复制诊断信息"), style: .subtle)
         let diagW = diagBtn.widthFitting(atLeast: 102)
         diagBtn.frame = NSRect(x: cardW - insetX - diagW, y: rowH + segY, width: diagW, height: segH)
+        diagBtn.autoresizingMask = [.minXMargin]
         diagBtn.onClick = { [weak self] in
             ClipboardAndSave.copyText(AppConfigPortability.buildDiagnosticReport(config: self?.appConfigProvider?() ?? AppConfig()))
             ToastHUD.show(message: L("✓ 已复制诊断信息（含最近日志）到剪贴板"))
@@ -630,6 +654,7 @@ extension TranslationSettingsWindow {
         let logBtn = GeekButton(title: L("打开日志"), style: .subtle)
         let logW = logBtn.widthFitting(atLeast: 78)
         logBtn.frame = NSRect(x: diagBtn.frame.minX - 8 - logW, y: rowH + segY, width: logW, height: segH)
+        logBtn.autoresizingMask = [.minXMargin]
         logBtn.toolTip = L("在访达中显示本地运行日志 msnip.log")
         logBtn.onClick = { DiagnosticLogging.revealLogFile() }
         bakCard.addSubview(logBtn)

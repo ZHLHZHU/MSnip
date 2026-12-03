@@ -10,6 +10,8 @@ extension TranslationSettingsWindow {
 
         // 1) 顶栏：左边切换视图，右边是预设下拉（仅全局热键）与恢复默认
         let topStrip = GeekCardView(frame: NSRect(x: 28, y: 16, width: cardW, height: 48))
+        topStrip.autoresizingMask = [.width]
+        shortcutAudit.topStrip = topStrip
         page.addSubview(topStrip)
 
         shortcutModeSegment = GeekSegmentControl(
@@ -23,11 +25,13 @@ extension TranslationSettingsWindow {
 
         resetShortcutsBtn = GeekButton(title: L("恢复默认"), symbol: "arrow.counterclockwise", style: .subtle)
         resetShortcutsBtn.frame = NSRect(x: cardW - 102, y: 8, width: 94, height: 32)
+        resetShortcutsBtn.autoresizingMask = [.minXMargin]
         resetShortcutsBtn.onClick = { [weak self] in self?.resetCurrentShortcutSubMode() }
         topStrip.addSubview(resetShortcutsBtn)
 
         presetPill = GeekDropdownPill(symbol: "keyboard", items: HotKeyPreset.allCases.map(\.segmentTitle))
         presetPill.frame = NSRect(x: resetShortcutsBtn.frame.minX - 8 - 236, y: 9, width: 236, height: 30)
+        presetPill.autoresizingMask = [.minXMargin]
         presetPill.setAccessibilityLabel(L("快捷预设"))
         presetPill.onSelect = { [weak self] idx in
             guard let self, HotKeyPreset.allCases.indices.contains(idx) else { return }
@@ -44,13 +48,16 @@ extension TranslationSettingsWindow {
         presetLbl.alignment = .right; presetLbl.sizeToFit()
         let presetLblW = ceil(presetLbl.frame.width) + 4
         GeekTheme.placeCentered(presetLbl, x: presetPill.frame.minX - 8 - presetLblW, width: presetLblW, centerY: 24.0)
+        presetLbl.autoresizingMask = [.minXMargin]
         presetLabel = presetLbl
         topStrip.addSubview(presetLbl)
 
         // 2) 子页面容器
         let subFrame = NSRect(x: 0, y: 74, width: page.bounds.width, height: page.bounds.height - 74)
         globalShortcutsBox = GeekFlippedView(frame: subFrame)
+        globalShortcutsBox.autoresizingMask = [.width, .height]
         canvasShortcutsBox = GeekFlippedView(frame: subFrame)
+        canvasShortcutsBox.autoresizingMask = [.width, .height]
         canvasShortcutsBox.isHidden = true
         page.addSubview(globalShortcutsBox)
         page.addSubview(canvasShortcutsBox)
@@ -64,6 +71,7 @@ extension TranslationSettingsWindow {
         let auditBtn = GeekButton(title: L("无冲突"), symbol: "checkmark.shield", style: .ghost)
         auditBtn.toolTip = L("点击实时查看 macOS 系统热键占用、后台运行中应用冲突，并支持一键更换推荐键")
         auditBtn.frame = NSRect(x: 28 + cardW - 132, y: 0, width: 132, height: 26)
+        auditBtn.autoresizingMask = [.minXMargin]
         auditBtn.onClick = { [weak self] in self?.presentHotKeyConflictPopover() }
         shortcutAudit.auditButton = auditBtn
         container.addSubview(auditBtn)
@@ -73,15 +81,19 @@ extension TranslationSettingsWindow {
         hotKeyHintLabel.lineBreakMode = .byTruncatingTail
         hotKeyHintLabel.toolTip = hotKeyHintLabel.stringValue
         GeekTheme.placeCentered(hotKeyHintLabel, x: 44, width: auditBtn.frame.minX - 8 - 44, centerY: 13.0)
+        hotKeyHintLabel.autoresizingMask = [.width]
         container.addSubview(hotKeyHintLabel)
 
         let advancedH: CGFloat = 44
         let listTop: CGFloat = 32
         let listH = max(240, container.bounds.height - listTop - advancedH - 18)
         let listCard = GeekCardView(frame: NSRect(x: 28, y: listTop, width: cardW, height: listH))
+        listCard.autoresizingMask = [.width, .height]
+        shortcutAudit.globalListCard = listCard
         container.addSubview(listCard)
 
         let scroll = NSScrollView(frame: listCard.bounds.insetBy(dx: 0, dy: 1))
+        scroll.autoresizingMask = [.width, .height]
         configureVerticalScroll(scroll)
 
         // 每行只留图标、动作名与键帽，说明放进悬停提示；按菜单的三组排列
@@ -94,8 +106,11 @@ extension TranslationSettingsWindow {
         var y: CGFloat = 2
         for (gIdx, group) in groups.enumerated() {
             let hdrBar = GeekFlippedView(frame: NSRect(x: 0, y: y, width: docW, height: headerH))
+            hdrBar.autoresizingMask = [.width]
             if gIdx > 0 {
-                hdrBar.addSubview(GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.border))
+                let div = GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.border)
+                div.autoresizingMask = [.width]
+                hdrBar.addSubview(div)
             }
             let hdr = NSTextField(labelWithString: group.title)
             hdr.font = .systemFont(ofSize: 11.5, weight: .semibold)
@@ -107,8 +122,11 @@ extension TranslationSettingsWindow {
 
             for (i, slot) in group.actions.enumerated() {
                 let row = GeekHoverRowView(frame: NSRect(x: 0, y: y, width: docW, height: rowH))
+                row.autoresizingMask = [.width]
                 if i > 0 {
-                    row.addSubview(GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.divider))
+                    let div = GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.divider)
+                    div.autoresizingMask = [.width]
+                    row.addSubview(div)
                 }
                 row.addSubview(GeekShortcutIconBadge(symbol: slot.symbol, pointSize: 12.5, frame: NSRect(x: 16, y: 5, width: 28, height: 28)))
 
@@ -119,16 +137,19 @@ extension TranslationSettingsWindow {
                 titleLbl.toolTip = "\(slot.title)\n\(slot.subtitle)"
                 row.toolTip = titleLbl.toolTip
                 GeekTheme.placeCentered(titleLbl, x: 54, width: docW - 54 - 160, centerY: rowH * 0.5)
+                titleLbl.autoresizingMask = [.width]
                 row.addSubview(titleLbl)
                 shortcutAudit.rowTitleLabels[slot] = titleLbl
 
                 let badge = HotKeyConflictBadgeView(frame: NSRect(x: docW - 266, y: 8, width: 114, height: 22))
+                badge.autoresizingMask = [.minXMargin]
                 badge.isHidden = true
                 badge.onClick = { [weak self] in self?.presentHotKeyConflictPopover() }
                 shortcutAudit.rowBadges[slot] = badge
                 row.addSubview(badge)
 
                 let pill = GeekHotKeyPill(frame: NSRect(x: docW - 144, y: 5, width: 128, height: 28))
+                pill.autoresizingMask = [.minXMargin]
                 pill.toolTip = L("点击录入新组合键 · 录入时按 ⌫ 停用该项")
                 pill.onClick = { [weak self] in self?.toggleInlineGlobalHotKey(slot) }
                 hotKeyPills[slot] = pill
@@ -152,6 +173,7 @@ extension TranslationSettingsWindow {
         canvasShortcutsBox.isHidden = (idx != 1)
         presetPill.isHidden = (idx != 0)
         presetLabel?.isHidden = (idx != 0)
+        syncShortcutsResizeMetrics()
         if idx == 0 { _ = rescanHotKeyConflicts() }
         refreshGeneralAndPermissionsUI()
     }
@@ -236,7 +258,7 @@ extension TranslationSettingsWindow {
             }
             let w = max(96, btn.fittingWidth + 8)
             btn.frame = NSRect(x: btn.frame.maxX - w, y: btn.frame.minY, width: w, height: btn.frame.height)
-            hotKeyHintLabel.frame.size.width = max(120, btn.frame.minX - 8 - hotKeyHintLabel.frame.minX)
+            syncShortcutsResizeMetrics()
         }
         for act in CanvasAction.allCases {
             let k = cfg.canvasKey(for: act)
@@ -285,12 +307,16 @@ extension TranslationSettingsWindow {
         canvasKeyHintLabel.lineBreakMode = .byTruncatingTail
         canvasKeyHintLabel.toolTip = canvasKeyHintLabel.stringValue
         GeekTheme.placeCentered(canvasKeyHintLabel, x: 44, width: cardW - 32, centerY: 13.0)
+        canvasKeyHintLabel.autoresizingMask = [.width]
         container.addSubview(canvasKeyHintLabel)
 
         let listCard = GeekCardView(frame: NSRect(x: 28, y: 32, width: cardW, height: max(380, container.bounds.height - 46)))
+        listCard.autoresizingMask = [.width, .height]
+        shortcutAudit.canvasListCard = listCard
         container.addSubview(listCard)
 
         let scroll = NSScrollView(frame: listCard.bounds.insetBy(dx: 0, dy: 2))
+        scroll.autoresizingMask = [.width, .height]
         configureVerticalScroll(scroll)
 
         let headerH: CGFloat = 32, rowH: CGFloat = 44
@@ -303,8 +329,11 @@ extension TranslationSettingsWindow {
         var y: CGFloat = 4
         for (gIdx, group) in groups.enumerated() {
             let hdrBar = GeekFlippedView(frame: NSRect(x: 0, y: y, width: docW, height: headerH))
+            hdrBar.autoresizingMask = [.width]
             if gIdx > 0 {
-                hdrBar.addSubview(GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.border))
+                let div = GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.border)
+                div.autoresizingMask = [.width]
+                hdrBar.addSubview(div)
             }
             let hdr = NSTextField(labelWithString: group.title)
             hdr.font = .systemFont(ofSize: 11.5, weight: .semibold)
@@ -317,8 +346,11 @@ extension TranslationSettingsWindow {
             let items = CanvasAction.allCases.filter { $0.group == group }
             for (i, act) in items.enumerated() {
                 let row = GeekHoverRowView(frame: NSRect(x: 0, y: y, width: docW, height: rowH))
+                row.autoresizingMask = [.width]
                 if i > 0 {
-                    row.addSubview(GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.divider))
+                    let div = GeekSurfaceView(frame: NSRect(x: 16, y: 0, width: docW - 32, height: 1), fill: GeekTheme.divider)
+                    div.autoresizingMask = [.width]
+                    row.addSubview(div)
                 }
                 row.addSubview(GeekShortcutIconBadge(symbol: act.symbol, pointSize: 12.5, frame: NSRect(x: 16, y: 8, width: 28, height: 28)))
 
@@ -329,9 +361,11 @@ extension TranslationSettingsWindow {
                 titleLbl.toolTip = act.title
                 row.toolTip = act.title
                 GeekTheme.placeCentered(titleLbl, x: 54, width: docW - 180, centerY: rowH * 0.5)
+                titleLbl.autoresizingMask = [.width]
                 row.addSubview(titleLbl)
 
                 let pill = GeekHotKeyPill(frame: NSRect(x: docW - 108, y: 8, width: 92, height: 28))
+                pill.autoresizingMask = [.minXMargin]
                 pill.toolTip = L("点击后按下任意单字母键修改（默认 %@）", act.defaultKey.uppercased())
                 pill.onClick = { [weak self] in self?.toggleInlineCanvasKey(act) }
                 canvasKeyPills[act] = pill

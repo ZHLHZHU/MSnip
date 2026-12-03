@@ -40,6 +40,8 @@ final class GeekShortcutIconBadge: NSView {
 extension TranslationSettingsWindow {
     func buildHotKeyAdvancedBar(in container: GeekFlippedView, cardW: CGFloat, y: CGFloat, height: CGFloat) {
         let bar = GeekCardView(frame: NSRect(x: 28, y: y, width: cardW, height: height))
+        bar.autoresizingMask = [.width, .minYMargin]
+        shortcutAudit.advancedBar = bar
         container.addSubview(bar)
         let midY = height * 0.5
 
@@ -47,6 +49,7 @@ extension TranslationSettingsWindow {
         tag.font = .systemFont(ofSize: 11.5, weight: .semibold); tag.textColor = GeekTheme.inkMuted
         tag.sizeToFit()
         GeekTheme.placeCentered(tag, x: 16, width: ceil(tag.frame.width) + 4, centerY: midY)
+        shortcutAudit.advancedTagLabel = tag
         bar.addSubview(tag)
 
         hotKeyEnableLabel = NSTextField(labelWithString: L("启用全局热键"))
@@ -68,7 +71,15 @@ extension TranslationSettingsWindow {
         bar.addSubview(hotKeyEnableSwitch)
 
         let divX = hotKeyEnableSwitch.frame.maxX + 16
-        bar.addSubview(GeekSurfaceView(frame: NSRect(x: divX, y: 11, width: 1, height: height - 22), fill: GeekTheme.divider))
+        let vDiv = GeekSurfaceView(frame: NSRect(x: divX, y: 11, width: 1, height: height - 22), fill: GeekTheme.divider)
+        shortcutAudit.advancedVDivider = vDiv
+        bar.addSubview(vDiv)
+
+        let hDiv = GeekSurfaceView(frame: NSRect(x: 16, y: 40, width: cardW - 32, height: 1), fill: GeekTheme.divider)
+        hDiv.autoresizingMask = [.width]
+        hDiv.isHidden = true
+        shortcutAudit.advancedHDivider = hDiv
+        bar.addSubview(hDiv)
 
         let prioTip = L("开启后使用头部优先事件接管压过冲突应用与系统热键（需辅助功能权限）；关闭即彻底卸载监听、零残留无副作用")
         let prioTitle = NSTextField(labelWithString: L("冲突时强制优先接管"))
@@ -77,11 +88,13 @@ extension TranslationSettingsWindow {
         prioTitle.sizeToFit()
         let prioTitleW = ceil(prioTitle.frame.width) + 4
         GeekTheme.placeCentered(prioTitle, x: divX + 16, width: prioTitleW, centerY: midY)
+        shortcutAudit.priorityTitleLabel = prioTitle
         bar.addSubview(prioTitle)
 
         let prioSw = GeekToggleSwitch(isOn: false)
         prioSw.toolTip = prioTip
         prioSw.frame = NSRect(x: cardW - 54, y: round(midY - 11), width: 38, height: 22)
+        prioSw.autoresizingMask = [.minXMargin]
         prioSw.onToggle = { [weak self] on in
             guard let self else { return }
             self.onAppConfigMutated? { $0.forcePriorityHotKeys = on; if on { $0.hotKeysEnabled = true } }
@@ -96,6 +109,7 @@ extension TranslationSettingsWindow {
         let permBtn = GeekButton(title: L("去授权"), style: .amberSoft)
         let permW = permBtn.widthFitting(atLeast: 64)
         permBtn.frame = NSRect(x: prioSw.frame.minX - 10 - permW, y: round(midY - 13), width: permW, height: 26)
+        permBtn.autoresizingMask = [.minXMargin]
         permBtn.isHidden = true
         permBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.accessibility) }
         shortcutAudit.priorityPermBtn = permBtn
@@ -106,8 +120,60 @@ extension TranslationSettingsWindow {
         prioStatus.lineBreakMode = .byTruncatingTail
         let statusX = prioTitle.frame.maxX + 10
         GeekTheme.placeCentered(prioStatus, x: statusX, width: max(40, permBtn.frame.minX - 8 - statusX), centerY: midY)
+        prioStatus.autoresizingMask = [.width]
         shortcutAudit.priorityStatusLabel = prioStatus
         bar.addSubview(prioStatus)
+    }
+
+    func layoutHotKeyAdvancedBar(cardX: CGFloat, cardW: CGFloat, containerHeight: CGFloat) -> CGFloat {
+        guard let bar = shortcutAudit.advancedBar,
+              let tag = shortcutAudit.advancedTagLabel,
+              let prioTitle = shortcutAudit.priorityTitleLabel,
+              let prioSw = shortcutAudit.prioritySwitch,
+              let permBtn = shortcutAudit.priorityPermBtn,
+              let prioStatus = shortcutAudit.priorityStatusLabel else { return 44 }
+
+        let twoRow = cardW < 650
+        let barH: CGFloat = twoRow ? 80 : 44
+        bar.frame = NSRect(x: cardX, y: max(160, containerHeight - barH - 16), width: cardW, height: barH)
+
+        let tagW = ceil(tag.intrinsicContentSize.width) + 4
+        let enableW = ceil(hotKeyEnableLabel.intrinsicContentSize.width) + 4
+        let prioTitleW = ceil(prioTitle.intrinsicContentSize.width) + 4
+        let permW = permBtn.widthFitting(atLeast: 64)
+
+        shortcutAudit.advancedVDivider?.isHidden = twoRow
+        shortcutAudit.advancedHDivider?.isHidden = !twoRow
+
+        if twoRow {
+            let row1Y: CGFloat = 20.0, row2Y: CGFloat = 60.0
+            GeekTheme.placeCentered(tag, x: 16, width: tagW, centerY: row1Y)
+            GeekTheme.placeCentered(hotKeyEnableLabel, x: tag.frame.maxX + 12, width: enableW, centerY: row1Y)
+            hotKeyEnableSwitch.frame = NSRect(x: cardW - 16 - 38, y: round(row1Y - 11), width: 38, height: 22)
+            shortcutAudit.advancedHDivider?.frame = NSRect(x: 16, y: 40, width: cardW - 32, height: 1)
+
+            GeekTheme.placeCentered(prioTitle, x: 16, width: prioTitleW, centerY: row2Y)
+            prioSw.frame = NSRect(x: cardW - 16 - 38, y: round(row2Y - 11), width: 38, height: 22)
+            permBtn.frame = NSRect(x: prioSw.frame.minX - 10 - permW, y: round(row2Y - 13), width: permW, height: 26)
+            let statusRight = permBtn.isHidden ? (prioSw.frame.minX - 10) : (permBtn.frame.minX - 8)
+            let statusX = prioTitle.frame.maxX + 10
+            GeekTheme.placeCentered(prioStatus, x: statusX, width: max(40, statusRight - statusX), centerY: row2Y)
+        } else {
+            let midY: CGFloat = 22.0
+            GeekTheme.placeCentered(tag, x: 16, width: tagW, centerY: midY)
+            GeekTheme.placeCentered(hotKeyEnableLabel, x: tag.frame.maxX + 14, width: enableW, centerY: midY)
+            hotKeyEnableSwitch.frame = NSRect(x: hotKeyEnableLabel.frame.maxX + 8, y: round(midY - 11), width: 38, height: 22)
+            let divX = hotKeyEnableSwitch.frame.maxX + 16
+            shortcutAudit.advancedVDivider?.frame = NSRect(x: divX, y: 11, width: 1, height: barH - 22)
+
+            GeekTheme.placeCentered(prioTitle, x: divX + 16, width: prioTitleW, centerY: midY)
+            prioSw.frame = NSRect(x: cardW - 16 - 38, y: round(midY - 11), width: 38, height: 22)
+            permBtn.frame = NSRect(x: prioSw.frame.minX - 10 - permW, y: round(midY - 13), width: permW, height: 26)
+            let statusRight = permBtn.isHidden ? (prioSw.frame.minX - 10) : (permBtn.frame.minX - 8)
+            let statusX = prioTitle.frame.maxX + 10
+            GeekTheme.placeCentered(prioStatus, x: statusX, width: max(40, statusRight - statusX), centerY: midY)
+        }
+        return barH
     }
 
     func syncPriorityTakeoverStatus(with cfg: AppConfig) -> Bool {
@@ -131,6 +197,10 @@ extension TranslationSettingsWindow {
             shortcutAudit.priorityStatusLabel?.setStatus(L("⚠ 需要辅助功能权限"), tip: L("⚠ 需先授予「辅助功能」权限，当前自动回退常规热键"), color: GeekTheme.amber)
             shortcutAudit.priorityPermBtn?.isHidden = false
         }
+        if let box = globalShortcutsBox, let page = shortcutsPage {
+            let sidePad = Self.adaptiveSidePad(for: page.bounds.width)
+            _ = layoutHotKeyAdvancedBar(cardX: sidePad, cardW: max(480, page.bounds.width - sidePad * 2), containerHeight: box.bounds.height)
+        }
         return active
     }
 }
@@ -145,6 +215,14 @@ private extension NSTextField {
 /// 设置页快捷键冲突体检、优先接管开关、实测侦探与行内徽标共享状态盒（保持主窗口文件精简）
 @MainActor
 final class ShortcutConflictUIState {
+    var topStrip: GeekCardView?
+    var globalListCard: GeekCardView?
+    var canvasListCard: GeekCardView?
+    var advancedBar: GeekCardView?
+    var advancedTagLabel: NSTextField?
+    var advancedVDivider: GeekSurfaceView?
+    var advancedHDivider: GeekSurfaceView?
+    var priorityTitleLabel: NSTextField?
     var auditButton: GeekButton?
     var rowBadges: [GlobalHotKeyAction: HotKeyConflictBadgeView] = [:]
     var rowTitleLabels: [GlobalHotKeyAction: NSTextField] = [:]

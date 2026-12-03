@@ -164,8 +164,12 @@ final class GeekCardView: NSView {
         layer?.borderColor = GeekTheme.resolvedCGColor(GeekTheme.border, for: self)
     }
 
-    func addHairline(atY y: CGFloat, insetX: CGFloat = 16) {
-        addSubview(GeekSurfaceView(frame: NSRect(x: insetX, y: y, width: bounds.width - insetX * 2, height: 1), fill: GeekTheme.divider))
+    @discardableResult
+    func addHairline(atY y: CGFloat, insetX: CGFloat = 16) -> GeekSurfaceView {
+        let line = GeekSurfaceView(frame: NSRect(x: insetX, y: y, width: bounds.width - insetX * 2, height: 1), fill: GeekTheme.divider)
+        line.autoresizingMask = [.width]
+        addSubview(line)
+        return line
     }
 }
 
@@ -404,17 +408,35 @@ extension GeekTheme {
         ctx.restoreGState()
     }
 
-    /// 光栅化并裁剪 SF Symbol 的真实非透明墨迹边界（@2x 高清缓存，消除内置基线留白偏移）
+    /// 按当前图形上下文实际像素倍率（`@1x` / `@2x` / `@3x`）读取缩放因子，避免非 Retina 屏误按 `@2x` 落到半像素发虚
+    static func contextScale(_ ctx: CGContext) -> CGFloat {
+        let dev = ctx.convertToDeviceSpace(CGSize(width: 1, height: 1))
+        let s = max(abs(dev.width), abs(dev.height))
+        guard s.isFinite, s > 0.5 else { return 2.0 }
+        return max(1.0, min(3.0, s.rounded()))
+    }
+
+    /// 光栅化并裁剪 SF Symbol 的真实非透明墨迹边界（按实际屏幕倍率分档缓存 + 整像素对齐，消除 1x/2x 亚像素发虚）
     @MainActor
-    static func symbolEntry(_ name: String, pointSize: CGFloat = 12.0, weight: NSFont.Weight = .semibold) -> SymbolMaskEntry? {
-        let key = "\(name)@\(pointSize)-\(weight.rawValue)"
+    static func symbolEntry(
+        _ name: String,
+        pointSize: CGFloat = 12.0,
+        weight: NSFont.Weight = .semibold,
+        scale requestedScale: CGFloat = 0
+    ) -> SymbolMaskEntry? {
+        let scale: CGFloat = {
+            if requestedScale >= 1.0 { return max(1.0, min(3.0, requestedScale.rounded())) }
+            let screenScale = NSScreen.main?.backingScaleFactor ?? 2.0
+            return max(1.0, min(3.0, screenScale.rounded()))
+        }()
+        let key = "\(name)@\(pointSize)-\(weight.rawValue)@\(Int(scale))x"
         if let hit = symbolCache[key] { return hit }
         guard let base = MSnipUITheme.systemSymbol(name) else { return nil }
         let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
         let img = base.withSymbolConfiguration(cfg) ?? base
-        let scale: CGFloat = 2.0
-        let pw = max(4, Int(ceil(img.size.width * scale)) + 8)
-        let ph = max(4, Int(ceil(img.size.height * scale)) + 8)
+        let padPt: CGFloat = 4.0
+        let pw = max(4, Int(ceil(img.size.width * scale)) + Int(padPt * 2 * scale))
+        let ph = max(4, Int(ceil(img.size.height * scale)) + Int(padPt * 2 * scale))
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: pw, pixelsHigh: ph,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -422,27 +444,40 @@ extension GeekTheme {
         ) else { return nil }
         rep.size = NSSize(width: CGFloat(pw) / scale, height: CGFloat(ph) / scale)
         NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        img.draw(
-            in: NSRect(
-                x: (rep.size.width - img.size.width) * 0.5,
-                y: (rep.size.height - img.size.height) * 0.5,
-                width: img.size.width,
-                height: img.size.height
-            )
-        )
+        if let nsCtx = NSGraphicsContext(bitmapImageRep: rep) {
+            nsCtx.shouldAntialias = true
+            nsCtx.imageInterpolation = .high
+            NSGraphicsContext.current = nsCtx
+            // 固定从整点 (4, 4) 起绘，保持 SF Symbol 原生字形 hinting 贴合像素网格
+            img.draw(in: NSRect(x: padPt, y: padPt, width: img.size.width, height: img.size.height))
+        }
         NSGraphicsContext.restoreGraphicsState()
-        guard let ptr = rep.bitmapData, let fullCG = rep.cgImage else { return nil }
+        guard let ptr = rep.bitmapData else { return nil }
+        let srcStride = rep.bytesPerRow
         var minX = pw, maxX = -1, minY = ph, maxY = -1
         for y in 0..<ph {
-            for x in 0..<pw where ptr[(y * pw + x) * 4 + 3] > 10 {
+            let row = y * srcStride
+            for x in 0..<pw where ptr[row + x * 4 + 3] > 2 {
                 if x < minX { minX = x }; if x > maxX { maxX = x }
                 if y < minY { minY = y }; if y > maxY { maxY = y }
             }
         }
         guard maxX >= minX, maxY >= minY else { return nil }
         let cw = maxX - minX + 1, ch = maxY - minY + 1
-        guard let cropped = fullCG.cropping(to: CGRect(x: minX, y: minY, width: cw, height: ch)) else { return nil }
+        // 单独拷贝为紧凑 8-bit alphaOnly 遮罩（省 4× 内存，并规避 CGImage.cropping 子图在 clip(to:mask:) 偶发右下角 1px 残留）
+        guard let maskCtx = CGContext(
+            data: nil, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: 0,
+            space: nil, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.alphaOnly.rawValue)
+        ), let dstPtr = maskCtx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let dstStride = maskCtx.bytesPerRow
+        for y in 0..<ch {
+            let sRow = (minY + y) * srcStride
+            let dRow = y * dstStride
+            for x in 0..<cw {
+                dstPtr[dRow + x] = ptr[sRow + (minX + x) * 4 + 3]
+            }
+        }
+        guard let cropped = maskCtx.makeImage() else { return nil }
         let entry = SymbolMaskEntry(cg: cropped, pointSize: CGSize(width: CGFloat(cw) / scale, height: CGFloat(ch) / scale))
         symbolCache[key] = entry
         return entry
@@ -457,15 +492,17 @@ extension GeekTheme {
         alpha: CGFloat = 1.0,
         tint: NSColor
     ) {
-        guard let ctx = NSGraphicsContext.current?.cgContext,
-              let entry = symbolEntry(name, pointSize: pointSize, weight: weight) else { return }
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let scale = contextScale(ctx)
+        guard let entry = symbolEntry(name, pointSize: pointSize, weight: weight, scale: scale) else { return }
         let dst = CGRect(
-            x: snap(rect.midX - entry.pointSize.width * 0.5),
-            y: snap(rect.midY - entry.pointSize.height * 0.5),
+            x: snap(rect.midX - entry.pointSize.width * 0.5, scale: scale),
+            y: snap(rect.midY - entry.pointSize.height * 0.5, scale: scale),
             width: entry.pointSize.width,
             height: entry.pointSize.height
         )
         ctx.saveGState()
+        ctx.interpolationQuality = .none
         ctx.translateBy(x: 0, y: dst.minY + dst.maxY)
         ctx.scaleBy(x: 1, y: -1)
         ctx.clip(to: dst, mask: entry.cg)
@@ -498,68 +535,6 @@ extension GeekTheme {
     }
 }
 
-/// 精确锁定于 58pt 顶栏中轴线（y = 29, 左缘对齐 x = 28 卡片栅格）的原生风交通灯关闭钮
-final class GeekWindowCloseButton: NSView {
-    private var hovered = false { didSet { if oldValue != hovered { needsDisplay = true } } }
-    nonisolated(unsafe) private var keyObservers: [NSObjectProtocol] = []
-    override var isFlipped: Bool { true }
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        keyObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        keyObservers.removeAll()
-        guard let win = window else { return }
-        let nc = NotificationCenter.default
-        keyObservers = [
-            nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: win, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.needsDisplay = true }
-            },
-            nc.addObserver(forName: NSWindow.didResignKeyNotification, object: win, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.needsDisplay = true }
-            }
-        ]
-    }
-
-    deinit { keyObservers.forEach { NotificationCenter.default.removeObserver($0) } }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach { removeTrackingArea($0) }
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
-    }
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
-    override func mouseDown(with event: NSEvent) { window?.close() }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let d: CGFloat = 12.0
-        let circle = CGRect(x: GeekTheme.snap(bounds.midX - d * 0.5), y: GeekTheme.snap(bounds.midY - d * 0.5), width: d, height: d)
-        let active = (window?.isKeyWindow ?? true) || hovered
-        let fill = active ? NSColor(srgbRed: 1.0, green: 0.373, blue: 0.341, alpha: 1.0) : GeekTheme.inactiveDot
-        ctx.saveGState()
-        ctx.setFillColor(fill.cgColor)
-        ctx.fillEllipse(in: circle)
-        if active {
-            ctx.setStrokeColor(NSColor(srgbRed: 0.878, green: 0.267, blue: 0.243, alpha: 0.65).cgColor)
-            ctx.setLineWidth(0.5)
-            ctx.strokeEllipse(in: circle.insetBy(dx: 0.25, dy: 0.25))
-        }
-        if hovered {
-            ctx.setStrokeColor(NSColor(srgbRed: 0.28, green: 0.04, blue: 0.04, alpha: 0.88).cgColor)
-            ctx.setLineWidth(1.35)
-            ctx.setLineCap(.round)
-            let r: CGFloat = 2.6, cx = circle.midX, cy = circle.midY
-            ctx.move(to: CGPoint(x: cx - r, y: cy - r)); ctx.addLine(to: CGPoint(x: cx + r, y: cy + r))
-            ctx.move(to: CGPoint(x: cx + r, y: cy - r)); ctx.addLine(to: CGPoint(x: cx - r, y: cy + r))
-            ctx.strokePath()
-        }
-        ctx.restoreGState()
-    }
-}
-
 /// 顶栏左侧品牌与版本微胶囊标识（与关闭圆点及中间分段切换共享绝对中轴）；有新版本时高亮提示并直达更新，否则点胶囊手动检查更新
 final class GeekBrandTitleView: NSView {
     let versionText: String
@@ -580,6 +555,15 @@ final class GeekBrandTitleView: NSView {
             refreshToolTip()
         }
     }
+    /// 窄窗紧凑态：无更新时隐藏版本微胶囊仅留 MSnip；有更新时缩为紧致上箭头微胶囊
+    var isCompactMode: Bool = false {
+        didSet {
+            guard isCompactMode != oldValue else { return }
+            window?.invalidateCursorRects(for: self)
+            updateTrackingAreas()
+            needsDisplay = true
+        }
+    }
     /// 点击版本胶囊时回调（有新版本时直达更新，否则手动检查更新）；为 nil 时胶囊只作展示
     var onVersionClick: (() -> Void)? {
         didSet { window?.invalidateCursorRects(for: self); updateTrackingAreas(); refreshToolTip() }
@@ -596,11 +580,24 @@ final class GeekBrandTitleView: NSView {
     @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     private var brandWidth: CGFloat { GeekTheme.measureTextWidth("MSnip", font: brandFont) }
+    private var showsVersionPill: Bool { !isCompactMode || availableUpdateVersion != nil }
     var versionPillRect: CGRect {
+        let pillH: CGFloat = 20
+        let pillY = GeekTheme.snap((bounds.height - pillH) * 0.5)
+        if isCompactMode && availableUpdateVersion != nil {
+            return CGRect(x: GeekTheme.snap(brandWidth + 7), y: pillY, width: 24, height: pillH)
+        }
         let iconExtra: CGFloat = availableUpdateVersion != nil ? 13 : 0
         let pillW = ceil(GeekTheme.measureTextWidth(versionText, font: verFont)) + 12 + iconExtra
-        let pillH: CGFloat = 20
-        return CGRect(x: GeekTheme.snap(brandWidth + 8), y: GeekTheme.snap((bounds.height - pillH) * 0.5), width: pillW, height: pillH)
+        return CGRect(x: GeekTheme.snap(brandWidth + 8), y: pillY, width: pillW, height: pillH)
+    }
+    var interactiveRect: CGRect {
+        showsVersionPill
+            ? versionPillRect
+            : CGRect(x: 0, y: GeekTheme.snap((bounds.height - 24) * 0.5), width: ceil(brandWidth) + 2, height: 24)
+    }
+    var brandContentMaxX: CGFloat {
+        showsVersionPill ? versionPillRect.maxX : ceil(brandWidth)
     }
 
     private var currentHoverTip: String? {
@@ -617,22 +614,22 @@ final class GeekBrandTitleView: NSView {
     private func refreshToolTip() {
         removeAllToolTips()
         if versionHovered {
-            FloatingTooltipHUD.show(currentHoverTip, anchorRectInView: versionPillRect, of: self, preferBelow: true, alignLeading: true, maxCardWidth: 380)
+            FloatingTooltipHUD.show(currentHoverTip, anchorRectInView: interactiveRect, of: self, preferBelow: true, alignLeading: true, maxCardWidth: 380)
         }
     }
 
     override func resetCursorRects() {
-        if onVersionClick != nil { addCursorRect(versionPillRect, cursor: .pointingHand) }
+        if onVersionClick != nil { addCursorRect(interactiveRect, cursor: .pointingHand) }
     }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach { removeTrackingArea($0) }
         guard onVersionClick != nil else { versionHovered = false; FloatingTooltipHUD.hide(for: self); return }
-        addTrackingArea(NSTrackingArea(rect: versionPillRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil))
+        addTrackingArea(NSTrackingArea(rect: interactiveRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil))
     }
     override func mouseEntered(with event: NSEvent) {
         versionHovered = true
-        FloatingTooltipHUD.show(currentHoverTip, anchorRectInView: versionPillRect, of: self, preferBelow: true, alignLeading: true, maxCardWidth: 380)
+        FloatingTooltipHUD.show(currentHoverTip, anchorRectInView: interactiveRect, of: self, preferBelow: true, alignLeading: true, maxCardWidth: 380)
     }
     override func mouseExited(with event: NSEvent) {
         versionHovered = false
@@ -648,20 +645,21 @@ final class GeekBrandTitleView: NSView {
         versionHovered = false; versionPressed = false; FloatingTooltipHUD.hide(for: self)
     }
     override func mouseDown(with event: NSEvent) {
-        guard onVersionClick != nil, versionPillRect.contains(convert(event.locationInWindow, from: nil)) else { super.mouseDown(with: event); return }
+        guard onVersionClick != nil, interactiveRect.contains(convert(event.locationInWindow, from: nil)) else { super.mouseDown(with: event); return }
         FloatingTooltipHUD.hide(for: self)
         versionPressed = true
     }
     override func mouseUp(with event: NSEvent) {
         guard versionPressed else { super.mouseUp(with: event); return }
         versionPressed = false
-        if versionPillRect.contains(convert(event.locationInWindow, from: nil)) { onVersionClick?() }
+        if interactiveRect.contains(convert(event.locationInWindow, from: nil)) { onVersionClick?() }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let bw = brandWidth
         GeekTheme.drawText("MSnip", in: CGRect(x: 0, y: 0, width: bw + 2, height: bounds.height), font: brandFont, color: GeekTheme.inkPrimary)
+        guard showsVersionPill else { return }
 
         let pillR = versionPillRect
         let hasUpdate = (availableUpdateVersion != nil)
@@ -682,11 +680,15 @@ final class GeekBrandTitleView: NSView {
         ctx.restoreGState()
 
         if hasUpdate {
-            let textW = ceil(GeekTheme.measureTextWidth(versionText, font: verFont))
-            let textRect = CGRect(x: pillR.minX + 6, y: pillR.minY, width: textW + 1, height: pillR.height)
-            GeekTheme.drawText(versionText, in: textRect, font: verFont, color: GeekTheme.accent, align: .left)
-            let iconRect = CGRect(x: pillR.maxX - 15, y: pillR.minY, width: 10, height: pillR.height)
-            GeekTheme.drawSymbol("arrow.up", pointSize: 9.2, weight: .bold, in: iconRect, tint: GeekTheme.accent)
+            if isCompactMode {
+                GeekTheme.drawSymbol("arrow.up", pointSize: 9.5, weight: .bold, in: pillR, tint: GeekTheme.accent)
+            } else {
+                let textW = ceil(GeekTheme.measureTextWidth(versionText, font: verFont))
+                let textRect = CGRect(x: pillR.minX + 6, y: pillR.minY, width: textW + 1, height: pillR.height)
+                GeekTheme.drawText(versionText, in: textRect, font: verFont, color: GeekTheme.accent, align: .left)
+                let iconRect = CGRect(x: pillR.maxX - 15, y: pillR.minY, width: 10, height: pillR.height)
+                GeekTheme.drawSymbol("arrow.up", pointSize: 9.2, weight: .bold, in: iconRect, tint: GeekTheme.accent)
+            }
 
             let cx = pillR.maxX - 1.0, cy = pillR.minY + 1.0
             ctx.saveGState()

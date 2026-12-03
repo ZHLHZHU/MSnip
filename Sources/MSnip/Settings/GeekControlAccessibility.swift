@@ -430,21 +430,34 @@ extension GeekWindowCloseButton {
     override func drawFocusRingMask() { NSBezierPath(ovalIn: circleRect).fill() }
     override func keyDown(with event: NSEvent) {
         guard GeekAccessibility.isActivationKey(event) else { return super.keyDown(with: event) }
-        window?.close()
+        performWindowAction()
     }
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
-    override func accessibilitySubrole() -> NSAccessibility.Subrole? { .closeButton }
-    override func accessibilityLabel() -> String? { super.accessibilityLabel() ?? L("关闭设置") }
-    override func accessibilityPerformPress() -> Bool { window?.close(); return true }
+    override func accessibilitySubrole() -> NSAccessibility.Subrole? {
+        switch kind {
+        case .close:    return .closeButton
+        case .minimize: return .minimizeButton
+        case .zoom:     return .zoomButton
+        }
+    }
+    override func accessibilityLabel() -> String? {
+        if let explicit = super.accessibilityLabel(), !explicit.isEmpty { return explicit }
+        switch kind {
+        case .close:    return L("关闭设置")
+        case .minimize: return L("最小化设置")
+        case .zoom:     return L("缩放设置窗口")
+        }
+    }
+    override func accessibilityPerformPress() -> Bool { performWindowAction(); return true }
 }
 
 extension GeekBrandTitleView {
     override var acceptsFirstResponder: Bool { onVersionClick != nil && GeekAccessibility.acceptsKeyboardFocus }
     override var canBecomeKeyView: Bool { onVersionClick != nil && GeekAccessibility.canBecomeKeyView(self) }
-    override var focusRingMaskBounds: NSRect { versionPillRect }
-    override func drawFocusRingMask() { GeekAccessibility.fillRoundedMask(versionPillRect, radius: 5.5) }
+    override var focusRingMaskBounds: NSRect { interactiveRect }
+    override func drawFocusRingMask() { GeekAccessibility.fillRoundedMask(interactiveRect, radius: 5.5) }
     override func keyDown(with event: NSEvent) {
         guard onVersionClick != nil, GeekAccessibility.isActivationKey(event) else { return super.keyDown(with: event) }
         onVersionClick?()

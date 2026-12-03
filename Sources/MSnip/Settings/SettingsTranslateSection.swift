@@ -18,6 +18,7 @@ extension TranslationSettingsWindow {
         content.addSubview(trHdr); ocrLatex.transHeaderLabel = trHdr
 
         let trCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 3))
+        trCard.autoresizingMask = [.width]
         content.addSubview(trCard); ocrLatex.transCard = trCard
 
         addRowLabel(
@@ -26,6 +27,7 @@ extension TranslationSettingsWindow {
         )
         let trEngPill = GeekDropdownPill(symbol: "cpu", items: [])
         trEngPill.frame = NSRect(x: ctrlX, y: ctrlY, width: ctrlW - 84, height: ctrlH)
+        trEngPill.autoresizingMask = [.minXMargin]
         trEngPill.onSelect = { [weak self] idx in
             guard let self, self.ocrLatex.translationProfiles.indices.contains(idx) else { return }
             let pickedID = self.ocrLatex.translationProfiles[idx].id
@@ -38,6 +40,7 @@ extension TranslationSettingsWindow {
         ocrLatex.transEnginePill = trEngPill; trCard.addSubview(trEngPill)
         let trManage = GeekButton(title: L("管理服务"), style: .subtle)
         trManage.frame = NSRect(x: cardW - insetX - 78, y: ctrlY, width: 78, height: ctrlH)
+        trManage.autoresizingMask = [.minXMargin]
         trManage.onClick = { [weak self] in self?.switchTab(.translation) }
         trCard.addSubview(trManage)
 
@@ -46,6 +49,7 @@ extension TranslationSettingsWindow {
         targetLangPill = GeekDropdownPill(symbol: "globe")
         targetLangPill.customDisplayTitle = draft.targetLang.displayName
         targetLangPill.frame = NSRect(x: ctrlX, y: rowH + ctrlY, width: ctrlW, height: ctrlH)
+        targetLangPill.autoresizingMask = [.minXMargin]
         targetLangPill.onCustomClick = { [weak self] anchor in self?.presentTargetLanguagePicker(from: anchor) }
         trCard.addSubview(targetLangPill)
 
@@ -54,6 +58,7 @@ extension TranslationSettingsWindow {
         addRowLabel(L("截图翻译展示方式"), y: rowH * 2, height: rowH, in: trCard, toolTip: trModeTip)
         let trModeSeg = GeekSegmentControl(items: [L("原位译文"), L("双栏面板")], selectedIndex: 0)
         trModeSeg.toolTip = trModeTip; trModeSeg.frame = NSRect(x: cardW - insetX - 200, y: rowH * 2 + ctrlY, width: 200, height: ctrlH)
+        trModeSeg.autoresizingMask = [.minXMargin]
         trModeSeg.onSelect = { [weak self] idx in
             self?.onAppConfigMutated? { $0.translateAutoOpenDualPane = (idx == 1) }
         }
@@ -68,10 +73,12 @@ extension TranslationSettingsWindow {
 
         let hkBtn = GeekButton(title: L("绑定快捷键 ›"), style: .ghost)
         hkBtn.toolTip = L("在任意应用中选中文字后按此快捷键直接划词翻译，未选中则打开输入翻译小窗（点击前往「快捷键」修改）")
+        hkBtn.autoresizingMask = [.minXMargin]
         hkBtn.onClick = { [weak self] in self?.switchTab(.shortcuts) }
         content.addSubview(hkBtn); ocrLatex.textTransHotKeyBtn = hkBtn
 
         let txtCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 3))
+        txtCard.autoresizingMask = [.width]
         content.addSubview(txtCard); ocrLatex.textTransCard = txtCard
 
         let bubbleTip = L("在其他应用中鼠标拖选或双击文字后，光标附近浮出轻巧译标，点击即翻；不触碰剪贴板，右键译标可快速关闭（需「辅助功能」权限）")
@@ -79,6 +86,7 @@ extension TranslationSettingsWindow {
         let bubbleSw = GeekToggleSwitch(isOn: true)
         bubbleSw.toolTip = bubbleTip
         bubbleSw.frame = NSRect(x: switchX, y: switchY, width: 38, height: switchH)
+        bubbleSw.autoresizingMask = [.minXMargin]
         bubbleSw.onToggle = { [weak self] on in
             self?.onAppConfigMutated? { $0.selectionBubbleEnabled = on }
             self?.relayoutOCRLatexCards()
@@ -87,13 +95,18 @@ extension TranslationSettingsWindow {
 
         // 动态权限轻提醒（仅开启悬浮译标且未授「辅助功能」权限时展开）
         let axRow = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: cardW, height: 40))
-        axRow.addSubview(GeekSurfaceView(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: 1), fill: GeekTheme.divider))
+        axRow.autoresizingMask = [.width]
+        let axDiv = GeekSurfaceView(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: 1), fill: GeekTheme.divider)
+        axDiv.autoresizingMask = [.width]
+        axRow.addSubview(axDiv)
         let axBtn = GeekButton(title: L("前往开启"), style: .accent)
         let axBtnW = axBtn.widthFitting(atLeast: 84)
         axBtn.frame = NSRect(x: cardW - insetX - axBtnW, y: 6, width: axBtnW, height: 28)
+        axBtn.autoresizingMask = [.minXMargin]
         axBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.accessibility) }
         axRow.addSubview(axBtn)
         let axDot = GeekDotLabel(frame: NSRect(x: insetX, y: 0, width: axBtn.frame.minX - insetX - 10, height: 40))
+        axDot.autoresizingMask = [.width]
         axDot.dotColor = GeekTheme.amber
         axDot.text = L("自动划词取词与悬浮译标需要「辅助功能」权限")
         axRow.addSubview(axDot)
@@ -104,6 +117,7 @@ extension TranslationSettingsWindow {
         let mergeSw = GeekToggleSwitch(isOn: draft.autoMergeLineBreaks)
         mergeSw.toolTip = mergeTip
         mergeSw.frame = NSRect(x: switchX, y: switchY, width: 38, height: switchH)
+        mergeSw.autoresizingMask = [.minXMargin]
         mergeSw.onToggle = { [weak self] on in self?.draft.autoMergeLineBreaks = on; self?.persistDraft() }
         mergeRow.addSubview(mergeSw); ocrLatex.textAutoMergeSwitch = mergeSw; ocrLatex.textAutoMergeRow = mergeRow
 
@@ -112,6 +126,7 @@ extension TranslationSettingsWindow {
         let dictSw = GeekToggleSwitch(isOn: true)
         dictSw.toolTip = dictTip
         dictSw.frame = NSRect(x: switchX, y: switchY, width: 38, height: switchH)
+        dictSw.autoresizingMask = [.minXMargin]
         dictSw.onToggle = { [weak self] on in self?.onAppConfigMutated? { $0.textTranslateShowDictionary = on } }
         dictRow.addSubview(dictSw); ocrLatex.textDictSwitch = dictSw; ocrLatex.textDictRow = dictRow
     }
@@ -129,7 +144,7 @@ extension TranslationSettingsWindow {
     func layoutTextTranslateSection(belowTopY startY: CGFloat) -> CGFloat {
         guard let txtCard = ocrLatex.textTransCard else { return startY }
         if let hdr = ocrLatex.textTransHeaderLabel {
-            GeekTheme.placeCentered(hdr, x: 44, width: 240, centerY: startY + 8.0)
+            GeekTheme.placeCentered(hdr, x: txtCard.frame.minX + 16, width: 240, centerY: startY + 8.0)
         }
         if let btn = ocrLatex.textTransHotKeyBtn {
             refreshTextTranslateHotKeyBadge()

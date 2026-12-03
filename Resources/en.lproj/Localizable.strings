@@ -1590,6 +1590,8 @@
 "有新版本 v%@" = "Version v%@ available";
 "未安装 %@ → %@ 离线语言包（可在系统设置 › 通用 › 语言与地区 › 翻译语言 中下载，或切换大模型/云翻译）" = "Offline language pack (%@ → %@) isn't installed yet. Download it in System Settings › General › Language & Region › Translation Languages, or switch to a cloud/LLM service";
 "关闭设置" = "Close Settings";
+"最小化设置" = "Minimize Settings";
+"缩放设置窗口" = "Zoom Settings Window";
 "自动：小块区域直接复制；大区域、长截图或识别出大量文字时打开双栏对照。静默直拷：关闭截图并复制，不打开双栏。双栏面板：总是打开双栏对照窗。截图、长截图、贴图、速览卡与暂存架的识字都按这里执行，按住 ⌥ 点击可换成另一种" = "Auto: copy small areas directly; open side by side for large areas, scrolling captures, or a lot of recognized text. Silent copy: close the capture and copy, without the side-by-side window. Side by side: always open the side-by-side window. OCR from captures, scrolling captures, pins, Quick Access and the Shelf all follow this. Option-click to switch to the other mode";
 "原位译文：在截图选区内直接悬浮替换译文；双栏面板：打开双栏流式翻译对照窗（按住 ⌥ 点击可临时切换）。只对截图时生效，翻译贴图和长截图总是打开双栏面板" = "In place: overlay the translation on the selection. Side by side: open the streaming side-by-side window (Option-click to switch). Applies while capturing only; translating a pin or a scrolling capture always opens side by side";
 "框选屏幕任意区域后立即识字（自动 / 静默直拷 / 双栏面板）" = "Select an area to extract its text (auto, silent copy or side by side)";

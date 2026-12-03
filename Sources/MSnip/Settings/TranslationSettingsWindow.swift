@@ -37,12 +37,18 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     nonisolated(unsafe) private var appearanceObserver: NSObjectProtocol?
     deinit { if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) } }
     var activeTab: SettingsTab = .general
+    var topBarView: GeekSurfaceView!
+    var footerBarView: GeekSurfaceView!
+    var footerDirBtn: GeekButton!
+    var footerTipLabel: NSTextField!
+    var topGithubBtn: GeekButton!
     var brandTitleView: GeekBrandTitleView!
     var tabSegment: GeekSegmentControl!
     var generalPage: GeekFlippedView!
     var shortcutsPage: GeekFlippedView!
     var ocrAndLatexPage: GeekFlippedView!
     var translationPage: GeekFlippedView!
+    var translationListCard: GeekCardView!
 
     // 通用页控件
     var loginSwitch: GeekToggleSwitch!; var tipsSwitch: GeekToggleSwitch!; var keychainSwitch: GeekToggleSwitch!
@@ -136,15 +142,25 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var activeTestTask: Task<Void, Never>?; var activeFetchModelsTask: Task<Void, Never>?
 
     func show(tab: SettingsTab? = nil) {
-        if window?.isVisible == true {
+        if let win = window, win.isVisible || win.isMiniaturized {
             if let tab, activeTab != tab { switchTab(tab) }
+            if win.isMiniaturized { win.deminiaturize(nil) }
             NSApp.activate(ignoringOtherApps: true)
-            window?.makeKeyAndOrderFront(nil)
+            win.makeKeyAndOrderFront(nil)
             return
         }
         prepareToShow(tab: tab ?? .general)
         NSApp.activate(ignoringOtherApps: true)
-        if let win = window { MSnipUITheme.centerOnActiveScreen(win) }
+        if let win = window {
+            let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens.first
+            let targetSize = resolvedInitialWindowSize(on: screen)
+            let curSize = win.contentView?.bounds.size ?? win.frame.size
+            if abs(curSize.width - targetSize.width) > 0.5 || abs(curSize.height - targetSize.height) > 0.5 {
+                win.setContentSize(targetSize)
+                layoutSettingsWindow()
+            }
+            MSnipUITheme.centerOnActiveScreen(win)
+        }
         window?.makeKeyAndOrderFront(nil)
         onSettingsOpened?()
     }
@@ -152,6 +168,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     func refreshAvailableUpdate(_ version: String?, notes: String? = nil) {
         brandTitleView?.availableUpdateVersion = version
         brandTitleView?.availableUpdateNotes = notes
+        if let w = window?.contentView?.bounds.width { layoutTopBar(width: w) }
     }
 
     func prepareToShow(tab: SettingsTab) {
@@ -180,10 +197,10 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
 
     func ensureWindowBuilt() {
         if window != nil { return }
-        let W: CGFloat = 840, H: CGFloat = 620
+        let W = Self.defaultWindowSize.width, H = Self.defaultWindowSize.height
         let win = GeekSettingsWindowPanel(
             contentRect: NSRect(x: 0, y: 0, width: W, height: H),
-            styleMask: [.titled, .closable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -193,6 +210,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         win.isMovableByWindowBackground = true
         win.isReleasedWhenClosed = false
         win.animationBehavior = .none
+        win.minSize = Self.minWindowSize
         win.standardWindowButton(.closeButton)?.isHidden = true
         win.standardWindowButton(.miniaturizeButton)?.isHidden = true
         win.standardWindowButton(.zoomButton)?.isHidden = true
@@ -207,19 +225,24 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         }
 
         let root = GeekSurfaceView(frame: NSRect(x: 0, y: 0, width: W, height: H), fill: GeekTheme.windowBg)
+        root.autoresizingMask = [.width, .height]
         win.contentView = root
 
         buildTopBar(in: root, width: W)
         let bodyFrame = NSRect(x: 0, y: 58, width: W, height: H - 100)
         generalPage = GeekFlippedView(frame: bodyFrame); shortcutsPage = GeekFlippedView(frame: bodyFrame)
         ocrAndLatexPage = GeekFlippedView(frame: bodyFrame); translationPage = GeekFlippedView(frame: bodyFrame)
-        for p in [generalPage!, shortcutsPage!, ocrAndLatexPage!, translationPage!] { root.addSubview(p) }
+        for p in [generalPage!, shortcutsPage!, ocrAndLatexPage!, translationPage!] {
+            p.autoresizingMask = [.width, .height]
+            root.addSubview(p)
+        }
 
         buildGeneralPage(in: generalPage); buildShortcutsPage(in: shortcutsPage)
         buildOCRAndLatexPage(in: ocrAndLatexPage); buildTranslationPage(in: translationPage)
         buildFooterBar(in: root, width: W, y: H - 42)
         GeekAccessibility.linkRowLabels(in: root)
         self.window = win
+        layoutSettingsWindow()
         if appearanceObserver == nil {
             appearanceObserver = NotificationCenter.default.addObserver(forName: .msnipAppearanceDidChange, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in self?.refreshSettingsWindowAppearance() }
@@ -229,11 +252,15 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
 
     private func buildTopBar(in root: GeekFlippedView, width W: CGFloat) {
         let bar = GeekSurfaceView(frame: NSRect(x: 0, y: 0, width: W, height: 58), fill: GeekTheme.barBg)
+        bar.autoresizingMask = [.width]
+        topBarView = bar
         root.addSubview(bar)
 
-        bar.addSubview(GeekWindowCloseButton(frame: NSRect(x: 20, y: 15, width: 28, height: 28)))
+        bar.addSubview(GeekWindowCloseButton(frame: NSRect(x: 14, y: 15, width: 18, height: 28), kind: .close))
+        bar.addSubview(GeekWindowCloseButton(frame: NSRect(x: 34, y: 15, width: 18, height: 28), kind: .minimize))
+        bar.addSubview(GeekWindowCloseButton(frame: NSRect(x: 54, y: 15, width: 18, height: 28), kind: .zoom))
         let appVer = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0"
-        let brand = GeekBrandTitleView(frame: NSRect(x: 52, y: 0, width: 148, height: 58), version: "v\(appVer)")
+        let brand = GeekBrandTitleView(frame: NSRect(x: 76, y: 0, width: 136, height: 58), version: "v\(appVer)")
         brand.onVersionClick = { [weak self] in
             guard let self else { return }
             if self.brandTitleView?.availableUpdateVersion != nil {
@@ -266,6 +293,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
             GeekTheme.drawGitHubMark(in: rect, ctx: ctx, tint: tint)
         }
         githubBtn.onClick = { NSWorkspace.shared.open(UpdateCheck.repositoryPage) }
+        topGithubBtn = githubBtn
         bar.addSubview(githubBtn)
 
         let themeBtn = GeekButton(title: L("明亮"), symbol: "sun.max", style: .subtle)
@@ -274,19 +302,27 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         modeControls.themeToggleBtn = themeBtn
         bar.addSubview(themeBtn)
 
-        bar.addSubview(GeekSurfaceView(frame: NSRect(x: 0, y: 57, width: W, height: 1), fill: GeekTheme.border))
+        let topBorder = GeekSurfaceView(frame: NSRect(x: 0, y: 57, width: W, height: 1), fill: GeekTheme.border)
+        topBorder.autoresizingMask = [.width]
+        bar.addSubview(topBorder)
+        layoutTopBar(width: W)
     }
 
     private func buildFooterBar(in root: GeekFlippedView, width W: CGFloat, y: CGFloat) {
         let foot = GeekSurfaceView(frame: NSRect(x: 0, y: y, width: W, height: 42), fill: GeekTheme.barBg)
+        foot.autoresizingMask = [.width, .minYMargin]
+        footerBarView = foot
         root.addSubview(foot)
-        foot.addSubview(GeekSurfaceView(frame: NSRect(x: 0, y: 0, width: W, height: 1), fill: GeekTheme.border))
+        let footBorder = GeekSurfaceView(frame: NSRect(x: 0, y: 0, width: W, height: 1), fill: GeekTheme.border)
+        footBorder.autoresizingMask = [.width]
+        foot.addSubview(footBorder)
 
         let dirBtn = GeekButton(title: L("打开配置目录"), symbol: "folder", style: .ghost)
         dirBtn.contentAlignment = .left
         dirBtn.toolTip = L("在 Finder 中打开 MSnip 配置文件夹（含 config.json 与 translation_providers.json）")
         dirBtn.frame = NSRect(x: 20, y: 7, width: dirBtn.widthFitting(atLeast: 126), height: 28)
         dirBtn.onClick = { [weak self] in self?.revealConfigDirectory() }
+        footerDirBtn = dirBtn
         foot.addSubview(dirBtn)
 
         let tip = NSTextField(labelWithString: L("自动保存 · ⌘W 关闭"))
@@ -295,6 +331,8 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         tip.alignment = .right
         let tipW = max(176, ceil(tip.intrinsicContentSize.width) + 2)
         GeekTheme.placeCentered(tip, x: W - 28 - tipW, width: tipW, centerY: 21.0)
+        tip.autoresizingMask = [.minXMargin]
+        footerTipLabel = tip
         foot.addSubview(tip)
     }
 
@@ -357,7 +395,17 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         }
     }
 
+    func windowDidResize(_ notification: Notification) {
+        layoutSettingsWindow()
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        layoutSettingsWindow()
+        saveCurrentWindowSize()
+    }
+
     func windowWillClose(_ notification: Notification) {
+        saveCurrentWindowSize()
         activeTestTask?.cancel(); activeFetchModelsTask?.cancel(); ocrLatex.ocrTestTask?.cancel(); ocrLatex.latexTestTask?.cancel()
         testBtn?.isEnabled = true; fetchModelsBtn?.isEnabled = true; ocrLatex.ocrTestBtn?.isEnabled = true; ocrLatex.latexTestBtn?.isEnabled = true
         HotKeyConflictPopover.shared.closeIfShown(); ProviderAddAndPresetPopover.shared.closeIfShown(); MSnipOptionPopover.shared.closeIfShown()
@@ -400,9 +448,11 @@ extension TranslationSettingsWindow {
         let listW: CGFloat = 256
         let listH = pageH - 74 // 446
         let listCard = GeekCardView(frame: NSRect(x: 28, y: 16, width: listW, height: listH))
+        self.translationListCard = listCard
         page.addSubview(listCard)
 
         let scroll = NSScrollView(frame: listCard.bounds.insetBy(dx: 4, dy: 6))
+        scroll.autoresizingMask = [.width, .height]
         configureVerticalScroll(scroll)
         let tv = NSTableView(frame: NSRect(origin: .zero, size: scroll.contentSize))
         tv.style = .plain
@@ -448,15 +498,19 @@ extension TranslationSettingsWindow {
         detailHeaderSubtitle.font = .systemFont(ofSize: 11.5, weight: .regular); detailHeaderSubtitle.textColor = GeekTheme.inkMuted
         detailHeaderSubtitle.lineBreakMode = .byTruncatingTail; cv.addSubview(detailHeaderSubtitle)
         GeekTheme.placeTwoLineStack(detailHeaderTitle, detailHeaderSubtitle, x: 18, width: fw - 138, centerY: 30.0, gap: 2.0)
+        detailHeaderTitle.autoresizingMask = [.width]
+        detailHeaderSubtitle.autoresizingMask = [.width]
 
         setDefaultBtn = GeekButton(title: L("设为当前"), style: .accent)
         setDefaultBtn.frame = NSRect(x: fw - 110, y: 15, width: 92, height: 30)
+        setDefaultBtn.autoresizingMask = [.minXMargin]
         setDefaultBtn.onClick = { [weak self] in self?.onSetAsPrimaryClicked() }
         cv.addSubview(setDefaultBtn); cv.addHairline(atY: 60, insetX: 0)
 
         let footerY = fh - 58
         let bodyRect = NSRect(x: 0, y: 61, width: fw, height: footerY - 61)
         let fScroll = NSScrollView(frame: bodyRect)
+        fScroll.autoresizingMask = [.width, .height]
         configureVerticalScroll(fScroll)
         let content = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: fScroll.contentSize.width, height: bodyRect.height))
         content.autoresizingMask = [.width]
@@ -465,25 +519,30 @@ extension TranslationSettingsWindow {
 
         // 传统云翻译指引条 + 官方「获取 Key ↗」直达按钮
         guideCard = makeSubCard(frame: NSRect(x: 18, y: 14, width: fw - 36, height: 42))
+        guideCard.autoresizingMask = [.width]
         guideLabel = NSTextField(labelWithString: "")
         guideLabel.font = .systemFont(ofSize: 12.0, weight: .medium)
         guideLabel.textColor = GeekTheme.inkSecondary
         guideLabel.lineBreakMode = .byTruncatingTail
         GeekTheme.placeCentered(guideLabel, x: 14, width: fw - 152, centerY: 21.0)
+        guideLabel.autoresizingMask = [.width]
         guideCard.addSubview(guideLabel)
 
         getKeyBtn = GeekButton(title: L("获取 Key"), symbol: "arrow.up.right", style: .accent)
         getKeyBtn.frame = NSRect(x: fw - 36 - 96, y: 7, width: 88, height: 28)
+        getKeyBtn.autoresizingMask = [.minXMargin]
         getKeyBtn.onClick = { [weak self] in self?.onOpenConsoleURLClicked() }
         guideCard.addSubview(getKeyBtn)
         content.addSubview(guideCard)
 
         // Apple 离线开箱即用状态卡
         nativeCardBox = makeSubCard(frame: NSRect(x: 18, y: 16, width: fw - 36, height: 176))
+        nativeCardBox.autoresizingMask = [.width]
         nativeInfoLabel = NSTextField(wrappingLabelWithString: "")
         nativeInfoLabel.font = .systemFont(ofSize: 13.0)
         nativeInfoLabel.textColor = GeekTheme.inkSecondary
         nativeInfoLabel.frame = NSRect(x: 16, y: 16, width: fw - 68, height: 104)
+        nativeInfoLabel.autoresizingMask = [.width]
         nativeCardBox.addSubview(nativeInfoLabel)
 
         let sysLangBtn = GeekButton(title: L("打开系统翻译语言设置…"), symbol: "globe", style: .subtle)
@@ -498,52 +557,64 @@ extension TranslationSettingsWindow {
         (appIdRow, appIdLabel, appIdField) = makeDynamicRow(label: "AppID", placeholder: L("输入平台应用 ID"), mono: true, width: fw)
 
         apiKeyRow = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: fw, height: 38))
+        apiKeyRow.autoresizingMask = [.width]
         apiKeyLabel = addRowCaption(L("API 密钥"), rowHeight: 38, in: apiKeyRow)
         let keyW = ctrlW - 94 // 50(粘贴) + 32(眼) + 12(双6pt间距)
         apiKeySecureField = NSSecureTextField()
         apiKeySecureBox = GeekInputBox(frame: NSRect(x: ctrlX, y: 4, width: keyW, height: 30), field: apiKeySecureField, placeholder: L("粘贴 API Key 即可使用"), mono: true)
+        apiKeySecureBox.autoresizingMask = [.width]
         apiKeyRow.addSubview(apiKeySecureBox)
         apiKeyPlainField = NSTextField()
         apiKeyPlainBox = GeekInputBox(frame: NSRect(x: ctrlX, y: 4, width: keyW, height: 30), field: apiKeyPlainField, placeholder: L("粘贴 API Key 即可使用"), mono: true)
+        apiKeyPlainBox.autoresizingMask = [.width]
         apiKeyPlainBox.isHidden = true
         apiKeyRow.addSubview(apiKeyPlainBox)
 
         pasteKeyBtn = GeekButton(title: L("粘贴"), style: .subtle)
         pasteKeyBtn.toolTip = L("一键从剪贴板粘贴 API 密钥")
         pasteKeyBtn.frame = NSRect(x: ctrlX + keyW + 6, y: 4, width: 50, height: 30)
+        pasteKeyBtn.autoresizingMask = [.minXMargin]
         pasteKeyBtn.onClick = { [weak self] in self?.onPasteAPIKeyClicked() }
         apiKeyRow.addSubview(pasteKeyBtn)
 
         eyeToggleBtn = GeekButton(title: "", symbol: "eye", style: .subtle)
         eyeToggleBtn.toolTip = L("显示 / 隐藏明文密钥")
         eyeToggleBtn.frame = NSRect(x: ctrlX + keyW + 62, y: 4, width: 32, height: 30)
+        eyeToggleBtn.autoresizingMask = [.minXMargin]
         eyeToggleBtn.onClick = { [weak self] in self?.toggleAPIKeyVisibility() }
         apiKeyRow.addSubview(eyeToggleBtn)
 
         llmProtocolRow = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: fw, height: 38))
+        llmProtocolRow.autoresizingMask = [.width]
         addRowCaption(L("接口格式"), rowHeight: 38, in: llmProtocolRow)
         llmProtocolPill = GeekDropdownPill(symbol: "network", items: TranslationProviderKind.llmProtocolCases.map(\.llmFormatTitle))
         llmProtocolPill.frame = NSRect(x: ctrlX, y: 4, width: ctrlW, height: 30)
+        llmProtocolPill.autoresizingMask = [.width]
         llmProtocolPill.onSelect = { [weak self] idx in self?.onSelectLLMProtocolIndex(idx) }
         llmProtocolRow.addSubview(llmProtocolPill)
 
         presetRowView = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: fw, height: 38))
+        presetRowView.autoresizingMask = [.width]
         addRowCaption(L("服务预设"), rowHeight: 38, in: presetRowView)
         llmPresetPill = GeekDropdownPill(symbol: "sparkles")
         llmPresetPill.customDisplayTitle = L("自定义 / 中转站")
         llmPresetPill.frame = NSRect(x: ctrlX, y: 4, width: ctrlW, height: 30)
+        llmPresetPill.autoresizingMask = [.width]
         llmPresetPill.onCustomClick = { [weak self] anchor in self?.popLLMPresetMenu(from: anchor) }
         presetRowView.addSubview(llmPresetPill)
         presetGetKeyBtn = GeekButton(title: L("获取 Key"), symbol: "arrow.up.right", style: .accent)
         presetGetKeyBtn.frame = NSRect(x: fw - 18 - 88, y: 4, width: 88, height: 30)
+        presetGetKeyBtn.autoresizingMask = [.minXMargin]
         presetGetKeyBtn.onClick = { [weak self] in self?.onOpenConsoleURLClicked() }
         presetRowView.addSubview(presetGetKeyBtn)
 
         (nameRow, _, nameField) = makeDynamicRow(label: L("显示名称"), placeholder: L("自定义显示名称"), mono: false, width: fw)
         kindRow = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: fw, height: 38))
+        kindRow.autoresizingMask = [.width]
         addRowCaption(L("服务类型"), rowHeight: 38, in: kindRow)
         kindPill = GeekDropdownPill(symbol: "network", items: TranslationProviderKind.allCases.map(\.displayName))
         kindPill.frame = NSRect(x: ctrlX, y: 4, width: ctrlW, height: 30)
+        kindPill.autoresizingMask = [.width]
         kindPill.onSelect = { [weak self] idx in self?.onSelectKindIndex(idx) }
         kindRow.addSubview(kindPill)
 
@@ -551,19 +622,23 @@ extension TranslationSettingsWindow {
         endpointField.delegate = self
 
         modelRow = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: fw, height: 38))
+        modelRow.autoresizingMask = [.width]
         modelLabel = addRowCaption(L("模型名称"), rowHeight: 38, in: modelRow)
         modelField = NSTextField()
         let modelW = ctrlW - 112 // 32(下拉已拉取的模型) + 68(拉取) + 两处 6 间距
         modelInputBox = GeekInputBox(frame: NSRect(x: ctrlX, y: 4, width: modelW, height: 30), field: modelField, placeholder: L("如 deepseek-chat，或点右侧拉取"), mono: true)
+        modelInputBox.autoresizingMask = [.width]
         modelRow.addSubview(modelInputBox)
         pickCachedModelBtn = GeekButton(title: "", symbol: "chevron.down", style: .subtle)
         pickCachedModelBtn.setAccessibilityLabel(L("选择已拉取的模型"))
         pickCachedModelBtn.frame = NSRect(x: ctrlX + modelW + 6, y: 4, width: 32, height: 30)
+        pickCachedModelBtn.autoresizingMask = [.minXMargin]
         pickCachedModelBtn.onClick = { [weak self] in self?.onPickCachedModelClicked() }
         modelRow.addSubview(pickCachedModelBtn)
         fetchModelsBtn = GeekButton(title: L("拉取"), symbol: "arrow.clockwise", style: .subtle)
         fetchModelsBtn.toolTip = L("从当前接口地址重新拉取 /v1/models 可用模型列表")
         fetchModelsBtn.frame = NSRect(x: ctrlX + modelW + 44, y: 4, width: 68, height: 30)
+        fetchModelsBtn.autoresizingMask = [.minXMargin]
         fetchModelsBtn.onClick = { [weak self] in self?.onFetchModelsClicked() }
         modelRow.addSubview(fetchModelsBtn)
 
@@ -573,6 +648,7 @@ extension TranslationSettingsWindow {
         advancedToggleBtn = GeekButton(title: L("高级设置（显示名称 / 提示词 / 请求头）"), symbol: "chevron.right", style: .ghost)
         advancedToggleBtn.contentAlignment = .left
         advancedToggleBtn.frame = NSRect(x: 88, y: 0, width: fw - 106, height: 28)
+        advancedToggleBtn.autoresizingMask = [.width]
         advancedToggleBtn.onClick = { [weak self] in
             guard let self, self.draft.profiles.indices.contains(self.selectedIndex) else { return }
             self.commitCurrentFormEdits(); self.isAdvancedExpanded.toggle()
@@ -581,9 +657,11 @@ extension TranslationSettingsWindow {
         content.addSubview(advancedToggleBtn)
         for r in [llmProtocolRow!, presetRowView!, appIdRow!, apiKeyRow!, endpointRow!, modelRow!, nameRow!, kindRow!, extra1Row!, extra2Row!] { content.addSubview(r) }
 
-        cv.addHairline(atY: footerY, insetX: 0)
+        let footDiv = cv.addHairline(atY: footerY, insetX: 0)
+        footDiv.autoresizingMask = [.width, .minYMargin]
         testBtn = GeekButton(title: L("测试并启用"), symbol: "bolt.horizontal", style: .accent)
         testBtn.frame = NSRect(x: 18, y: footerY + 14, width: 124, height: 30)
+        testBtn.autoresizingMask = [.minYMargin]
         testBtn.onClick = { [weak self] in self?.onTestClicked() }
         cv.addSubview(testBtn)
 
@@ -591,6 +669,7 @@ extension TranslationSettingsWindow {
         testStatusLabel.font = .monospacedSystemFont(ofSize: 12.0, weight: .medium); testStatusLabel.textColor = GeekTheme.inkSecondary
         testStatusLabel.lineBreakMode = .byTruncatingTail
         GeekTheme.placeCentered(testStatusLabel, x: 152, width: fw - 170, centerY: footerY + 29.0)
+        testStatusLabel.autoresizingMask = [.width, .minYMargin]
         cv.addSubview(testStatusLabel)
     }
 
@@ -600,9 +679,12 @@ extension TranslationSettingsWindow {
 
     private func makeDynamicRow(label: String, placeholder: String, mono: Bool, width fw: CGFloat) -> (GeekFlippedView, NSTextField, NSTextField) {
         let row = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: fw, height: 38))
+        row.autoresizingMask = [.width]
         let lbl = addRowCaption(label, rowHeight: 38, in: row)
         let tf = NSTextField()
-        row.addSubview(GeekInputBox(frame: NSRect(x: 96, y: 4, width: fw - 114, height: 30), field: tf, placeholder: placeholder, mono: mono))
+        let box = GeekInputBox(frame: NSRect(x: 96, y: 4, width: fw - 114, height: 30), field: tf, placeholder: placeholder, mono: mono)
+        box.autoresizingMask = [.width]
+        row.addSubview(box)
         return (row, lbl, tf)
     }
 
