@@ -62,30 +62,44 @@ extension OverlayView {
         lastMousePoint = p
         if dispatchChromeHover(at: p) {
             appliedCursorKind = nil
+            hoveredObjectIndex = nil
+            hoveredAnnotationHandle = nil
             invalidateMagnifierMove(from: prevPt, to: p)
             return
         }
-        if eyedropperActive { applyCursor(.crosshair); invalidateMagnifierMove(from: prevPt, to: p); return }
+        if eyedropperActive {
+            hoveredObjectIndex = nil
+            hoveredAnnotationHandle = nil
+            applyCursor(.crosshair)
+            invalidateMagnifierMove(from: prevPt, to: p)
+            return
+        }
         if let sel = selection {
-            if let sh = Geometry.hitHandle(at: p, in: sel) {
-                applyCursor(.forSelectionHandle(sh))
-            } else if !isRecordingMode, let selIdx = selectedObjectIndex, doc.objects.indices.contains(selIdx),
-                      let ah = doc.objects[selIdx].hitEditableHandle(at: p) {
+            let cmdHeld = NSEvent.modifierFlags.contains(.command)
+            if !isRecordingMode, let selIdx = selectedObjectIndex, doc.objects.indices.contains(selIdx),
+               let ah = doc.objects[selIdx].hitEditableHandle(at: p, radius: 10.0) {
+                hoveredAnnotationHandle = ah
+                hoveredObjectIndex = nil
                 applyCursor(.forAnnotationHandle(ah))
+            } else if let sh = Geometry.hitHandle(at: p, in: sel) {
+                hoveredAnnotationHandle = nil
+                hoveredObjectIndex = nil
+                applyCursor(.forSelectionHandle(sh))
             } else if !isRecordingMode, sel.contains(p), !spacePressed, !optionPressed,
-                      let hitIdx = doc.hitIndex(at: p, tolerance: 7.0),
-                      doc.objects[hitIdx].canDirectlyGrab(
-                          activeTool: activeTool,
-                          isSelected: selectedObjectIndex == hitIdx,
-                          commandHeld: NSEvent.modifierFlags.contains(.command)
-                      ) {
+                      let hitIdx = doc.hitMoveIndex(at: p, selectedIndex: selectedObjectIndex, activeTool: activeTool, commandHeld: cmdHeld, tolerance: 7.0) {
+                hoveredAnnotationHandle = nil
+                hoveredObjectIndex = (hitIdx == selectedObjectIndex) ? nil : hitIdx
                 applyCursor(.openHand)
-            } else if spacePressed || (activeTool == nil && sel.contains(p) && !optionPressed) {
-                applyCursor(.openHand)
-            } else if activeTool == .text && sel.contains(p) && !optionPressed {
-                applyCursor(.iBeam)
             } else {
-                applyCursor(.crosshair)
+                hoveredAnnotationHandle = nil
+                hoveredObjectIndex = nil
+                if spacePressed || (activeTool == nil && sel.contains(p) && !optionPressed) {
+                    applyCursor(.openHand)
+                } else if activeTool == .text && sel.contains(p) && !optionPressed {
+                    applyCursor(.iBeam)
+                } else {
+                    applyCursor(.crosshair)
+                }
             }
             invalidateMagnifierMove(from: prevPt, to: p)
             return
@@ -133,7 +147,7 @@ extension OverlayView {
             return
         }
 
-        // 双击正式选区内部：录屏模式下直接开始倒计时录屏；否则双击文字重编辑或一键复制退出
+        // 双击正式选区内部：录屏模式下直接开始倒计时录屏；双击文字重编辑；落在已有标注或控制柄上绝不误退出；仅双击空白处一键复制退出
         if event.clickCount == 2, let sel = selection, sel.contains(p) {
             if isRecordingMode {
                 confirmBeginRegionRecording()
@@ -143,7 +157,17 @@ extension OverlayView {
                 beginTextEditing(at: p, existingIndex: hitIdx)
                 return
             }
-            if activeTool != .text && activeTool != .step && activeTool != .eraser {
+            let onSelectedHandle = selectedObjectIndex.flatMap { idx in
+                doc.objects.indices.contains(idx) ? doc.objects[idx].hitEditableHandle(at: p, radius: 10.0) : nil
+            } != nil
+            let onAnnotation = doc.hitMoveIndex(
+                at: p,
+                selectedIndex: selectedObjectIndex,
+                activeTool: activeTool,
+                commandHeld: event.modifierFlags.contains(.command),
+                tolerance: 7.0
+            ) != nil
+            if !onSelectedHandle && !onAnnotation && activeTool != .text && activeTool != .step && activeTool != .eraser {
                 exportAndFinish(mode: .copy)
                 return
             }
@@ -164,9 +188,23 @@ extension OverlayView {
             return
         }
 
+        // 优先命中当前已选中标注的控制柄与边缘，避免贴近截图选区边缘时被外层选区手柄抢走
+        if !isRecordingMode, !toolbar.inPlaceTranslateActive,
+           let selIdx = selectedObjectIndex, doc.objects.indices.contains(selIdx),
+           let handle = doc.objects[selIdx].hitEditableHandle(at: p, radius: 10.0) {
+            hoveredObjectIndex = nil
+            hoveredAnnotationHandle = handle
+            doc.beginTransaction()
+            applyCursor(.forAnnotationHandle(handle))
+            dragOp = .resizingAnnotation(index: selIdx, handle: handle, initial: doc.objects[selIdx], moved: false)
+            return
+        }
+
         if let handle = Geometry.hitHandle(at: p, in: sel) {
             deactivateInPlaceTranslate()
             selectedObjectIndex = nil
+            hoveredObjectIndex = nil
+            hoveredAnnotationHandle = nil
             dragOp = .resizingSelection(handle: handle, initialRect: sel, mouseStart: p)
             return
         }
@@ -178,23 +216,20 @@ extension OverlayView {
         if spacePressed && sel.contains(p) {
             dragOp = .movingSelection(initialRect: sel, mouseStart: p); return
         }
-        if let selIdx = selectedObjectIndex, doc.objects.indices.contains(selIdx),
-           let handle = doc.objects[selIdx].hitEditableHandle(at: p) {
-            doc.beginTransaction()
-            applyCursor(.forAnnotationHandle(handle))
-            dragOp = .resizingAnnotation(index: selIdx, handle: handle, initial: doc.objects[selIdx], moved: false)
-            return
-        }
-        if sel.contains(p), let hitIdx = doc.hitIndex(at: p, tolerance: 7.0),
-           doc.objects[hitIdx].canDirectlyGrab(
+        if !isRecordingMode, sel.contains(p),
+           let hitIdx = doc.hitMoveIndex(
+               at: p,
+               selectedIndex: selectedObjectIndex,
                activeTool: activeTool,
-               isSelected: selectedObjectIndex == hitIdx,
-               commandHeld: event.modifierFlags.contains(.command)
+               commandHeld: event.modifierFlags.contains(.command),
+               tolerance: 7.0
            ) {
+            hoveredObjectIndex = nil
+            hoveredAnnotationHandle = nil
             selectedObjectIndex = hitIdx
             doc.beginTransaction()
             applyCursor(.closedHand)
-            dragOp = .movingAnnotation(index: hitIdx, lastPoint: p, moved: false)
+            dragOp = .movingAnnotation(index: hitIdx, startPoint: p, initial: doc.objects[hitIdx], moved: false)
             return
         }
 
@@ -285,34 +320,43 @@ extension OverlayView {
         case .erasing(let lastPt, let erased):
             continueEraserDrag(from: lastPt, to: p, erased: erased)
 
-        case .movingAnnotation(let index, let lastPoint, let moved):
-            let dx = p.x - lastPoint.x, dy = p.y - lastPoint.y
-            let isSpot: Bool = { if case .spotlight = doc.objects[index].payload { return true } else { return false } }()
-            let oldB = doc.objects[index].bounds.insetBy(dx: -16, dy: -16)
-            doc.updateWithoutHistory(at: index) { $0.translate(dx: dx, dy: dy) }
-            dragOp = .movingAnnotation(index: index, lastPoint: p, moved: moved || hypot(dx, dy) > 0.5)
+        case .movingAnnotation(let index, let startPoint, let initial, let moved):
+            let rawDx = p.x - startPoint.x, rawDy = p.y - startPoint.y
+            let activeMove = moved || hypot(rawDx, rawDy) >= 2.5
+            guard activeMove else { return }
+            let lockedDx: CGFloat = (shift && abs(rawDy) > abs(rawDx)) ? 0 : rawDx
+            let lockedDy: CGFloat = (shift && abs(rawDx) >= abs(rawDy)) ? 0 : rawDy
+            let clamped = selection.map { initial.clampedTranslationDelta(dx: lockedDx, dy: lockedDy, within: $0) }
+                ?? CGPoint(x: lockedDx, y: lockedDy)
+            let isSpot: Bool = { if case .spotlight = initial.payload { return true } else { return false } }()
+            let oldB = doc.objects[index].bounds.insetBy(dx: -20, dy: -20)
+            var nextObj = initial
+            nextObj.translate(dx: clamped.x, dy: clamped.y)
+            doc.updateWithoutHistory(at: index) { $0 = nextObj }
+            dragOp = .movingAnnotation(index: index, startPoint: startPoint, initial: initial, moved: true)
             if isSpot, let sel = selection { setNeedsDisplay(sel.insetBy(dx: -16, dy: -16)) }
-            else { setNeedsDisplay(oldB); setNeedsDisplay(doc.objects[index].bounds.insetBy(dx: -16, dy: -16)) }
+            else { setNeedsDisplay(oldB); setNeedsDisplay(nextObj.bounds.insetBy(dx: -20, dy: -20)) }
             invalidateMagnifierMove(from: prevPt, to: p)
 
         case .resizingAnnotation(let index, let handle, let initial, _):
             let clamped = selection.map { CGPoint(x: min(max(p.x, $0.minX), $0.maxX), y: min(max(p.y, $0.minY), $0.maxY)) } ?? p
             let isSpot: Bool = { if case .spotlight = initial.payload { return true } else { return false } }()
-            let oldB = doc.objects[index].bounds.insetBy(dx: -20, dy: -20)
-            doc.updateWithoutHistory(at: index) {
-                $0 = Annotation.resizedAnnotation(
-                    from: initial,
-                    handle: handle,
-                    to: clamped,
-                    shift: shift,
-                    measureText: { text, fontSize, capsule in
-                        AnnotationRenderer.measureText(text, fontSize: fontSize, capsule: capsule)
-                    }
-                )
-            }
+            let oldB = doc.objects[index].bounds.insetBy(dx: -110, dy: -48)
+            let resized = Annotation.resizedAnnotation(
+                from: initial,
+                handle: handle,
+                to: clamped,
+                shift: shift,
+                measureText: { text, fontSize, capsule in
+                    AnnotationRenderer.measureText(text, fontSize: fontSize, capsule: capsule)
+                }
+            )
+            doc.updateWithoutHistory(at: index) { $0 = resized }
+            if case .text = resized.payload { syncStyleFromSelectedObject() }
+            else if case .step = resized.payload, handle == .stepRadius { syncStyleFromSelectedObject() }
             dragOp = .resizingAnnotation(index: index, handle: handle, initial: initial, moved: true)
-            if isSpot, let sel = selection { setNeedsDisplay(sel.insetBy(dx: -16, dy: -16)) }
-            else { setNeedsDisplay(oldB); setNeedsDisplay(doc.objects[index].bounds.insetBy(dx: -20, dy: -20)) }
+            if isSpot, let sel = selection { setNeedsDisplay(sel.insetBy(dx: -110, dy: -48)) }
+            else { setNeedsDisplay(oldB); setNeedsDisplay(resized.bounds.insetBy(dx: -110, dy: -48)) }
             invalidateMagnifierMove(from: prevPt, to: p)
         }
     }
@@ -361,8 +405,16 @@ extension OverlayView {
             processLiveHoverPoint(end)
         case .erasing(_, let erased):
             doc.commitTransaction(changed: erased); updateToolbarLayout(); if erased { needsDisplay = true }
-        case .movingAnnotation(_, _, let moved), .resizingAnnotation(_, _, _, let moved):
+        case .movingAnnotation(_, _, _, let moved):
             doc.commitTransaction(changed: moved); updateToolbarLayout()
+            processLiveHoverPoint(convert(event.locationInWindow, from: nil))
+        case .resizingAnnotation(let idx, _, _, let moved):
+            doc.commitTransaction(changed: moved)
+            if doc.objects.indices.contains(idx) {
+                setNeedsDisplay(doc.objects[idx].bounds.insetBy(dx: -110, dy: -48))
+            }
+            syncStyleFromSelectedObject()
+            updateToolbarLayout()
             processLiveHoverPoint(convert(event.locationInWindow, from: nil))
         }
     }

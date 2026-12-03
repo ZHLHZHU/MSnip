@@ -132,6 +132,31 @@ public struct AnnotationDocument: Sendable {
         return nil
     }
 
+    /// 查找可用于选中/移动的标注下标：优先命中当前已选中对象的整个包围盒内部，再从上到下找首个允许直接抓取的标注
+    public func hitMoveIndex(
+        at point: CGPoint,
+        selectedIndex: Int?,
+        activeTool: ToolKind?,
+        commandHeld: Bool,
+        tolerance: CGFloat = 7.0
+    ) -> Int? {
+        if let sel = selectedIndex, objects.indices.contains(sel),
+           objects[sel].canDirectlyGrab(activeTool: activeTool, isSelected: true, commandHeld: commandHeld),
+           objects[sel].hitMoveTarget(at: point, isSelected: true, tolerance: tolerance) {
+            return sel
+        }
+        for idx in objects.indices.reversed() {
+            let isSel = (idx == selectedIndex)
+            guard objects[idx].canDirectlyGrab(activeTool: activeTool, isSelected: isSel, commandHeld: commandHeld) else {
+                continue
+            }
+            if objects[idx].hitMoveTarget(at: point, isSelected: isSel, tolerance: tolerance) {
+                return idx
+            }
+        }
+        return nil
+    }
+
     /// 撤销一步，返回是否发生了回退
     @discardableResult
     public mutating func undo() -> Bool {

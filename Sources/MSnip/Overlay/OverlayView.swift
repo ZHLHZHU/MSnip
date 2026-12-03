@@ -169,7 +169,29 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         }
     }
     var style = AnnotationStyle()
-    var selectedObjectIndex: Int? { didSet { updateToolbarLayout(); needsDisplay = true } }
+    var selectedObjectIndex: Int? {
+        didSet {
+            hoveredAnnotationHandle = nil
+            if selectedObjectIndex != nil { syncStyleFromSelectedObject() }
+            updateToolbarLayout()
+            needsDisplay = true
+        }
+    }
+    var hoveredObjectIndex: Int? {
+        didSet {
+            guard oldValue != hoveredObjectIndex else { return }
+            if let o = oldValue, doc.objects.indices.contains(o) { setNeedsDisplay(doc.objects[o].bounds.insetBy(dx: -18, dy: -18)) }
+            if let n = hoveredObjectIndex, doc.objects.indices.contains(n) { setNeedsDisplay(doc.objects[n].bounds.insetBy(dx: -18, dy: -18)) }
+        }
+    }
+    var hoveredAnnotationHandle: AnnotationHandle? {
+        didSet {
+            guard oldValue != hoveredAnnotationHandle else { return }
+            if let idx = selectedObjectIndex, doc.objects.indices.contains(idx) {
+                setNeedsDisplay(doc.objects[idx].bounds.insetBy(dx: -24, dy: -24))
+            }
+        }
+    }
     var draftAnnotation: Annotation? {
         didSet {
             if let o = oldValue { setNeedsDisplay(o.bounds.insetBy(dx: -14, dy: -14)) }
@@ -275,30 +297,27 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             )
             ctx.restoreGState()
         }
-        if let idx = selectedObjectIndex, doc.objects.indices.contains(idx) {
-            let obj = doc.objects[idx]
-            ctx.saveGState()
-            if let outline = obj.selectionOutlineRect {
-                ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.35).cgColor)
-                ctx.setLineWidth(2.2)
-                ctx.setLineDash(phase: 0, lengths: [4, 3])
-                ctx.stroke(outline)
-                ctx.setStrokeColor(NSColor.systemCyan.cgColor)
-                ctx.setLineWidth(1.2)
-                ctx.stroke(outline)
-                ctx.setLineDash(phase: 0, lengths: [])
-            }
-            for hp in obj.editableHandles() {
-                let r = CGRect(x: hp.point.x - 4.25, y: hp.point.y - 4.25, width: 8.5, height: 8.5)
-                ctx.saveGState()
-                ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: NSColor.black.withAlphaComponent(0.35).cgColor)
-                ctx.setFillColor(NSColor.white.cgColor); ctx.fillEllipse(in: r)
-                ctx.restoreGState()
-                ctx.setStrokeColor(MSnipUITheme.accent.cgColor); ctx.setLineWidth(1.6); ctx.strokeEllipse(in: r)
-            }
-            ctx.restoreGState()
-        }
         drawSelectionChrome(ctx: ctx, sel: sel, cornerRadius: activeRadius)
+        if !isRecordingMode, inPlaceTranslateView == nil, dragOp == nil,
+           let hIdx = hoveredObjectIndex, hIdx != selectedObjectIndex, doc.objects.indices.contains(hIdx) {
+            AnnotationEditChrome.drawHoverPreview(for: doc.objects[hIdx], in: ctx)
+        }
+        if !isRecordingMode, inPlaceTranslateView == nil, let idx = selectedObjectIndex, doc.objects.indices.contains(idx) {
+            let activeHandle: AnnotationHandle? = {
+                if case .resizingAnnotation(let rIdx, let h, _, _) = dragOp, rIdx == idx { return h }
+                return nil
+            }()
+            AnnotationEditChrome.drawSelection(
+                for: doc.objects[idx],
+                hoveredHandle: hoveredAnnotationHandle,
+                activeHandle: activeHandle,
+                in: ctx
+            )
+            if case .resizingAnnotation(let rIdx, let h, _, true) = dragOp, rIdx == idx,
+               let readout = doc.objects[idx].resizeReadoutText(for: h) {
+                AnnotationEditChrome.drawResizeBadge(readout, near: doc.objects[idx].bounds, containerBounds: bounds, in: ctx)
+            }
+        }
         drawEraserCursorRingIfNeeded(in: ctx, sel: sel)
     }
 }
@@ -416,7 +435,8 @@ extension OverlayView {
         toolbar.textCapsule = style.textCapsule
         toolbar.refreshState()
 
-        subbar.activeTool = activeTool
+        let subbarTool = selectedObjectIndex.flatMap { doc.objects.indices.contains($0) ? doc.objects[$0].sourceTool : nil } ?? activeTool
+        subbar.activeTool = subbarTool
         subbar.lineWidth = style.lineWidth
         subbar.colorIndex = colorIndex
         subbar.customColor = customPickedColor
@@ -542,8 +562,31 @@ extension OverlayView {
         eyedropperActive = false
         autoSnap.clearTargets()
         selectedObjectIndex = nil
+        hoveredObjectIndex = nil
+        hoveredAnnotationHandle = nil
         draftAnnotation = nil
         doc = AnnotationDocument()
+    }
+
+    /// 选中已有标注时将二级样式栏颜色、粗细、字号与胶囊状态同步至该对象，避免调大小时从旧工具值跳变
+    func syncStyleFromSelectedObject() {
+        guard let idx = selectedObjectIndex, doc.objects.indices.contains(idx) else { return }
+        let obj = doc.objects[idx]
+        style = obj.style
+        if case .text = obj.payload {
+            let inferredW = min(ToolbarSubbarView.maxStroke, max(ToolbarSubbarView.minStroke, ((obj.style.fontSize - 10.0) / 3.0).rounded()))
+            style.lineWidth = inferredW
+        }
+        if let presetIdx = RGBAColor.presets.firstIndex(of: obj.style.color) {
+            customPickedColor = nil
+            colorIndex = presetIdx
+        } else {
+            customPickedColor = obj.style.color
+        }
+        toolbar.lineWidth = style.lineWidth
+        toolbar.textCapsule = style.textCapsule
+        subbar.lineWidth = style.lineWidth
+        subbar.textCapsule = style.textCapsule
     }
 
     func repositionSubbar() {
@@ -561,8 +604,8 @@ extension OverlayView {
         let tf = toolbar.frame
         let sz = subbar.frame.size
         let sx = min(max(6, tf.minX), bounds.width - sz.width - 6)
-        let aboveY = tf.minY - sz.height - 6
-        let belowY = tf.maxY + 6
+        let aboveY = tf.minY - sz.height - 5
+        let belowY = tf.maxY + 5
         let barIsAboveSel = selection.map { tf.maxY <= $0.minY + 1 } ?? false
         let sy: CGFloat
         if barIsAboveSel && aboveY >= safeTop {

@@ -1,0 +1,455 @@
+import CoreGraphics
+import Foundation
+
+// MARK: - 标注控制柄与二次编辑核心几何
+
+/// 选中标注对象的可拖拽控制柄类型（支持八向框体/四边拖拽、箭头/直线双端点、步骤徽章半径与尾针、文字/笔迹四角缩放）
+public enum AnnotationHandle: Equatable, Sendable {
+    case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
+    case startPoint, endPoint
+    case stepTail
+    case stepRadius
+}
+
+/// 控制柄类型与其在画布坐标系中的锚点位置
+public struct AnnotationHandlePoint: Equatable, Sendable {
+    public let handle: AnnotationHandle
+    public let point: CGPoint
+
+    public init(handle: AnnotationHandle, point: CGPoint) {
+        self.handle = handle
+        self.point = point
+    }
+}
+
+public extension Annotation {
+    /// 对应当前标注的源工具类型（供前台工具直拖优先级与二级样式栏自动联动）
+    var sourceTool: ToolKind {
+        switch payload {
+        case .rect:         return .rect
+        case .ellipse:      return .ellipse
+        case .arrow:        return .arrow
+        case .line:         return .line
+        case .pen:          return .pen
+        case .highlighter:  return .highlighter
+        case .step:         return .step
+        case .mosaic:       return .mosaic
+        case .gaussianBlur: return .gaussianBlur
+        case .spotlight:    return .spotlight
+        case .text:         return .text
+        }
+    }
+
+    /// 判定在当前工具激活态下，点击已有标注时是否应直接选中并拖拽（PixPin 风格：无需先取消工具）：
+    /// - 橡皮擦始终执行擦除；已选中 / 无工具 / 按住 ⌘ 始终允许直拖；
+    /// - 画笔与荧光笔自由涂鸦期间不抢占未选中的标注；
+    /// - 框线、箭头/直线、文字、步骤序号以及非涂鸦工具下的自由笔迹均可直接点中拖动；
+    /// - 大面积底纹（马赛克/毛玻璃/聚光灯）仅在同类工具或已选中/无工具下直拖，避免在打码区上方画红框时误拖底层打码。
+    func canDirectlyGrab(activeTool: ToolKind?, isSelected: Bool, commandHeld: Bool) -> Bool {
+        if activeTool == .eraser { return false }
+        if isSelected || activeTool == nil || commandHeld { return true }
+        if activeTool == .pen || activeTool == .highlighter { return false }
+        switch payload {
+        case .rect, .ellipse, .arrow, .line, .text, .step, .pen, .highlighter:
+            return true
+        case .mosaic, .gaussianBlur, .spotlight:
+            return activeTool == sourceTool
+        }
+    }
+
+    /// 矩形 / 椭圆 / 打码 / 文字 / 笔迹用于绘制控制柄与选中框的基准几何框
+    var handleBox: CGRect? {
+        switch payload {
+        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .spotlight(let r):
+            return r
+        case .text(let origin, _, let size):
+            return CGRect(origin: origin, size: CGSize(width: max(20, size.width), height: max(20, size.height)))
+        case .pen(let pts), .highlighter(let pts):
+            guard let first = pts.first else { return nil }
+            var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
+            for p in pts {
+                minX = min(minX, p.x); maxX = max(maxX, p.x)
+                minY = min(minY, p.y); maxY = max(maxY, p.y)
+            }
+            return CGRect(x: minX, y: minY, width: max(8, maxX - minX), height: max(8, maxY - minY))
+        case .arrow, .line, .step:
+            return nil
+        }
+    }
+
+    /// 选中态虚线框几何范围（与控制柄严格对齐；箭头、直线与步骤序号不画外接矩形框）
+    var selectionOutlineRect: CGRect? {
+        switch payload {
+        case .arrow, .line, .step:
+            return nil
+        default:
+            return handleBox
+        }
+    }
+
+    /// 选中态移动命中测试：已选中对象允许直接拖拽其整个包围盒内部，不再要求精准点中细边框
+    func hitMoveTarget(at p: CGPoint, isSelected: Bool, tolerance: CGFloat = 7.0) -> Bool {
+        if isSelected, let box = handleBox {
+            if box.insetBy(dx: -tolerance, dy: -tolerance).contains(p) {
+                return true
+            }
+        }
+        return hitTest(p, tolerance: tolerance)
+    }
+
+    /// 计算步骤序号徽章的圆周缩放控制柄位置（有尾针时自动落在与尾针正交的另一侧避免重叠）
+    private func stepRadiusHandlePoint(center: CGPoint, tail: CGPoint?) -> CGPoint {
+        let r = style.stepBadgeRadius
+        if let tail {
+            let dx = tail.x - center.x
+            let dy = tail.y - center.y
+            let dist = hypot(dx, dy)
+            if dist > 1.0 {
+                let nx = -dx / dist
+                let ny = -dy / dist
+                return CGPoint(x: center.x + nx * r, y: center.y + ny * r)
+            }
+        }
+        let d = r * 0.70710678
+        return CGPoint(x: center.x + d, y: center.y + d)
+    }
+
+    /// 返回当前标注支持的二次编辑控制柄列表（角点/端点在前、边中点在后，确保小框优先命中角点）
+    func editableHandles() -> [AnnotationHandlePoint] {
+        switch payload {
+        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .spotlight(let r):
+            var list: [AnnotationHandlePoint] = [
+                AnnotationHandlePoint(handle: .topLeft, point: CGPoint(x: r.minX, y: r.minY)),
+                AnnotationHandlePoint(handle: .topRight, point: CGPoint(x: r.maxX, y: r.minY)),
+                AnnotationHandlePoint(handle: .bottomLeft, point: CGPoint(x: r.minX, y: r.maxY)),
+                AnnotationHandlePoint(handle: .bottomRight, point: CGPoint(x: r.maxX, y: r.maxY))
+            ]
+            if r.width >= 24 {
+                list.append(AnnotationHandlePoint(handle: .top, point: CGPoint(x: r.midX, y: r.minY)))
+                list.append(AnnotationHandlePoint(handle: .bottom, point: CGPoint(x: r.midX, y: r.maxY)))
+            }
+            if r.height >= 24 {
+                list.append(AnnotationHandlePoint(handle: .left, point: CGPoint(x: r.minX, y: r.midY)))
+                list.append(AnnotationHandlePoint(handle: .right, point: CGPoint(x: r.maxX, y: r.midY)))
+            }
+            return list
+        case .arrow(let a, let b), .line(let a, let b):
+            return [
+                AnnotationHandlePoint(handle: .startPoint, point: a),
+                AnnotationHandlePoint(handle: .endPoint, point: b)
+            ]
+        case .step(let center, let tail, _):
+            var list: [AnnotationHandlePoint] = []
+            if let tail {
+                list.append(AnnotationHandlePoint(handle: .stepTail, point: tail))
+            }
+            list.append(AnnotationHandlePoint(handle: .stepRadius, point: stepRadiusHandlePoint(center: center, tail: tail)))
+            return list
+        case .text, .pen, .highlighter:
+            guard let r = handleBox else { return [] }
+            return [
+                AnnotationHandlePoint(handle: .topLeft, point: CGPoint(x: r.minX, y: r.minY)),
+                AnnotationHandlePoint(handle: .topRight, point: CGPoint(x: r.maxX, y: r.minY)),
+                AnnotationHandlePoint(handle: .bottomLeft, point: CGPoint(x: r.minX, y: r.maxY)),
+                AnnotationHandlePoint(handle: .bottomRight, point: CGPoint(x: r.maxX, y: r.maxY))
+            ]
+        }
+    }
+
+    /// 检测鼠标点是否命中某个二次编辑控制柄：
+    /// - 对小框在中心保留明确移动区，避免 4 个角柄重叠压死导致无法拖动；
+    /// - 对矩形/椭圆/打码/聚光灯支持直接拖选中框四条边本身（不必只瞄准中间圆点）。
+    func hitEditableHandle(at point: CGPoint, radius: CGFloat = 9.0) -> AnnotationHandle? {
+        if let r = handleBox {
+            // 极小标注保留中心 ~44% 区域专门用于移动，从外侧/角点仍享有完整半径便于抓柄
+            let innerReserve = r.insetBy(dx: min(radius, r.width * 0.28), dy: min(radius, r.height * 0.28))
+            if innerReserve.width > 0 && innerReserve.height > 0 && innerReserve.contains(point) {
+                return nil
+            }
+        } else if case .step(let center, _, _) = payload {
+            // 步骤徽章中心 60% 区域专留给移动，避免小徽章被圆周半径控制柄挤占中心
+            if hypot(point.x - center.x, point.y - center.y) < style.stepBadgeRadius * 0.6 {
+                return nil
+            }
+        }
+        // 1) 优先命中显式控制柄（选最近的一个，防止小框上两柄交叉时错选）
+        var bestHandle: AnnotationHandle?
+        var bestDist = radius + 0.001
+        for item in editableHandles() {
+            let d = hypot(point.x - item.point.x, point.y - item.point.y)
+            if d <= radius && d < bestDist {
+                bestDist = d
+                bestHandle = item.handle
+            }
+        }
+        if let bestHandle { return bestHandle }
+
+        // 2) 对八向框体支持直接拖动四条边本身缩放
+        switch payload {
+        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .spotlight(let r):
+            let edgeTol = min(5.5, max(3.5, radius * 0.6))
+            let cornerGuard = max(radius, 9.0)
+            if r.width >= 24, point.x >= r.minX + cornerGuard, point.x <= r.maxX - cornerGuard {
+                if abs(point.y - r.minY) <= edgeTol { return .top }
+                if abs(point.y - r.maxY) <= edgeTol { return .bottom }
+            }
+            if r.height >= 24, point.y >= r.minY + cornerGuard, point.y <= r.maxY - cornerGuard {
+                if abs(point.x - r.minX) <= edgeTol { return .left }
+                if abs(point.x - r.maxX) <= edgeTol { return .right }
+            }
+        default:
+            break
+        }
+        return nil
+    }
+
+    /// 钳制平移偏移，避免把标注整件拖出选区外被裁剪消失（允许部分贴边露出，但始终留有可抓回区域）
+    func clampedTranslationDelta(dx: CGFloat, dy: CGFloat, within limit: CGRect) -> CGPoint {
+        guard limit.width >= 8, limit.height >= 8 else { return CGPoint(x: dx, y: dy) }
+        let b = bounds
+        let keepX = min(24.0, max(8.0, b.width * 0.5))
+        let keepY = min(24.0, max(8.0, b.height * 0.5))
+        let minDx = (limit.minX + keepX) - b.maxX
+        let maxDx = (limit.maxX - keepX) - b.minX
+        let minDy = (limit.minY + keepY) - b.maxY
+        let maxDy = (limit.maxY - keepY) - b.minY
+        let cx = (minDx <= maxDx) ? min(max(dx, minDx), maxDx) : dx
+        let cy = (minDy <= maxDy) ? min(max(dy, minDy), maxDy) : dy
+        return CGPoint(x: cx, y: cy)
+    }
+
+    /// 缩放控制柄拖拽期间展示的紧凑实时尺寸/字号/角度读数
+    func resizeReadoutText(for handle: AnnotationHandle) -> String? {
+        switch payload {
+        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .spotlight(let r):
+            return "\(Int(r.width.rounded())) × \(Int(r.height.rounded()))"
+        case .text:
+            return "\(Int(style.fontSize.rounded())) pt"
+        case .step(let center, let tail, _):
+            if handle == .stepTail, let tail {
+                let len = Int(hypot(tail.x - center.x, tail.y - center.y).rounded())
+                return "\(len) px"
+            }
+            return "\(Int((style.stepBadgeRadius * 2.0).rounded())) px"
+        case .arrow(let a, let b), .line(let a, let b):
+            let dx = b.x - a.x, dy = b.y - a.y
+            let len = Int(hypot(dx, dy).rounded())
+            var deg = Int((atan2(-dy, dx) * 180.0 / .pi).rounded())
+            if deg < 0 { deg += 360 }
+            return "\(len) px · \(deg)°"
+        case .pen, .highlighter:
+            guard let r = handleBox else { return nil }
+            return "\(Int(r.width.rounded())) × \(Int(r.height.rounded()))"
+        }
+    }
+
+    /// 根据控制柄拖拽目标点计算新的完整标注（含文字平滑缩放、步骤徽章半径缩放、笔迹等比/自由缩放与边柄自然翻转）
+    static func resizedAnnotation(
+        from initial: Annotation,
+        handle: AnnotationHandle,
+        to target: CGPoint,
+        shift: Bool = false,
+        minBoxSize: CGFloat = 6.0,
+        measureText: ((String, CGFloat, Bool) -> CGSize)? = nil
+    ) -> Annotation {
+        var out = initial
+        if case .text(let origin, let content, let measuredSize) = initial.payload {
+            let initBox = CGRect(
+                origin: origin,
+                size: CGSize(width: max(20, measuredSize.width), height: max(20, measuredSize.height))
+            )
+            let anchor: CGPoint
+            let sxSign: CGFloat
+            let sySign: CGFloat
+            switch handle {
+            case .topLeft:
+                anchor = CGPoint(x: initBox.maxX, y: initBox.maxY); sxSign = -1; sySign = -1
+            case .topRight:
+                anchor = CGPoint(x: initBox.minX, y: initBox.maxY); sxSign = 1; sySign = -1
+            case .bottomLeft:
+                anchor = CGPoint(x: initBox.maxX, y: initBox.minY); sxSign = -1; sySign = 1
+            case .bottomRight:
+                anchor = CGPoint(x: initBox.minX, y: initBox.minY); sxSign = 1; sySign = 1
+            default:
+                return initial
+            }
+            // 按水平/垂直归一化伸缩的均值计算字号：横拉与竖拉响应均衡且连续无跳变，对角线精确 1:1
+            let u = ((target.x - anchor.x) * sxSign) / initBox.width
+            let v = ((target.y - anchor.y) * sySign) / initBox.height
+            let rawScale = max(0.15, (u + v) * 0.5)
+            let nextFont = min(96.0, max(10.0, (initial.style.fontSize * rawScale * 2.0).rounded() / 2.0))
+            let ratio = nextFont / max(1.0, initial.style.fontSize)
+            let nextSize = measureText?(content, nextFont, initial.style.textCapsule)
+                ?? CGSize(width: max(20, initBox.width * ratio), height: max(20, initBox.height * ratio))
+            let newX = (handle == .topLeft || handle == .bottomLeft) ? (anchor.x - nextSize.width) : anchor.x
+            let newY = (handle == .topLeft || handle == .topRight) ? (anchor.y - nextSize.height) : anchor.y
+            out.style.fontSize = nextFont
+            out.payload = .text(origin: CGPoint(x: newX, y: newY), content: content, measuredSize: nextSize)
+            return out
+        }
+        if case .step(let center, _, _) = initial.payload, handle == .stepRadius {
+            let dist = hypot(target.x - center.x, target.y - center.y)
+            let rawLineW = ((dist - 9.0) / 1.4).rounded()
+            out.style.lineWidth = min(18.0, max(1.0, rawLineW))
+            return out
+        }
+        out.payload = resizedPayload(from: initial.payload, handle: handle, to: target, shift: shift, minBoxSize: minBoxSize)
+        return out
+    }
+
+    /// 根据控制柄拖拽目标点计算新的标注载荷（纯函数，支持八向框体翻转、笔迹按原比例缩放与 `⇧` 约束）
+    static func resizedPayload(
+        from initial: AnnotationPayload,
+        handle: AnnotationHandle,
+        to target: CGPoint,
+        shift: Bool = false,
+        minBoxSize: CGFloat = 6.0
+    ) -> AnnotationPayload {
+        switch initial {
+        case .rect(let r):
+            return .rect(resizeBox(r, handle: handle, to: target, shift: shift, minSize: minBoxSize))
+        case .ellipse(let r):
+            return .ellipse(resizeBox(r, handle: handle, to: target, shift: shift, minSize: minBoxSize))
+        case .mosaic(let r):
+            return .mosaic(resizeBox(r, handle: handle, to: target, shift: shift, minSize: minBoxSize))
+        case .gaussianBlur(let r):
+            return .gaussianBlur(resizeBox(r, handle: handle, to: target, shift: shift, minSize: minBoxSize))
+        case .spotlight(let r):
+            return .spotlight(resizeBox(r, handle: handle, to: target, shift: shift, minSize: minBoxSize))
+        case .arrow(let a, let b):
+            if handle == .startPoint {
+                let p = shift ? Geometry.angleSnappedEnd(from: b, to: target) : target
+                return .arrow(from: p, to: b)
+            } else {
+                let p = shift ? Geometry.angleSnappedEnd(from: a, to: target) : target
+                return .arrow(from: a, to: p)
+            }
+        case .line(let a, let b):
+            if handle == .startPoint {
+                let p = shift ? Geometry.angleSnappedEnd(from: b, to: target) : target
+                return .line(from: p, to: b)
+            } else {
+                let p = shift ? Geometry.angleSnappedEnd(from: a, to: target) : target
+                return .line(from: a, to: p)
+            }
+        case .step(let center, let tail, let num):
+            guard handle == .stepTail, tail != nil else { return initial }
+            let p = shift ? Geometry.angleSnappedEnd(from: center, to: target) : target
+            return .step(center: center, tail: p, number: num)
+        case .pen(let pts):
+            return .pen(points: scalePolyline(pts, handle: handle, to: target, keepAspect: shift, minSize: max(8.0, minBoxSize)))
+        case .highlighter(let pts):
+            return .highlighter(points: scalePolyline(pts, handle: handle, to: target, keepAspect: shift, minSize: max(8.0, minBoxSize)))
+        case .text:
+            return initial
+        }
+    }
+
+    private static func scalePolyline(
+        _ pts: [CGPoint],
+        handle: AnnotationHandle,
+        to target: CGPoint,
+        keepAspect: Bool,
+        minSize: CGFloat
+    ) -> [CGPoint] {
+        guard let first = pts.first, pts.count >= 2 else { return pts }
+        var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
+        for p in pts {
+            minX = min(minX, p.x); maxX = max(maxX, p.x)
+            minY = min(minY, p.y); maxY = max(maxY, p.y)
+        }
+        let origW = max(1.0, maxX - minX)
+        let origH = max(1.0, maxY - minY)
+        let orig = CGRect(x: minX, y: minY, width: origW, height: origH)
+        let anchor = cornerAnchor(of: orig, for: handle)
+        let adjustedTarget: CGPoint
+        if keepAspect {
+            let dx = target.x - anchor.x
+            let dy = target.y - anchor.y
+            let scale = max(abs(dx) / origW, abs(dy) / origH)
+            adjustedTarget = CGPoint(
+                x: anchor.x + (dx >= 0 ? 1 : -1) * origW * scale,
+                y: anchor.y + (dy >= 0 ? 1 : -1) * origH * scale
+            )
+        } else {
+            adjustedTarget = target
+        }
+        let next = resizeBox(orig, handle: handle, to: adjustedTarget, shift: false, minSize: minSize)
+        let flipX = (handle == .topLeft || handle == .bottomLeft) ? (adjustedTarget.x > anchor.x) : (adjustedTarget.x < anchor.x)
+        let flipY = (handle == .topLeft || handle == .topRight) ? (adjustedTarget.y > anchor.y) : (adjustedTarget.y < anchor.y)
+        let sx = next.width / origW
+        let sy = next.height / origH
+        return pts.map { pt in
+            let nx = flipX ? (next.maxX - (pt.x - orig.minX) * sx) : (next.minX + (pt.x - orig.minX) * sx)
+            let ny = flipY ? (next.maxY - (pt.y - orig.minY) * sy) : (next.minY + (pt.y - orig.minY) * sy)
+            return CGPoint(x: nx, y: ny)
+        }
+    }
+
+    private static func cornerAnchor(of rect: CGRect, for handle: AnnotationHandle) -> CGPoint {
+        switch handle {
+        case .topLeft:     return CGPoint(x: rect.maxX, y: rect.maxY)
+        case .topRight:    return CGPoint(x: rect.minX, y: rect.maxY)
+        case .bottomLeft:  return CGPoint(x: rect.maxX, y: rect.minY)
+        default:           return CGPoint(x: rect.minX, y: rect.minY)
+        }
+    }
+
+    private static func resizeBox(
+        _ rect: CGRect,
+        handle: AnnotationHandle,
+        to target: CGPoint,
+        shift: Bool,
+        minSize: CGFloat
+    ) -> CGRect {
+        switch handle {
+        case .top:
+            let anchor = rect.maxY
+            if target.y <= anchor - minSize {
+                return CGRect(x: rect.minX, y: target.y, width: rect.width, height: anchor - target.y)
+            } else if target.y >= anchor + minSize {
+                return CGRect(x: rect.minX, y: anchor, width: rect.width, height: target.y - anchor)
+            }
+            return CGRect(x: rect.minX, y: anchor - minSize, width: rect.width, height: minSize)
+        case .bottom:
+            let anchor = rect.minY
+            if target.y >= anchor + minSize {
+                return CGRect(x: rect.minX, y: anchor, width: rect.width, height: target.y - anchor)
+            } else if target.y <= anchor - minSize {
+                return CGRect(x: rect.minX, y: target.y, width: rect.width, height: anchor - target.y)
+            }
+            return CGRect(x: rect.minX, y: anchor, width: rect.width, height: minSize)
+        case .left:
+            let anchor = rect.maxX
+            if target.x <= anchor - minSize {
+                return CGRect(x: target.x, y: rect.minY, width: anchor - target.x, height: rect.height)
+            } else if target.x >= anchor + minSize {
+                return CGRect(x: anchor, y: rect.minY, width: target.x - anchor, height: rect.height)
+            }
+            return CGRect(x: anchor - minSize, y: rect.minY, width: minSize, height: rect.height)
+        case .right:
+            let anchor = rect.minX
+            if target.x >= anchor + minSize {
+                return CGRect(x: anchor, y: rect.minY, width: target.x - anchor, height: rect.height)
+            } else if target.x <= anchor - minSize {
+                return CGRect(x: target.x, y: rect.minY, width: anchor - target.x, height: rect.height)
+            }
+            return CGRect(x: anchor, y: rect.minY, width: minSize, height: rect.height)
+        case .topLeft, .topRight, .bottomLeft, .bottomRight:
+            let anchor = cornerAnchor(of: rect, for: handle)
+            let end = shift ? Geometry.squareConstrainedEnd(from: anchor, to: target) : target
+            var out = Geometry.normalizedRect(from: anchor, to: end)
+            if out.width < minSize {
+                out.size.width = minSize
+                if target.x < anchor.x { out.origin.x = anchor.x - minSize }
+            }
+            if out.height < minSize {
+                out.size.height = minSize
+                if target.y < anchor.y { out.origin.y = anchor.y - minSize }
+            }
+            return out
+        default:
+            return rect
+        }
+    }
+}

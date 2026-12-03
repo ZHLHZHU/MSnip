@@ -172,8 +172,10 @@ final class CollageInlineEditorView: NSView {
         }
 
         let w = bounds.width, h = bounds.height
-        let showSub = (annotationCanvas?.activeTool != nil)
-        let dockH: CGFloat = showSub ? 88 : 50
+        let showSub = (annotationCanvas?.activeStyleTool != nil)
+        let dockH: CGFloat = showSub
+            ? (ToolbarView.barHeight + ToolbarSubbarView.subHeight + 16)
+            : (ToolbarView.barHeight + 12)
         botDiv?.frame = NSRect(x: 0, y: h - dockH - 1, width: w, height: 1)
         bottomDock?.frame = NSRect(x: 0, y: h - dockH, width: w, height: dockH)
         toolbarView.frame.origin = NSPoint(x: round((w - toolbarView.frame.width) * 0.5), y: 6)
@@ -361,8 +363,8 @@ extension CollageInlineEditorView {
         case .toggleTextCapsule: canvas.togglePinTextCapsule()
         case .selectColor(let c): canvas.applyStyleColor(c); syncToolbarFromCanvas()
         case .selectStroke(let w): canvas.applyStrokeWidth(w); syncToolbarFromCanvas()
-        case .undo: _ = canvas.doc.undo(); canvas.needsDisplay = true; syncToolbarFromCanvas()
-        case .redo: _ = canvas.doc.redo(); canvas.needsDisplay = true; syncToolbarFromCanvas()
+        case .undo: canvas.selectedIndex = nil; _ = canvas.doc.undo(); canvas.needsDisplay = true; syncToolbarFromCanvas()
+        case .redo: canvas.selectedIndex = nil; _ = canvas.doc.redo(); canvas.needsDisplay = true; syncToolbarFromCanvas()
         case .clearAnnotations: canvas.doc.clearAll(); canvas.selectedIndex = nil; canvas.needsDisplay = true; syncToolbarFromCanvas()
         case .autoRedact:
             guard let img = baseImage else { return }
@@ -393,9 +395,12 @@ extension CollageInlineEditorView {
         toolbarView.canUndo = c.doc.canUndo; toolbarView.canRedo = c.doc.canRedo
         toolbarView.nextStepNumber = c.doc.nextStepNumber(); toolbarView.colorIndex = c.colorIndex; toolbarView.lineWidth = c.style.lineWidth
         toolbarView.refreshState()
-        subbarView.activeTool = c.activeTool; subbarView.lineWidth = c.style.lineWidth
+        let subTool = c.activeStyleTool
+        let wasHidden = subbarView.isHidden
+        subbarView.activeTool = subTool; subbarView.lineWidth = c.style.lineWidth
         subbarView.colorIndex = c.colorIndex; subbarView.textCapsule = c.style.textCapsule
-        subbarView.isHidden = (c.activeTool == nil); subbarView.refresh()
+        subbarView.isHidden = (subTool == nil); subbarView.refresh()
+        if wasHidden != subbarView.isHidden { layoutEditor() }
         configureHeaderButtons()
     }
 

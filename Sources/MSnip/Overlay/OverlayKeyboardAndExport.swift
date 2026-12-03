@@ -535,9 +535,11 @@ extension OverlayView {
     }
 
     func handleArrowKey(dx: CGFloat, dy: CGFloat, ctrl: Bool, shift: Bool) {
-        if let idx = selectedObjectIndex {
+        if let idx = selectedObjectIndex, doc.objects.indices.contains(idx) {
             let step: CGFloat = shift ? 5.0 : 1.0
-            doc.modifyWithHistory(at: idx) { $0.translate(dx: dx * step, dy: dy * step) }
+            let delta = selection.map { doc.objects[idx].clampedTranslationDelta(dx: dx * step, dy: dy * step, within: $0) }
+                ?? CGPoint(x: dx * step, y: dy * step)
+            doc.modifyWithHistory(at: idx) { $0.translate(dx: delta.x, dy: delta.y) }
             updateToolbarLayout()
             needsDisplay = true
             return

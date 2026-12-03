@@ -91,8 +91,8 @@ final class ToolbarView: NSView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
-    static let barHeight: CGFloat = 40
-    static let gripWidth: CGFloat = 18
+    static let barHeight: CGFloat = 34
+    static let gripWidth: CGFloat = 15
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 540, height: Self.barHeight))
@@ -260,7 +260,7 @@ final class ToolbarView: NSView {
         ctx.saveGState()
         ctx.clip(to: dirtyRect)
 
-        MSnipUITheme.drawPorcelainBar(ctx: ctx, bounds: bounds, radius: 9.5)
+        MSnipUITheme.drawPorcelainBar(ctx: ctx, bounds: bounds, radius: 8.5)
 
         if showsDragHandle {
             Self.drawGripDots(ctx: ctx, in: CGRect(x: 4, y: 0, width: Self.gripWidth - 2, height: Self.barHeight))
@@ -282,7 +282,7 @@ extension ToolbarView {
 
     static func drawButtonBg(ctx: CGContext, rect: CGRect, active: Bool, hovered: Bool, darkSurface: Bool = false) {
         guard active || hovered else { return }
-        let path = CGPath(roundedRect: rect, cornerWidth: 6.5, cornerHeight: 6.5, transform: nil)
+        let path = CGPath(roundedRect: rect, cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
         ctx.saveGState()
         if darkSurface {
             let color = active ? accentBlue.withAlphaComponent(0.88) : NSColor.white.withAlphaComponent(0.15)
@@ -293,9 +293,10 @@ extension ToolbarView {
             ctx.setFillColor(MSnipUITheme.activeSoftFill.cgColor)
             ctx.addPath(path)
             ctx.fillPath()
-            ctx.setStrokeColor(accentBlue.withAlphaComponent(0.32).cgColor)
+            let strokePath = CGPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 5.0, cornerHeight: 5.0, transform: nil)
+            ctx.setStrokeColor(accentBlue.withAlphaComponent(0.35).cgColor)
             ctx.setLineWidth(1.0)
-            ctx.addPath(path)
+            ctx.addPath(strokePath)
             ctx.strokePath()
         } else {
             ctx.setFillColor(MSnipUITheme.hoverFill.cgColor)
@@ -308,11 +309,11 @@ extension ToolbarView {
     static func drawGripDots(ctx: CGContext, in rect: CGRect) {
         ctx.saveGState()
         ctx.setFillColor(MSnipUITheme.inkMuted.withAlphaComponent(0.55).cgColor)
-        let cols: [CGFloat] = [round(rect.midX - 2.5), round(rect.midX + 2.5)]
-        let rows: [CGFloat] = [round(rect.midY - 5.0), round(rect.midY), round(rect.midY + 5.0)]
+        let cols: [CGFloat] = [round(rect.midX - 2.3), round(rect.midX + 2.3)]
+        let rows: [CGFloat] = [round(rect.midY - 4.5), round(rect.midY), round(rect.midY + 4.5)]
         for cx in cols {
             for cy in rows {
-                ctx.fillEllipse(in: CGRect(x: cx - 1.1, y: cy - 1.1, width: 2.2, height: 2.2))
+                ctx.fillEllipse(in: CGRect(x: cx - 1.0, y: cy - 1.0, width: 2.0, height: 2.0))
             }
         }
         ctx.restoreGState()
@@ -320,20 +321,46 @@ extension ToolbarView {
 
     static func drawSmallChevron(ctx: CGContext, x: CGFloat, centerY: CGFloat, active: Bool) {
         ctx.saveGState()
-        let tint = active ? accentBlue : MSnipUITheme.inkSecondary.withAlphaComponent(0.75)
+        let tint = active ? accentBlue.withAlphaComponent(0.85) : MSnipUITheme.inkSecondary.withAlphaComponent(0.65)
         ctx.setStrokeColor(tint.cgColor)
-        ctx.setLineWidth(1.3)
+        ctx.setLineWidth(1.2)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
-        ctx.move(to: CGPoint(x: x - 2.5, y: centerY - 1.2))
-        ctx.addLine(to: CGPoint(x: x, y: centerY + 1.5))
-        ctx.addLine(to: CGPoint(x: x + 2.5, y: centerY - 1.2))
+        let cx = round(x * 2.0) * 0.5
+        let cy = round(centerY * 2.0) * 0.5
+        ctx.move(to: CGPoint(x: cx - 2.0, y: cy - 0.9))
+        ctx.addLine(to: CGPoint(x: cx, y: cy + 1.2))
+        ctx.addLine(to: CGPoint(x: cx + 2.0, y: cy - 0.9))
         ctx.strokePath()
         ctx.restoreGState()
     }
 
     static func drawSymbol(_ name: String, in rect: CGRect, pointSize: CGFloat = 12.2, alpha: CGFloat = 0.94, tint: NSColor = ToolbarView.inkDark) {
         GeekTheme.drawSymbol(name, pointSize: pointSize, weight: .medium, in: rect, alpha: alpha, tint: tint)
+    }
+
+    /// 截图主工具栏居中字号图标渲染（14pt 基准 + 按符号墨迹密度微调字号与字重，让整排图标视觉大小与清晰度齐平）
+    static func drawToolbarIcon(_ name: String, in rect: CGRect, baseSize: CGFloat = 14.0, alpha: CGFloat = 0.96, tint: NSColor = ToolbarView.inkDark) {
+        let (delta, weight): (CGFloat, NSFont.Weight) = {
+            switch name {
+            case "pencil":
+                return (1.0, .semibold)
+            case "arrow.up.right":
+                return (0.0, .semibold)
+            case "character":
+                return (0.5, .semibold)
+            case "xmark":
+                return (-0.5, .semibold)
+            case "text.viewfinder", "function", "character.bubble":
+                return (1.0, .medium)
+            case "checkerboard.rectangle", "drop.circle", "eraser", "pin", "square.and.arrow.down", "cursorarrow.click.2", "camera.viewfinder":
+                return (0.5, .medium)
+            default:
+                if name.hasSuffix(".circle") { return (1.0, .medium) }
+                return (0.0, .medium)
+            }
+        }()
+        GeekTheme.drawSymbol(name, pointSize: baseSize + delta, weight: weight, in: rect, alpha: alpha, tint: tint)
     }
 
     static func drawEyedropperItem(
@@ -345,7 +372,7 @@ extension ToolbarView {
     ) {
         drawButtonBg(ctx: ctx, rect: rect, active: active, hovered: hovered)
         let tint: NSColor = active ? accentBlue : inkDark
-        drawSymbol("eyedropper", in: rect, alpha: 0.94, tint: tint)
+        drawSymbol("eyedropper", in: rect, pointSize: 13.5, alpha: 0.96, tint: tint)
         if let c = customColor {
             let dot = CGRect(x: rect.maxX - 8.5, y: rect.maxY - 8.5, width: 6, height: 6)
             ctx.setFillColor(c.cgColor)
@@ -413,8 +440,8 @@ extension ToolbarView {
     func buildRecordingSetupItems(x: inout CGFloat, y: CGFloat, h: CGFloat, into list: inout [HitItem]) {
         for fmt in RecordingFormat.allCases {
             let active = (recordingFormat == fmt)
-            let rect = CGRect(x: x, y: y, width: 44, height: h)
-            x += 46
+            let rect = CGRect(x: x, y: y, width: 42, height: h)
+            x += 44
             list.append(HitItem(rect: rect, tooltip: L("录屏输出格式：%@", fmt.badgeTitle), enabled: true, draw: { ctx, r, hov in
                 Self.drawButtonBg(ctx: ctx, rect: r, active: active, hovered: hov)
                 GeekTheme.drawText(
@@ -436,13 +463,14 @@ extension ToolbarView {
         x = appendDivider(at: x, into: &list)
         list.append(iconAction(x: &x, y: y, h: h, symbol: "camera.viewfinder", tip: L("切回截图工具栏 (%@)", keyUpper(.record)), enabled: true, tint: Self.inkDark, action: .exitRecordingMode))
         list.append(iconAction(x: &x, y: y, h: h, symbol: "xmark", tip: L("退出录屏 (%@ / Esc)", keyUpper(.cancel)), enabled: true, tint: MSnipUITheme.inkSecondary, action: .cancel))
-        let recRect = CGRect(x: x + 2, y: y, width: 94, height: h)
-        x += 98
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let label = L("开始录制")
+        let tw = GeekTheme.measureTextWidth(label, font: font)
+        let recW = max(88, ceil(7.0 + 6.0 + tw + 18))
+        let recRect = CGRect(x: x + 2, y: y, width: recW, height: h)
+        x += 2 + recW
         list.append(HitItem(rect: recRect, tooltip: L("开始录制当前选区 (↩ / 双击选区)"), enabled: true, draw: { ctx, r, hov in
-            MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: r, radius: 7.0, color: MSnipUITheme.danger, hovered: hov)
-            let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-            let label = L("开始录制")
-            let tw = GeekTheme.measureTextWidth(label, font: font)
+            MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: r, radius: 5.5, color: MSnipUITheme.danger, hovered: hov)
             let sx = GeekTheme.snap(r.midX - (7.0 + 6.0 + tw) * 0.5)
             MSnipUITheme.drawStatusDot(ctx: ctx, center: CGPoint(x: sx + 3.5, y: r.midY), color: .white, halo: false)
             GeekTheme.drawText(label, in: CGRect(x: sx + 13, y: r.minY, width: tw + 2, height: r.height), font: font, color: .white)

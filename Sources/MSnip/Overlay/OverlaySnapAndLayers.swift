@@ -335,6 +335,7 @@ enum OverlayCursorKind: Equatable {
         case .top, .bottom:               return .resizeUpDown
         case .topLeft, .bottomRight:      return .resizeDiagonalNWSE
         case .topRight, .bottomLeft:      return .resizeDiagonalNESW
+        case .stepRadius:                 return .resizeDiagonalNWSE
         case .startPoint, .endPoint, .stepTail: return .pointingHand
         }
     }
@@ -346,6 +347,131 @@ enum OverlayCursorKind: Equatable {
         case .topLeft, .bottomRight: return .resizeDiagonalNWSE
         case .topRight, .bottomLeft: return .resizeDiagonalNESW
         }
+    }
+}
+
+/// 标注编辑态共享视觉装饰（悬停可抓预览、选中虚线/圆环、悬停放大控制柄与实时缩放读数胶囊，供全屏覆盖层与贴图/拼图画布共用）
+enum AnnotationEditChrome {
+    /// 绘制未选中但可直接抓取标注的轻柔悬停外框预览
+    static func drawHoverPreview(for obj: Annotation, in ctx: CGContext, zoom: CGFloat = 1.0) {
+        let z = max(0.05, zoom)
+        ctx.saveGState()
+        let accent = MSnipUITheme.accent.withAlphaComponent(0.72).cgColor
+        if let outline = obj.selectionOutlineRect {
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.65).cgColor)
+            ctx.setLineWidth(2.2 / z)
+            ctx.setLineDash(phase: 0, lengths: [4.0 / z, 3.0 / z])
+            ctx.stroke(outline)
+            ctx.setStrokeColor(accent)
+            ctx.setLineWidth(1.25 / z)
+            ctx.stroke(outline)
+        } else if case .step(let center, _, _) = obj.payload {
+            let r = obj.style.stepBadgeRadius + 3.0
+            let circle = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+            ctx.setStrokeColor(accent)
+            ctx.setLineWidth(1.5 / z)
+            ctx.setLineDash(phase: 0, lengths: [4.0 / z, 3.0 / z])
+            ctx.strokeEllipse(in: circle)
+        } else {
+            let hr = 3.2 / z
+            for hp in obj.editableHandles() {
+                let r = CGRect(x: hp.point.x - hr, y: hp.point.y - hr, width: hr * 2, height: hr * 2)
+                ctx.setFillColor(NSColor.white.withAlphaComponent(0.92).cgColor)
+                ctx.fillEllipse(in: r)
+                ctx.setStrokeColor(accent)
+                ctx.setLineWidth(1.3 / z)
+                ctx.strokeEllipse(in: r)
+            }
+        }
+        ctx.restoreGState()
+    }
+
+    /// 绘制已选中标注的虚线框/圆环与可悬停高亮的控制柄
+    static func drawSelection(
+        for obj: Annotation,
+        hoveredHandle: AnnotationHandle?,
+        activeHandle: AnnotationHandle?,
+        in ctx: CGContext,
+        zoom: CGFloat = 1.0
+    ) {
+        let z = max(0.05, zoom)
+        ctx.saveGState()
+        if let outline = obj.selectionOutlineRect {
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.36).cgColor)
+            ctx.setLineWidth(2.2 / z)
+            ctx.setLineDash(phase: 0, lengths: [4.0 / z, 3.0 / z])
+            ctx.stroke(outline)
+            ctx.setStrokeColor(NSColor.systemCyan.cgColor)
+            ctx.setLineWidth(1.25 / z)
+            ctx.stroke(outline)
+            ctx.setLineDash(phase: 0, lengths: [])
+        } else if case .step(let center, _, _) = obj.payload {
+            let r = obj.style.stepBadgeRadius + 3.0
+            let circle = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.36).cgColor)
+            ctx.setLineWidth(2.2 / z)
+            ctx.setLineDash(phase: 0, lengths: [4.0 / z, 3.0 / z])
+            ctx.strokeEllipse(in: circle)
+            ctx.setStrokeColor(NSColor.systemCyan.cgColor)
+            ctx.setLineWidth(1.25 / z)
+            ctx.strokeEllipse(in: circle)
+            ctx.setLineDash(phase: 0, lengths: [])
+        }
+
+        for hp in obj.editableHandles() {
+            let isHot = (activeHandle == hp.handle || hoveredHandle == hp.handle)
+            let hr = (isHot ? 5.6 : 4.6) / z
+            let r = CGRect(x: hp.point.x - hr, y: hp.point.y - hr, width: hr * 2, height: hr * 2)
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: NSColor.black.withAlphaComponent(0.38).cgColor)
+            ctx.setFillColor((isHot ? MSnipUITheme.accent : NSColor.white).cgColor)
+            ctx.fillEllipse(in: r)
+            ctx.restoreGState()
+            ctx.setStrokeColor((isHot ? NSColor.white : MSnipUITheme.accent).cgColor)
+            ctx.setLineWidth((isHot ? 1.8 : 1.65) / z)
+            ctx.strokeEllipse(in: r)
+        }
+        ctx.restoreGState()
+    }
+
+    /// 缩放标注时在附近绘制轻巧实时尺寸/字号/角度胶囊
+    static func drawResizeBadge(
+        _ text: String,
+        near anchorBox: CGRect,
+        containerBounds: CGRect,
+        in ctx: CGContext,
+        zoom: CGFloat = 1.0
+    ) {
+        let z = max(0.05, zoom)
+        let fontPt = 11.0 / z
+        let font = NSFont.monospacedDigitSystemFont(ofSize: fontPt, weight: .semibold)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        let textSz = (text as NSString).size(withAttributes: attrs)
+        let padX = 7.0 / z, padY = 3.0 / z
+        let w = ceil(textSz.width) + padX * 2
+        let h = ceil(textSz.height) + padY * 2
+        let gap = 8.0 / z
+        let margin = 6.0 / z
+
+        let prefY = anchorBox.minY - h - gap
+        let y = (prefY >= containerBounds.minY + margin)
+            ? prefY
+            : min(containerBounds.maxY - h - margin, anchorBox.maxY + gap)
+        let x = min(max(containerBounds.minX + margin, anchorBox.midX - w * 0.5), containerBounds.maxX - w - margin)
+        let pill = CGRect(x: x, y: y, width: w, height: h)
+
+        ctx.saveGState()
+        let path = CGPath(roundedRect: pill, cornerWidth: 5.5 / z, cornerHeight: 5.5 / z, transform: nil)
+        ctx.setFillColor(NSColor(srgbRed: 0.08, green: 0.10, blue: 0.14, alpha: 0.86).cgColor)
+        ctx.addPath(path); ctx.fillPath()
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.18).cgColor)
+        ctx.setLineWidth(1.0 / z)
+        ctx.addPath(path); ctx.strokePath()
+        let prev = NSGraphicsContext.current
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        (text as NSString).draw(at: CGPoint(x: pill.minX + padX, y: pill.minY + (h - textSz.height) * 0.5), withAttributes: attrs)
+        NSGraphicsContext.current = prev
+        ctx.restoreGState()
     }
 }
 

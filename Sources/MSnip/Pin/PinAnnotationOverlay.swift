@@ -29,19 +29,27 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
     private enum CanvasDrag {
         case drawing(tool: ToolKind, start: CGPoint)
         case erasing(lastPt: CGPoint, erased: Bool)
-        case moving(index: Int, lastPt: CGPoint, moved: Bool)
+        case moving(index: Int, startPt: CGPoint, initial: Annotation, moved: Bool)
         case resizing(index: Int, handle: AnnotationHandle, initial: Annotation, moved: Bool)
     }
 
     private var dragState: CanvasDrag?
     private var lastHoverPoint: CGPoint?
     private var appliedCursorKind: OverlayCursorKind?
+    private var hoveredIndex: Int? { didSet { if oldValue != hoveredIndex { needsDisplay = true } } }
+    private var hoveredHandle: AnnotationHandle? { didSet { if oldValue != hoveredHandle { needsDisplay = true } } }
     var draft: Annotation? { didSet { needsDisplay = true } }
     var selectedIndex: Int? {
         didSet {
+            hoveredHandle = nil
+            if selectedIndex != nil { syncStyleFromSelectedObject() }
             needsDisplay = true
+            if oldValue != selectedIndex { onDocStateChanged?() }
             if dragState == nil, let p = lastHoverPoint { updateHoverCursor(at: p) }
         }
+    }
+    var activeStyleTool: ToolKind? {
+        selectedIndex.flatMap { doc.objects.indices.contains($0) ? doc.objects[$0].sourceTool : nil } ?? activeTool
     }
     var copiedAnnotation: Annotation?
     var pasteCascadeCount: Int = 0
@@ -72,25 +80,36 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
     private func updateHoverCursor(at p: CGPoint) {
         let z = max(0.05, zoomProvider())
         if textField != nil {
+            hoveredHandle = nil
+            hoveredIndex = nil
             applyCursor(.iBeam)
             return
         }
         if let selIdx = selectedIndex, doc.objects.indices.contains(selIdx),
-           let handle = doc.objects[selIdx].hitEditableHandle(at: p, radius: 9.0 / z) {
+           let handle = doc.objects[selIdx].hitEditableHandle(at: p, radius: 10.0 / z) {
+            hoveredHandle = handle
+            hoveredIndex = nil
             applyCursor(.forAnnotationHandle(handle))
-        } else if let hit = doc.hitIndex(at: p, tolerance: 7.0 / z),
-                  doc.objects[hit].canDirectlyGrab(
-                      activeTool: activeTool,
-                      isSelected: selectedIndex == hit,
-                      commandHeld: NSEvent.modifierFlags.contains(.command)
-                  ) {
+        } else if let hit = doc.hitMoveIndex(
+            at: p,
+            selectedIndex: selectedIndex,
+            activeTool: activeTool,
+            commandHeld: NSEvent.modifierFlags.contains(.command),
+            tolerance: 7.0 / z
+        ) {
+            hoveredHandle = nil
+            hoveredIndex = (hit == selectedIndex) ? nil : hit
             applyCursor(.openHand)
-        } else if activeTool == .text {
-            applyCursor(.iBeam)
-        } else if activeTool == nil {
-            applyCursor(.arrow)
         } else {
-            applyCursor(.crosshair)
+            hoveredHandle = nil
+            hoveredIndex = nil
+            if activeTool == .text {
+                applyCursor(.iBeam)
+            } else if activeTool == nil {
+                applyCursor(.arrow)
+            } else {
+                applyCursor(.crosshair)
+            }
         }
     }
 
@@ -118,29 +137,25 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
             imageScale: imageScale,
             clipRect: canvasRect
         )
+        if dragState == nil, let hIdx = hoveredIndex, hIdx != selectedIndex, doc.objects.indices.contains(hIdx) {
+            AnnotationEditChrome.drawHoverPreview(for: doc.objects[hIdx], in: ctx, zoom: z)
+        }
         if let idx = selectedIndex, doc.objects.indices.contains(idx) {
-            let obj = doc.objects[idx]
-            ctx.saveGState()
-            if let outline = obj.selectionOutlineRect {
-                ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.35).cgColor)
-                ctx.setLineWidth(2.2 / z)
-                ctx.setLineDash(phase: 0, lengths: [4 / z, 3 / z])
-                ctx.stroke(outline)
-                ctx.setStrokeColor(NSColor.systemCyan.cgColor)
-                ctx.setLineWidth(1.2 / z)
-                ctx.stroke(outline)
-                ctx.setLineDash(phase: 0, lengths: [])
+            let activeHandle: AnnotationHandle? = {
+                if case .resizing(let rIdx, let h, _, _) = dragState, rIdx == idx { return h }
+                return nil
+            }()
+            AnnotationEditChrome.drawSelection(
+                for: doc.objects[idx],
+                hoveredHandle: hoveredHandle,
+                activeHandle: activeHandle,
+                in: ctx,
+                zoom: z
+            )
+            if case .resizing(let rIdx, let h, _, true) = dragState, rIdx == idx,
+               let readout = doc.objects[idx].resizeReadoutText(for: h) {
+                AnnotationEditChrome.drawResizeBadge(readout, near: doc.objects[idx].bounds, containerBounds: canvasRect, in: ctx, zoom: z)
             }
-            let hr = 4.25 / z
-            for hp in obj.editableHandles() {
-                let r = CGRect(x: hp.point.x - hr, y: hp.point.y - hr, width: hr * 2, height: hr * 2)
-                ctx.saveGState()
-                ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: NSColor.black.withAlphaComponent(0.35).cgColor)
-                ctx.setFillColor(NSColor.white.cgColor); ctx.fillEllipse(in: r)
-                ctx.restoreGState()
-                ctx.setStrokeColor(MSnipUITheme.accent.cgColor); ctx.setLineWidth(1.6 / z); ctx.strokeEllipse(in: r)
-            }
-            ctx.restoreGState()
         }
         if activeTool == .eraser, let pt = lastHoverPoint {
             let r = style.eraserRadius
@@ -181,6 +196,8 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
     override func mouseExited(with event: NSEvent) {
         lastHoverPoint = nil
         appliedCursorKind = nil
+        hoveredIndex = nil
+        hoveredHandle = nil
         NSCursor.arrow.set()
         if activeTool == .eraser { needsDisplay = true }
     }
@@ -200,23 +217,28 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
             return
         }
         if let selIdx = selectedIndex, doc.objects.indices.contains(selIdx),
-           let handle = doc.objects[selIdx].hitEditableHandle(at: p, radius: 9.0 / z) {
+           let handle = doc.objects[selIdx].hitEditableHandle(at: p, radius: 10.0 / z) {
+            hoveredIndex = nil
+            hoveredHandle = handle
             doc.beginTransaction()
             applyCursor(.forAnnotationHandle(handle))
             dragState = .resizing(index: selIdx, handle: handle, initial: doc.objects[selIdx], moved: false)
             return
         }
 
-        if let hit = doc.hitIndex(at: p, tolerance: 7.0 / z),
-           doc.objects[hit].canDirectlyGrab(
-               activeTool: activeTool,
-               isSelected: selectedIndex == hit,
-               commandHeld: event.modifierFlags.contains(.command)
-           ) {
+        if let hit = doc.hitMoveIndex(
+            at: p,
+            selectedIndex: selectedIndex,
+            activeTool: activeTool,
+            commandHeld: event.modifierFlags.contains(.command),
+            tolerance: 7.0 / z
+        ) {
+            hoveredIndex = nil
+            hoveredHandle = nil
             selectedIndex = hit
             doc.beginTransaction()
             applyCursor(.closedHand)
-            dragState = .moving(index: hit, lastPt: p, moved: false)
+            dragState = .moving(index: hit, startPt: p, initial: doc.objects[hit], moved: false)
             return
         }
 
@@ -261,21 +283,29 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
             let hit = doc.eraseAlongSegment(from: lastPt, to: p, radius: style.eraserRadius)
             dragState = .erasing(lastPt: p, erased: erased || hit)
             needsDisplay = true
-        case .moving(let index, let lastPt, let moved):
-            let dx = p.x - lastPt.x, dy = p.y - lastPt.y
-            doc.updateWithoutHistory(at: index) { $0.translate(dx: dx, dy: dy) }
-            dragState = .moving(index: index, lastPt: p, moved: moved || hypot(dx, dy) > 0.5)
+        case .moving(let index, let startPt, let initial, let moved):
+            let rawDx = p.x - startPt.x, rawDy = p.y - startPt.y
+            let z = max(0.05, zoomProvider())
+            guard moved || hypot(rawDx, rawDy) >= 2.5 / z else { return }
+            let lockedDx: CGFloat = (shift && abs(rawDy) > abs(rawDx)) ? 0 : rawDx
+            let lockedDy: CGFloat = (shift && abs(rawDx) >= abs(rawDy)) ? 0 : rawDy
+            let clamped = initial.clampedTranslationDelta(dx: lockedDx, dy: lockedDy, within: CGRect(origin: .zero, size: baseSize))
+            var next = initial
+            next.translate(dx: clamped.x, dy: clamped.y)
+            doc.updateWithoutHistory(at: index) { $0 = next }
+            dragState = .moving(index: index, startPt: startPt, initial: initial, moved: true)
             needsDisplay = true
         case .resizing(let index, let handle, let initial, _):
-            doc.updateWithoutHistory(at: index) {
-                $0 = Annotation.resizedAnnotation(
-                    from: initial,
-                    handle: handle,
-                    to: p,
-                    shift: shift,
-                    measureText: { AnnotationRenderer.measureText($0, fontSize: $1, capsule: $2) }
-                )
-            }
+            let resized = Annotation.resizedAnnotation(
+                from: initial,
+                handle: handle,
+                to: p,
+                shift: shift,
+                measureText: { AnnotationRenderer.measureText($0, fontSize: $1, capsule: $2) }
+            )
+            doc.updateWithoutHistory(at: index) { $0 = resized }
+            if case .text = resized.payload { syncStyleFromSelectedObject(); onDocStateChanged?() }
+            else if case .step = resized.payload, handle == .stepRadius { syncStyleFromSelectedObject(); onDocStateChanged?() }
             dragState = .resizing(index: index, handle: handle, initial: initial, moved: true)
             needsDisplay = true
         }
@@ -303,9 +333,14 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
             doc.commitTransaction(changed: erased)
             onDocStateChanged?()
             if erased { needsDisplay = true }
-        case .moving(_, _, let moved), .resizing(_, _, _, let moved):
+        case .moving(_, _, _, let moved):
             doc.commitTransaction(changed: moved)
             onDocStateChanged?()
+        case .resizing(_, _, _, let moved):
+            doc.commitTransaction(changed: moved)
+            syncStyleFromSelectedObject()
+            onDocStateChanged?()
+            needsDisplay = true
         }
         updateHoverCursor(at: p)
     }
@@ -367,7 +402,7 @@ final class PinToolbarPanel: NSPanel {
         lastPinFrame = pinFrame
         lastScreen = screen
         barView.refreshState()
-        let showSub = (barView.activeTool != nil)
+        let showSub = (subbarView.activeTool != nil || barView.activeTool != nil)
         subbarView.isHidden = !showSub
         if showSub { subbarView.refresh() }
 
@@ -428,6 +463,18 @@ final class PinToolbarPanel: NSPanel {
 
 /// 贴图内联标注画布的样式同步、键盘快捷键与文本输入框扩展
 extension PinAnnotationCanvasView {
+    func syncStyleFromSelectedObject() {
+        guard let idx = selectedIndex, doc.objects.indices.contains(idx) else { return }
+        let obj = doc.objects[idx]
+        if let presetIdx = RGBAColor.presets.firstIndex(of: obj.style.color) {
+            colorIndex = presetIdx
+        }
+        style = obj.style
+        if case .text = obj.payload {
+            style.lineWidth = min(ToolbarSubbarView.maxStroke, max(ToolbarSubbarView.minStroke, ((obj.style.fontSize - 10.0) / 3.0).rounded()))
+        }
+    }
+
     func applyStyleColor(_ idx: Int) {
         colorIndex = idx
         if let sel = selectedIndex {
@@ -522,12 +569,19 @@ extension PinAnnotationCanvasView {
         }
         if let idx = selectedIndex, doc.objects.indices.contains(idx) {
             let step: CGFloat = shift ? 5.0 : 1.0
-            switch event.keyCode {
-            case 123: doc.modifyWithHistory(at: idx) { $0.translate(dx: -step, dy: 0) }; onDocStateChanged?(); needsDisplay = true; return
-            case 124: doc.modifyWithHistory(at: idx) { $0.translate(dx: step, dy: 0) }; onDocStateChanged?(); needsDisplay = true; return
-            case 125: doc.modifyWithHistory(at: idx) { $0.translate(dx: 0, dy: step) }; onDocStateChanged?(); needsDisplay = true; return
-            case 126: doc.modifyWithHistory(at: idx) { $0.translate(dx: 0, dy: -step) }; onDocStateChanged?(); needsDisplay = true; return
-            default: break
+            let raw: CGPoint? = {
+                switch event.keyCode {
+                case 123: return CGPoint(x: -step, y: 0)
+                case 124: return CGPoint(x: step, y: 0)
+                case 125: return CGPoint(x: 0, y: step)
+                case 126: return CGPoint(x: 0, y: -step)
+                default: return nil
+                }
+            }()
+            if let raw {
+                let d = doc.objects[idx].clampedTranslationDelta(dx: raw.x, dy: raw.y, within: CGRect(origin: .zero, size: baseSize))
+                doc.modifyWithHistory(at: idx) { $0.translate(dx: d.x, dy: d.y) }
+                onDocStateChanged?(); needsDisplay = true; return
             }
         }
         if activeTool != nil, selectedIndex == nil {

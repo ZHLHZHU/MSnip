@@ -341,7 +341,7 @@ enum DragOperation {
     case resizingSelection(handle: ResizeHandle, initialRect: CGRect, mouseStart: CGPoint)
     case drawingAnnotation(tool: ToolKind, start: CGPoint)
     case erasing(lastPoint: CGPoint, erased: Bool)
-    case movingAnnotation(index: Int, lastPoint: CGPoint, moved: Bool)
+    case movingAnnotation(index: Int, startPoint: CGPoint, initial: Annotation, moved: Bool)
     case resizingAnnotation(index: Int, handle: AnnotationHandle, initial: Annotation, moved: Bool)
 }
 

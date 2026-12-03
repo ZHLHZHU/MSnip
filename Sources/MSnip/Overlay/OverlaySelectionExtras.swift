@@ -18,9 +18,9 @@ final class OverlaySidePillsView: NSView {
     private var hoveredIdx: Int?
 
     override var isFlipped: Bool { true }
-    static let pillSize: CGFloat = 30
+    static let pillSize: CGFloat = 32
     static let gap: CGFloat = 8
-    static let viewSize = NSSize(width: 32, height: 30 * 3 + 8 * 2)
+    static let viewSize = NSSize(width: 34, height: 32 * 3 + 8 * 2)
 
     init() {
         super.init(frame: NSRect(origin: .zero, size: Self.viewSize))
@@ -134,7 +134,7 @@ final class OverlaySidePillsView: NSView {
             ctx.setLineWidth(1.0)
             ctx.strokeEllipse(in: r.insetBy(dx: 0.5, dy: 0.5))
             ctx.restoreGState()
-            ToolbarView.drawSymbol(sym, in: r, alpha: 0.96, tint: active ? .white : MSnipUITheme.inkPrimary)
+            ToolbarView.drawToolbarIcon(sym, in: r, baseSize: 13.8, alpha: 0.96, tint: active ? .white : MSnipUITheme.inkPrimary)
         }
     }
 }

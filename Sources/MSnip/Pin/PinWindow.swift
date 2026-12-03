@@ -434,7 +434,7 @@ extension PinWindow {
             panel.barView.canUndo = canvas.doc.canUndo
             panel.barView.canRedo = canvas.doc.canRedo
             panel.barView.nextStepNumber = canvas.doc.nextStepNumber()
-            panel.subbarView.activeTool = canvas.activeTool
+            panel.subbarView.activeTool = canvas.activeStyleTool
             panel.subbarView.lineWidth = canvas.style.lineWidth
             panel.subbarView.colorIndex = canvas.colorIndex
             panel.subbarView.textCapsule = canvas.style.textCapsule
@@ -452,8 +452,8 @@ extension PinWindow {
                 canvas.applyStyleColor(c); panel.barView.colorIndex = c; panel.subbarView.colorIndex = c
             case .selectStroke(let w):
                 canvas.applyStrokeWidth(w); panel.barView.lineWidth = w; panel.subbarView.lineWidth = w
-            case .undo: _ = canvas.doc.undo(); canvas.needsDisplay = true; canvas.onDocStateChanged?()
-            case .redo: _ = canvas.doc.redo(); canvas.needsDisplay = true; canvas.onDocStateChanged?()
+            case .undo: canvas.selectedIndex = nil; _ = canvas.doc.undo(); canvas.needsDisplay = true; canvas.onDocStateChanged?()
+            case .redo: canvas.selectedIndex = nil; _ = canvas.doc.redo(); canvas.needsDisplay = true; canvas.onDocStateChanged?()
             case .clearAnnotations: canvas.doc.clearAll(); canvas.selectedIndex = nil; canvas.needsDisplay = true; canvas.onDocStateChanged?()
             case .autoRedact:
                 let useBlur = (canvas.activeTool == .gaussianBlur), st = canvas.style, img = self.baseCGImage, bSz = self.baseSize

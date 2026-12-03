@@ -465,7 +465,7 @@ final class LongShotControlBarView: NSView {
             x += 31
             list.append(ButtonSlot(rect: r, tip: tip, action: act) { ctx, rect, hov in
                 ToolbarView.drawButtonBg(ctx: ctx, rect: rect, active: active, hovered: hov)
-                ToolbarView.drawSymbol(sym, in: rect, alpha: 0.95, tint: tint)
+                ToolbarView.drawToolbarIcon(sym, in: rect, baseSize: 13.5, alpha: 0.96, tint: tint)
             })
         }
 
