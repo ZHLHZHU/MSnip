@@ -344,7 +344,7 @@ enum DragOperation {
     case drawingAnnotation(tool: ToolKind, start: CGPoint)
     case erasing(lastPoint: CGPoint, erased: Bool)
     case movingAnnotation(index: Int, lastPoint: CGPoint, moved: Bool)
-    case resizingAnnotation(index: Int, handle: AnnotationHandle, initialPayload: AnnotationPayload, moved: Bool)
+    case resizingAnnotation(index: Int, handle: AnnotationHandle, initial: Annotation, moved: Bool)
 }
 
 /// 自动矩阵识别预览与平滑过渡内聚状态模型（解耦 OverlayView 零散可变属性）

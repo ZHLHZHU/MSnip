@@ -373,6 +373,22 @@ func testTranslationConfigAndModels() {
     check(paraPlan.windowHeight > compactPlan.windowHeight && paraPlan.windowHeight <= 580, "长段落应自动撑开窗口高度且不超过上限")
     check(parallelPlan.perResultCardHeights.count == 2 && parallelPlan.windowHeight > compactPlan.windowHeight, "多引擎并行时应为每张卡片分配清晰高度并撑开结果区")
 
+    // 多引擎并行长译文：完整展开不截断（零嵌套内滚），折叠卡片收拢为 28pt 紧凑标题栏
+    let longParallel = TextTranslateAutoHeightPlan.compute(
+        chromeHeight: 96, sourceContentHeight: 110, dictionaryContentHeight: nil, resultContentHeights: [260, 220, 190], maxWindowHeight: 660
+    )
+    check(longParallel.perResultCardHeights[0] == 302 && longParallel.perResultCardHeights[1] == 262 && longParallel.perResultCardHeights[2] == 232,
+          "并行长译文卡片应按真实内容完整展开不设 168pt 截断，实际: \(longParallel.perResultCardHeights)")
+    let collapsedParallel = TextTranslateAutoHeightPlan.compute(
+        chromeHeight: 96, sourceContentHeight: 110, dictionaryContentHeight: nil, resultContentHeights: [260, 220], collapsedResultIndices: [0], maxWindowHeight: 660
+    )
+    check(collapsedParallel.perResultCardHeights[0] == 28 && collapsedParallel.perResultCardHeights[1] == 262,
+          "已折叠并行卡片应收拢为 28pt 紧凑标题栏、其余卡片保持完整展开，实际: \(collapsedParallel.perResultCardHeights)")
+    let longSingle = TextTranslateAutoHeightPlan.compute(
+        chromeHeight: 96, sourceContentHeight: 110, dictionaryContentHeight: nil, resultContentHeights: [400]
+    )
+    check(longSingle.perResultCardHeights == [260], "单引擎长译文仍保持 260pt 初始高度上限、卡内单滚")
+
     let pA = TranslationProviderProfile.makePreset(.appleNative)
     let pB = TranslationProviderProfile.makePreset(.openAICompatible, llmPreset: .deepseek)
     let pC = TranslationProviderProfile.makePreset(.tencent)
@@ -417,6 +433,14 @@ func testTranslationConfigAndModels() {
           && !SelectionGestureFilter.isValidBubbleSelection("123456---")
           && !SelectionGestureFilter.isValidBubbleSelection(String(repeating: "a", count: 4001)),
           "有效划词文本须包含文字且长度在 1–4000 字符之间")
+
+    let field = "A😀中文B"
+    check(SelectionGestureFilter.selectedSubstring(in: field, range: NSRange(location: 1, length: 4)) == "😀中文",
+          "只暴露 AXValue 与选区的控件应按 UTF-16 取原文，不能把相邻文字带进译标")
+    for range in [NSRange(location: 2, length: 1), NSRange(location: 1, length: 0),
+                  NSRange(location: NSNotFound, length: 1), NSRange(location: 4, length: Int.max)] {
+        check(SelectionGestureFilter.selectedSubstring(in: field, range: range) == nil, "无效或空 AX 选区不可当成文本")
+    }
 
     let vf = CGRect(x: 0, y: 0, width: 1440, height: 900)
     let normalBubble = SelectionBubblePlacement.frame(near: CGPoint(x: 500, y: 500), screenVisibleFrame: vf)

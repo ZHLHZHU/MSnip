@@ -242,6 +242,19 @@ enum DebugSettingsSnapshot {
             text: L("正在页内原位翻译：按住画面对比原图，按 ↩ 复制翻译图（再次点击还原 · ⌥+点击打开双栏面板）")
         )
         writePNG(tipWrap, named: "\(suffix)-bar-tooltip-wrap", to: dir, background: bg)
+        let sampleNotes = UpdateCheck.summarizeReleaseNotes("""
+        ### ✨ 新功能
+        - 新增 **鼠标划词悬浮译标**：任意外部应用拖选文字松手后光标旁浮出 24×24 圆形译标，不触碰剪贴板。
+        - 重构双栏「识字与翻译」浮窗：拆分为独立原文与译文双卡，顶栏精简清爽。
+        - 收窄「超过行数 / 超过字数打开双栏」设置行，与上方分段齐平。
+        ### 下载说明
+        - Apple 芯片：`MSnip-v1.1.1-macOS-arm64.zip`
+        """) ?? ""
+        let tipUpdate = FloatingTooltipHUD.debugMakeBubbleView(
+            text: "\(L("发现新版本 v%@ · 点击更新", "1.1.1"))\n\n\(sampleNotes)",
+            maxCardWidth: 380
+        )
+        writePNG(tipUpdate, named: "\(suffix)-bar-tooltip-update", to: dir, background: bg)
 
         let thumb = sampleImage(width: 320, height: 200)
         for (name, media, saved) in [("image", false, false), ("saved", false, true), ("media", true, true)] {

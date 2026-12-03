@@ -1654,6 +1654,8 @@
 "朗读译文" = "Speak translation";
 "复制此条译文" = "Copy this translation";
 "重新请求此引擎" = "Retry this service";
+"点击折叠此引擎译文" = "Click to collapse this translation";
+"点击展开此引擎译文" = "Click to expand this translation";
 "请求中…" = "Translating…";
 "翻译引擎" = "Translation Service";
 "开启「辅助功能」后支持自动划词取词与一键回填" = "Grant Accessibility for selection grab & paste-back";

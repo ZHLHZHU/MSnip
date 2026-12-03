@@ -113,4 +113,38 @@ func testUpdateCheck() {
     check(!UpdateCheck.matchesMachOArchitecture(headerData: x64Header, arch: "arm64"), "arm64 不应接受 x86_64 二进制")
     check(UpdateCheck.matchesMachOArchitecture(headerData: x64Header, arch: "x86_64"), "应识别 x86_64 64 位 Mach-O 头")
     check(!UpdateCheck.matchesMachOArchitecture(headerData: Data([0x00, 0x01]), arch: "arm64"), "截断数据应校验失败")
+
+    // 7) GitHub Release 更新说明 Markdown 清洗与摘要提炼（供版本胶囊悬停气泡展示）
+    let rawBody = """
+    <!-- release comment -->
+    ### ✨ 新功能
+    - 新增 **鼠标划词悬浮译标**：支持 `24×24` 圆形微译标与 [设置入口](https://github.com/xy-tuoren/MSnip)。
+    - 重构双栏「识字与翻译」窗口，顶栏更清爽。
+
+    ### 🛠 修复
+    - 修复输入框失焦问题。
+    - 优化长截图拼接性能。
+    - 改进表格识别准确率。
+    - 第六条会被省略。
+
+    ### 下载说明
+    - Apple 芯片：`MSnip-v1.1.1-macOS-arm64.zip`
+    """
+    let withBody = UpdateCheck.parseLatestRelease(json([
+        "tag_name": "v1.1.1",
+        "html_url": "https://github.com/xy-tuoren/MSnip/releases/tag/v1.1.1",
+        "body": rawBody
+    ]))
+    let notes = withBody?.releaseNotes ?? ""
+    check(!notes.isEmpty, "应从 releases/latest 的 body 中提炼出更新摘要")
+    check(!notes.contains("<!--") && !notes.contains("**") && !notes.contains("`") && !notes.contains("https://"),
+          "更新摘要应去除 HTML 注释、Markdown 粗体/反引号与链接 URL")
+    check(!notes.contains("下载说明") && !notes.contains("arm64.zip"), "更新摘要应在「下载说明」模板段之前截止")
+    check(notes.contains("鼠标划词悬浮译标") && notes.contains("设置入口"), "更新摘要应保留正文与链接文案")
+    let noteLines = notes.split(separator: "\n")
+    check(noteLines.count == 5 && notes.hasSuffix("…"), "超过最大行数时应截断至 5 行并标出省略号")
+    check(UpdateCheck.summarizeReleaseNotes("<!-- only comment -->\n### 下载说明\n- zip") == nil,
+          "仅含注释与下载模板时应返回 nil")
+    let plainNotes = UpdateCheck.summarizeReleaseNotes("修复启动偶发闪退与内存占用问题。")
+    check(plainNotes == "· 修复启动偶发闪退与内存占用问题。", "无列表符号的纯文本更新说明也应提取为单条要点")
 }

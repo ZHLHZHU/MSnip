@@ -553,6 +553,13 @@ final class GeekBrandTitleView: NSView {
             needsDisplay = true
         }
     }
+    /// 新版本的精简更新内容摘要（悬停版本胶囊时以多行气泡展示）
+    var availableUpdateNotes: String? {
+        didSet {
+            guard availableUpdateNotes != oldValue else { return }
+            refreshToolTip()
+        }
+    }
     /// 点击版本胶囊时回调（有新版本时直达更新，否则手动检查更新）；为 nil 时胶囊只作展示
     var onVersionClick: (() -> Void)? {
         didSet { window?.invalidateCursorRects(for: self); updateTrackingAreas(); refreshToolTip() }
@@ -576,12 +583,21 @@ final class GeekBrandTitleView: NSView {
         return CGRect(x: GeekTheme.snap(brandWidth + 8), y: GeekTheme.snap((bounds.height - pillH) * 0.5), width: pillW, height: pillH)
     }
 
+    private var currentHoverTip: String? {
+        if let update = availableUpdateVersion {
+            let header = L("发现新版本 v%@ · 点击更新", update)
+            if let notes = availableUpdateNotes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+                return "\(header)\n\n\(notes)"
+            }
+            return header
+        }
+        return onVersionClick != nil ? L("点击检查更新") : nil
+    }
+
     private func refreshToolTip() {
         removeAllToolTips()
-        if let update = availableUpdateVersion {
-            addToolTip(versionPillRect, owner: L("发现新版本 v%@ · 点击更新", update) as NSString, userData: nil)
-        } else if onVersionClick != nil {
-            addToolTip(versionPillRect, owner: L("点击检查更新") as NSString, userData: nil)
+        if versionHovered {
+            FloatingTooltipHUD.show(currentHoverTip, anchorRectInView: versionPillRect, of: self, preferBelow: true, alignLeading: true, maxCardWidth: 380)
         }
     }
 
@@ -591,13 +607,29 @@ final class GeekBrandTitleView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach { removeTrackingArea($0) }
-        guard onVersionClick != nil else { versionHovered = false; return }
+        guard onVersionClick != nil else { versionHovered = false; FloatingTooltipHUD.hide(for: self); return }
         addTrackingArea(NSTrackingArea(rect: versionPillRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil))
     }
-    override func mouseEntered(with event: NSEvent) { versionHovered = true }
-    override func mouseExited(with event: NSEvent) { versionHovered = false; versionPressed = false }
+    override func mouseEntered(with event: NSEvent) {
+        versionHovered = true
+        FloatingTooltipHUD.show(currentHoverTip, anchorRectInView: versionPillRect, of: self, preferBelow: true, alignLeading: true, maxCardWidth: 380)
+    }
+    override func mouseExited(with event: NSEvent) {
+        versionHovered = false
+        versionPressed = false
+        FloatingTooltipHUD.hide(for: self)
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { versionHovered = false; versionPressed = false; FloatingTooltipHUD.hide(for: self) }
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        versionHovered = false; versionPressed = false; FloatingTooltipHUD.hide(for: self)
+    }
     override func mouseDown(with event: NSEvent) {
         guard onVersionClick != nil, versionPillRect.contains(convert(event.locationInWindow, from: nil)) else { super.mouseDown(with: event); return }
+        FloatingTooltipHUD.hide(for: self)
         versionPressed = true
     }
     override func mouseUp(with event: NSEvent) {

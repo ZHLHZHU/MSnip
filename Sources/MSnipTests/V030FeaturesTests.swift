@@ -5,24 +5,86 @@ import ImageIO
 import MSnipCore
 
 func testV030Features() {
-    // 1) AnnotationHandles：矩形缩放柄、箭头双端点柄、步骤序号尾针柄与 Shift 约束
+    // 1) AnnotationHandles：8 向框体缩放柄、文字字号四角缩放、笔迹整体缩放、箭头双端点柄、步骤序号尾针柄与直拖策略
     let rectAnn = Annotation(payload: .rect(CGRect(x: 20, y: 30, width: 100, height: 60)), style: AnnotationStyle())
-    check(rectAnn.editableHandles().count == 4, "矩形标注应暴露 4 个角点控制柄")
+    check(rectAnn.editableHandles().count == 8, "正常尺寸矩形标注应暴露 8 个角点与边中点控制柄，实际: \(rectAnn.editableHandles().count)")
     check(rectAnn.hitEditableHandle(at: CGPoint(x: 121, y: 89)) == .bottomRight, "应精准命中右下角控制柄")
+    check(rectAnn.hitEditableHandle(at: CGPoint(x: 70, y: 30)) == .top, "应精准命中顶边中点控制柄")
+    check(rectAnn.hitEditableHandle(at: CGPoint(x: 120, y: 60)) == .right, "应精准命中右边中点控制柄")
     check(rectAnn.hitEditableHandle(at: CGPoint(x: 70, y: 60)) == nil, "中心非控制柄区域不应误命中")
+    let smallRectAnn = Annotation(payload: .rect(CGRect(x: 10, y: 10, width: 16, height: 16)), style: AnnotationStyle())
+    check(smallRectAnn.editableHandles().count == 4, "极小矩形(<24pt)应仅保留 4 个角点柄避免挤叠")
     let resizedRect = Annotation.resizedPayload(from: rectAnn.payload, handle: .bottomRight, to: CGPoint(x: 160, y: 120), shift: true)
     if case .rect(let rr) = resizedRect {
         check(abs(rr.width - rr.height) < 0.01 && rr.origin == CGPoint(x: 20, y: 30), "按住 Shift 拖拽右下柄应锁定正方形缩放")
     } else {
         check(false, "矩形缩放后应仍为矩形载荷")
     }
+    if case .rect(let rightDragged) = Annotation.resizedPayload(from: rectAnn.payload, handle: .right, to: CGPoint(x: 170, y: 60), shift: false) {
+        check(abs(rightDragged.width - 150) < 0.01 && abs(rightDragged.height - 60) < 0.01 && rightDragged.origin == CGPoint(x: 20, y: 30), "拖拽右边中点柄应仅横向扩宽")
+    } else {
+        check(false, "右边中点拖拽后应仍为矩形载荷")
+    }
+    if case .rect(let topDragged) = Annotation.resizedPayload(from: rectAnn.payload, handle: .top, to: CGPoint(x: 70, y: 10), shift: false) {
+        check(abs(topDragged.minY - 10) < 0.01 && abs(topDragged.maxY - 90) < 0.01 && abs(topDragged.width - 100) < 0.01, "拖拽顶边中点柄应保持底边与宽度不变")
+    } else {
+        check(false, "顶边中点拖拽后应仍为矩形载荷")
+    }
     let tinyRect = Annotation.resizedPayload(from: rectAnn.payload, handle: .bottomRight, to: CGPoint(x: 21, y: 31), shift: false, minBoxSize: 8)
     if case .rect(let tr) = tinyRect {
         check(tr.width >= 8 && tr.height >= 8, "缩放矩形不应小于最小边长约束")
     }
 
+    // 文字标注四角等比缩放字号（对角锚定）
+    var txtStyle = AnnotationStyle()
+    txtStyle.fontSize = 20
+    let textAnn = Annotation(payload: .text(origin: CGPoint(x: 50, y: 60), content: "Hello", measuredSize: CGSize(width: 80, height: 28)), style: txtStyle)
+    check(textAnn.editableHandles().count == 4, "文字标注应暴露 4 个角点缩放控制柄")
+    check(textAnn.selectionOutlineRect == CGRect(x: 50, y: 60, width: 80, height: 28), "文字选中框应与控制柄框精确重合")
+    let grownText = Annotation.resizedAnnotation(
+        from: textAnn,
+        handle: .bottomRight,
+        to: CGPoint(x: 210, y: 116),
+        measureText: { _, font, _ in CGSize(width: font * 4.0, height: font * 1.4) }
+    )
+    if case .text(let origin, _, let sz) = grownText.payload {
+        check(abs(grownText.style.fontSize - 40.0) < 0.5, "右下角拉大 2 倍后字号应约升至 40pt，实际: \(grownText.style.fontSize)")
+        check(abs(origin.x - 50) < 0.01 && abs(origin.y - 60) < 0.01 && sz.width > 150, "拉右下角缩放文字时左上角锚点应保持不动")
+    } else {
+        check(false, "文字缩放后应仍为文字载荷")
+    }
+    let tlText = Annotation.resizedAnnotation(
+        from: textAnn,
+        handle: .topLeft,
+        to: CGPoint(x: 10, y: 46),
+        measureText: { _, font, _ in CGSize(width: font * 4.0, height: font * 1.4) }
+    )
+    if case .text(let origin, _, let sz) = tlText.payload {
+        check(tlText.style.fontSize > 20 && abs((origin.x + sz.width) - 130) < 0.5 && abs((origin.y + sz.height) - 88) < 0.5, "拉左上角缩放文字时右下角锚点应保持不动")
+    }
+
+    // 自由画笔 / 荧光笔四角整体缩放
+    let penAnn = Annotation(payload: .pen(points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 40)]), style: AnnotationStyle())
+    check(penAnn.editableHandles().count == 4, "画笔笔迹应暴露 4 个角点控制柄")
+    if case .pen(let pts) = Annotation.resizedPayload(from: penAnn.payload, handle: .bottomRight, to: CGPoint(x: 110, y: 70), shift: false) {
+        check(pts.count == 2 && abs(pts[0].x - 10) < 0.01 && abs(pts[1].x - 110) < 0.01 && abs(pts[1].y - 70) < 0.01, "拖拽画笔右下角柄应按包围盒缩放全部点位")
+    } else {
+        check(false, "画笔缩放后应仍为画笔载荷")
+    }
+
+    // PixPin 风格工具激活态直拖判定规则
+    let mosaicAnn = Annotation(payload: .mosaic(CGRect(x: 0, y: 0, width: 100, height: 100)), style: AnnotationStyle())
+    check(rectAnn.canDirectlyGrab(activeTool: .rect, isSelected: false, commandHeld: false), "矩形工具激活时点击已有矩形边框应可直接拖动")
+    check(textAnn.canDirectlyGrab(activeTool: .text, isSelected: false, commandHeld: false), "文字工具激活时点击已有文字应可直接拖动")
+    check(!rectAnn.canDirectlyGrab(activeTool: .pen, isSelected: false, commandHeld: false), "自由画笔涂鸦期间不应抢占未选中图形")
+    check(!rectAnn.canDirectlyGrab(activeTool: .eraser, isSelected: true, commandHeld: true), "橡皮擦工具下始终擦除而不拖动")
+    check(mosaicAnn.canDirectlyGrab(activeTool: .mosaic, isSelected: false, commandHeld: false), "同类打码工具下点击打码区可直接拖动")
+    check(!mosaicAnn.canDirectlyGrab(activeTool: .rect, isSelected: false, commandHeld: false), "在未选中打码区上方画红框时不应误拖底层打码")
+    check(mosaicAnn.canDirectlyGrab(activeTool: .rect, isSelected: true, commandHeld: false), "已选中的打码区应允许直接拖动")
+    check(penAnn.canDirectlyGrab(activeTool: nil, isSelected: false, commandHeld: false), "无工具选择态下点击任意笔迹应可直接拖动")
+
     let arrowAnn = Annotation(payload: .arrow(from: CGPoint(x: 10, y: 10), to: CGPoint(x: 110, y: 10)), style: AnnotationStyle())
-    check(arrowAnn.editableHandles().count == 2 && arrowAnn.hitEditableHandle(at: CGPoint(x: 10, y: 10)) == .startPoint, "箭头应支持首尾双端点控制柄")
+    check(arrowAnn.editableHandles().count == 2 && arrowAnn.selectionOutlineRect == nil && arrowAnn.hitEditableHandle(at: CGPoint(x: 10, y: 10)) == .startPoint, "箭头应支持首尾双端点控制柄且不画外接虚线框")
     let movedArrow = Annotation.resizedPayload(from: arrowAnn.payload, handle: .endPoint, to: CGPoint(x: 110, y: 112), shift: true)
     if case .arrow(let a, let b) = movedArrow {
         check(a == CGPoint(x: 10, y: 10) && abs((b.x - a.x) - (b.y - a.y)) < 1.5, "按住 Shift 拖拽箭头端点应吸附至 45°")

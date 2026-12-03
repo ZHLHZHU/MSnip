@@ -33,7 +33,7 @@ func testV031Features() {
 
     // 2) Spotlight 聚光灯标注：控制柄、碰撞检测与压暗框外渲染
     let spot = Annotation(payload: .spotlight(CGRect(x: 40, y: 30, width: 60, height: 40)), style: AnnotationStyle())
-    check(spot.editableHandles().count == 4 && spot.hitTest(CGPoint(x: 70, y: 50)), "聚光灯应支持 4 角控制柄与区域命中")
+    check(spot.editableHandles().count == 8 && spot.hitTest(CGPoint(x: 70, y: 50)), "聚光灯应支持 8 向控制柄与区域命中")
     let whiteBg = makeSolidTestImage(w: 160, h: 120, r: 1, g: 1, b: 1)
     let spotSampler = PixelSampler(cgImage: whiteBg)
     if let bakedSpot = AnnotationRenderer.bakeExportImage(

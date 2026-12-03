@@ -171,7 +171,12 @@ extension TextTranslateWindowController {
         clearBtn.onClick = { [weak self] in self?.clearInput() }
         sourceCard.addSubview(clearBtn)
 
-        translateNowBtn = OCRPillButton(title: "", symbol: "arrow.clockwise", height: 18)
+        let translateSymbol: String = {
+            if #available(macOS 15.0, *) { return "translate" }
+            return "character.bubble"
+        }()
+        translateNowBtn = OCRPillButton(title: "", symbol: translateSymbol, height: 18)
+        translateNowBtn.isToggledOn = true
         translateNowBtn.toolTip = L("立即翻译 (↩)")
         translateNowBtn.setAccessibilityLabel(L("立即翻译"))
         translateNowBtn.onClick = { [weak self] in self?.triggerTranslation() }
@@ -283,6 +288,12 @@ extension TextTranslateWindowController {
             self?.selectedResultCardKey = cardKey
             self?.updateResultCardSelectionBorder()
         }
+        card.onToggleCollapse = { [weak self] in
+            self?.relayoutContent(autoAdjustHeight: true)
+        }
+        card.onContentHeightChanged = { [weak self] in
+            self?.relayoutContent(autoAdjustHeight: true)
+        }
         card.onSpeak = { [weak self] text in
             guard let self else { return }
             let hint: String? = (self.selectedTargetLang == .autoZhEn || self.selectedTargetLang.isCustom)
@@ -340,22 +351,28 @@ extension TextTranslateWindowController {
         let chromeH = topH + 1 + rowH + 7 + axH + botH
 
         let contentW = root.bounds.width - pad * 2
-        let srcTextH = TextCardMetrics.measureTextHeight(
-            sourceTextView.string, font: sourceTextView.font ?? .systemFont(ofSize: editorFontSize),
-            lineSpacing: 4.0, width: max(120, contentW - 24)
+        let srcTextH = TextCardMetrics.measureTextViewHeight(
+            sourceTextView,
+            forCardWidth: contentW,
+            fallbackFontSize: editorFontSize,
+            fallbackLineSpacing: 4.0
         )
         let dictTextH: CGFloat? = (!dictionaryCard.isHidden && currentDictEntry != nil)
             ? dictionaryCard.measuredTextHeight(forCardWidth: contentW)
             : nil
         let resTextHeights = resultCards.map { $0.measuredTextHeight(forCardWidth: contentW) }
+        let collapsedIndices = Set(resultCards.enumerated().compactMap { $0.element.isCollapsed ? $0.offset : nil })
 
         let screen = win.screen ?? NSScreen.main ?? NSScreen.screens.first
-        let maxWinH = min(580, (screen?.visibleFrame.height ?? 820) * 0.72)
+        let maxWinH = isParallelMode
+            ? min(660, (screen?.visibleFrame.height ?? 820) * 0.78)
+            : min(580, (screen?.visibleFrame.height ?? 820) * 0.72)
         let plan = TextTranslateAutoHeightPlan.compute(
             chromeHeight: chromeH,
             sourceContentHeight: srcTextH,
             dictionaryContentHeight: dictTextH,
             resultContentHeights: resTextHeights,
+            collapsedResultIndices: collapsedIndices,
             cardHeaderHeight: 24,
             cardGap: cardGap,
             minWindowHeight: 240,
@@ -485,15 +502,17 @@ extension TextTranslateWindowController {
             cursorTop = dictionaryCard.frame.minY - cardGap
         }
 
-        // 5) 译文区：单引擎满铺无冗余滚动；多引擎垂直叠排。滚动视图向右伸进窗口右侧留白，
-        //    滚动条落在卡片外面，不压住卡片右上角的按钮，鼠标移过去时也有足够宽度可拖
-        let scrollerGutter = pad - 1
+        // 5) 译文区：单引擎满铺无冗余滚动；多引擎并行卡片按真实内容完整展开且透传滚轮，
+        //    整片译文区只保留右侧这一条外层主滚动条（落在右侧留白里，不压住卡片右上角按钮）
+        let scrollerGutter = pad
+        resultsScrollView.scrollerInsets = NSEdgeInsets(top: 2, left: 0, bottom: 2, right: 1)
         resultsScrollView.frame = NSRect(x: pad, y: bodyBottomY, width: finalContentW + scrollerGutter, height: resAreaH)
         if resultCards.count == 1, let single = resultCards.first {
             resultsScrollView.hasVerticalScroller = false
             resultsDocView.frame = NSRect(x: 0, y: 0, width: finalContentW + scrollerGutter, height: resAreaH)
             single.frame = NSRect(x: 0, y: 0, width: finalContentW, height: resAreaH)
             single.layoutCard()
+            resultsScrollView.reflectScrolledClipView(resultsScrollView.contentView)
         } else {
             resultsScrollView.hasVerticalScroller = true
             var cardHeights: [CGFloat] = resultCards.enumerated().map { idx, _ in
@@ -501,10 +520,11 @@ extension TextTranslateWindowController {
             }
             let gaps = CGFloat(max(0, resultCards.count - 1)) * cardGap
             let stackedH = cardHeights.reduce(0, +) + gaps
-            // 放得下时把多出的高度平分给各卡，底部不留一块空白
-            if stackedH < resAreaH, !cardHeights.isEmpty {
-                let extra = floor((resAreaH - stackedH) / CGFloat(cardHeights.count))
-                cardHeights = cardHeights.map { $0 + extra }
+            // 放得下时只把多出的高度平分给未折叠的展开卡片，已折叠卡片维持紧凑标题条
+            let expandedIndices = resultCards.indices.filter { !resultCards[$0].isCollapsed }
+            if stackedH < resAreaH, !expandedIndices.isEmpty {
+                let extra = floor((resAreaH - stackedH) / CGFloat(expandedIndices.count))
+                for idx in expandedIndices { cardHeights[idx] += extra }
             }
             let totalH = max(resAreaH, cardHeights.reduce(0, +) + gaps)
             resultsDocView.frame = NSRect(x: 0, y: 0, width: finalContentW + scrollerGutter, height: totalH)
@@ -515,6 +535,12 @@ extension TextTranslateWindowController {
                 card.layoutCard()
                 y += h + cardGap
             }
+            let maxScrollY = max(0, totalH - resAreaH)
+            let curY = resultsScrollView.contentView.bounds.origin.y
+            if curY > maxScrollY {
+                resultsScrollView.contentView.scroll(to: NSPoint(x: 0, y: maxScrollY))
+            }
+            resultsScrollView.reflectScrolledClipView(resultsScrollView.contentView)
             // 刚出现超出一屏的内容时闪一下滚动条，提示下面还有引擎结果
             let overflows = totalH > resAreaH + 1
             if overflows && !resultsOverflowHinted { resultsScrollView.flashScrollers() }

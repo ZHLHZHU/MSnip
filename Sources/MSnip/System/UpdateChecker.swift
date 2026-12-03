@@ -34,6 +34,8 @@ final class UpdateChecker {
         static let latestAssetURL = "MSnipUpdateLatestAssetURL"
         static let latestAssetSHA256 = "MSnipUpdateLatestAssetSHA256"
         static let latestAssetSize = "MSnipUpdateLatestAssetSize"
+        static let latestNotes = "MSnipUpdateLatestNotes"
+        static let latestNotesChecked = "MSnipUpdateLatestNotesChecked"
         static let etag = "MSnipUpdateETag"
     }
 
@@ -73,8 +75,9 @@ final class UpdateChecker {
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("MSnip/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         let cached = cachedRelease()
-        // 仅当缓存里已存有安装包资产信息时才复用 ETag，确保老版本升级后能补全 SHA-256 与直链
-        if cached?.asset != nil, let etag = defaults.string(forKey: Key.etag), !etag.isEmpty {
+        // 仅当缓存里已存有安装包资产与更新摘要记录时才复用 ETag，确保老版本升级后自动补全 SHA-256、直链与更新说明
+        if cached?.asset != nil, defaults.bool(forKey: Key.latestNotesChecked),
+           let etag = defaults.string(forKey: Key.etag), !etag.isEmpty {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
         let session = URLSession(configuration: .ephemeral)
@@ -400,6 +403,12 @@ final class UpdateChecker {
             } else {
                 clearCachedAsset()
             }
+            if let notes = parsedRelease.releaseNotes, !notes.isEmpty {
+                defaults.set(notes, forKey: Key.latestNotes)
+            } else {
+                defaults.removeObject(forKey: Key.latestNotes)
+            }
+            defaults.set(true, forKey: Key.latestNotesChecked)
             if let newETag, !newETag.isEmpty {
                 defaults.set(newETag, forKey: Key.etag)
             } else {
@@ -426,6 +435,8 @@ final class UpdateChecker {
     private func clearCachedRelease() {
         defaults.removeObject(forKey: Key.latestVersion)
         defaults.removeObject(forKey: Key.latestPage)
+        defaults.removeObject(forKey: Key.latestNotes)
+        defaults.removeObject(forKey: Key.latestNotesChecked)
         defaults.removeObject(forKey: Key.etag)
         clearCachedAsset()
     }
@@ -441,7 +452,8 @@ final class UpdateChecker {
             let size = (defaults.object(forKey: Key.latestAssetSize) as? NSNumber)?.int64Value ?? 0
             asset = ReleaseAsset(name: name, downloadURL: url, sha256: sha, size: size)
         }
-        return ReleaseInfo(version: version, pageURL: page ?? UpdateCheck.releasesPage, asset: asset)
+        let notes = defaults.string(forKey: Key.latestNotes)
+        return ReleaseInfo(version: version, pageURL: page ?? UpdateCheck.releasesPage, asset: asset, releaseNotes: notes)
     }
 
     private func restoreLastResult() {

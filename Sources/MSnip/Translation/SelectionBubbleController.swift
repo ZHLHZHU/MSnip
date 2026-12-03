@@ -19,18 +19,20 @@ final class SelectionBubbleController: NSObject {
     private var appSwitchObserver: NSObjectProtocol?
     private var appearanceObserver: NSObjectProtocol?
 
-    private var downPoint: NSPoint?
-    private var downUptime: TimeInterval = 0
-    private var downPID: pid_t?
-    private var downHadModifiers = false
-    private var downOnChrome = false
-    private var downExistingSelection: String?
-    private var inspectWorkItem: DispatchWorkItem?
+    private struct MouseDown {
+        let point: CGPoint    // Quartz 屏幕坐标，与 AX 命中测试同系
+        let timestamp: TimeInterval
+        let pid: pid_t
+        let clickCount: Int
+    }
+    private var mouseDown: MouseDown?
+    private var downProbe: Task<SelectionAXReader.Result, Never>?
+    private var inspectTask: Task<Void, Never>?
 
     private var panel: SelectionBubblePanel?
     private var autoHideWorkItem: DispatchWorkItem?
     private var pendingText: String?
-    private weak var pendingApp: NSRunningApplication?
+    private var pendingApp: NSRunningApplication?
     private var pendingAnchor: NSPoint = .zero
     private var isContextMenuOpen = false
 
@@ -45,7 +47,7 @@ final class SelectionBubbleController: NSObject {
     }
 
     func dismissImmediate() {
-        inspectWorkItem?.cancel(); inspectWorkItem = nil
+        cancelInspection()
         hideBubble()
     }
 
@@ -65,111 +67,92 @@ final class SelectionBubbleController: NSObject {
     }
 
     private func teardownAll() {
-        inspectWorkItem?.cancel(); inspectWorkItem = nil
-        hideBubble()
+        dismissImmediate()
         if let m = dragMonitor { NSEvent.removeMonitor(m); dragMonitor = nil }
-        resetMouseDownState()
     }
 
-    private func resetMouseDownState() {
-        downPoint = nil; downUptime = 0; downPID = nil
-        downHadModifiers = false; downOnChrome = false; downExistingSelection = nil
+    private func cancelInspection() {
+        mouseDown = nil
+        downProbe?.cancel(); downProbe = nil
+        inspectTask?.cancel(); inspectTask = nil
     }
 
     private func handleGlobalMouseEvent(_ event: NSEvent) {
         guard isFeatureEnabled, AXIsProcessTrusted() else { teardownAll(); return }
-        if isSuppressed?() == true {
-            dismissImmediate()
-            resetMouseDownState()
-            return
-        }
-
-        let mouseLoc = NSEvent.mouseLocation
+        guard isSuppressed?() != true else { dismissImmediate(); return }
+        let hasModifier = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        // 全局监听回调可能在鼠标已经松开后才收到按下事件。距离和时长必须取事件本身。
+        guard let primaryTop = NSScreen.screens.first?.frame.maxY else { return }
+        func flipY(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x, y: primaryTop - p.y) }
+        let point = event.cgEvent?.location ?? flipY(NSEvent.mouseLocation)
         switch event.type {
         case .leftMouseDown:
-            hideBubble()
-            inspectWorkItem?.cancel(); inspectWorkItem = nil
-            guard let frontApp = SelectionTextGrabber.currentExternalFrontmostApp(),
-                  !TextTranslationPipeline.isSensitiveBundleID(frontApp.bundleIdentifier) else {
-                resetMouseDownState()
-                return
+            dismissImmediate()
+            guard !hasModifier, let app = SelectionTextGrabber.currentExternalFrontmostApp(),
+                  !TextTranslationPipeline.isSensitiveBundleID(app.bundleIdentifier) else { return }
+            let pid = app.processIdentifier
+            mouseDown = MouseDown(point: point, timestamp: event.timestamp, pid: pid, clickCount: event.clickCount)
+            downProbe = Task {
+                let result = await SelectionAXReader.read(pid: pid, at: point)
+                // 已经拖开或松手时，读到的可能就是这次新选的文字，不能拿来当作旧选区过滤。
+                if case .text = result {
+                    let now = flipY(NSEvent.mouseLocation)
+                    guard NSEvent.pressedMouseButtons & 1 != 0, hypot(now.x - point.x, now.y - point.y) < 6 else {
+                        return .unavailable
+                    }
+                }
+                return result
             }
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            let hasMod = !flags.intersection([.command, .control, .option]).isEmpty
-            let pid = frontApp.processIdentifier
-            downPoint = mouseLoc
-            downUptime = ProcessInfo.processInfo.systemUptime
-            downPID = pid
-            downHadModifiers = hasMod
-            downOnChrome = hasMod ? true : SelectionTextGrabber.isChromeElement(pid: pid, atScreenPoint: mouseLoc)
-            downExistingSelection = (hasMod || downOnChrome) ? nil : SelectionTextGrabber.peekSelectedTextViaAX(pid: pid, atScreenPoint: mouseLoc)
-
         case .leftMouseUp:
-            guard let startPt = downPoint, let startPID = downPID else { return }
-            let duration = ProcessInfo.processInfo.systemUptime - downUptime
-            let dist = hypot(mouseLoc.x - startPt.x, mouseLoc.y - startPt.y)
-            let clickCount = event.clickCount
-            let hadMod = downHadModifiers
-            let onChrome = downOnChrome
-            let beforeSel = downExistingSelection
-            resetMouseDownState()
-
-            guard !onChrome,
-                  SelectionGestureFilter.shouldInspect(
-                      dragDistance: dist,
-                      durationSeconds: duration,
-                      clickCount: clickCount,
-                      hasDisqualifyingModifiers: hadMod
-                  ) else { return }
-
-            inspectWorkItem?.cancel()
-            let work = DispatchWorkItem { [weak self] in
-                MainActor.assumeIsolated {
-                    self?.inspectSelectionAfterMouseUp(
-                        expectedPID: startPID,
-                        cursorPoint: mouseLoc,
-                        isMultiClick: clickCount >= 2,
-                        beforeSelection: beforeSel
-                    )
+            guard let start = mouseDown, let before = downProbe else { return }
+            mouseDown = nil
+            let clicks = max(start.clickCount, event.clickCount)
+            guard SelectionGestureFilter.shouldInspect(
+                dragDistance: hypot(point.x - start.point.x, point.y - start.point.y),
+                durationSeconds: event.timestamp - start.timestamp, clickCount: clicks,
+                hasDisqualifyingModifiers: hasModifier
+            ) else { cancelInspection(); return }
+            let anchor = flipY(point)
+            installDismissMonitors()
+            inspectTask = Task { [weak self] in
+                guard let self else { return }
+                defer {
+                    if !Task.isCancelled {
+                        downProbe = nil; inspectTask = nil
+                        if panel == nil { hideBubble() }
+                    }
+                }
+                let prior = await before.value
+                guard prior != .blocked else { return }
+                // 首次访问时浏览器异步建立 AX 树，部分应用也会在 mouseUp 后才发布新选区。
+                for delay in [90, 170, 240] {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                    guard sourceApp(for: start.pid) != nil else { return }
+                    let result = await SelectionAXReader.read(pid: start.pid, at: point)
+                    guard let app = sourceApp(for: start.pid), result != .blocked else { return }
+                    if case .text(let text) = result, clicks >= 2 || result != prior {
+                        guard SelectionGestureFilter.isValidBubbleSelection(text) else { return }
+                        showBubble(text: text.trimmingCharacters(in: .whitespacesAndNewlines), sourceApp: app, near: anchor)
+                        return
+                    }
                 }
             }
-            inspectWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
-
         default:
             break
         }
     }
 
-    private func inspectSelectionAfterMouseUp(
-        expectedPID: pid_t,
-        cursorPoint: NSPoint,
-        isMultiClick: Bool,
-        beforeSelection: String?
-    ) {
-        inspectWorkItem = nil
-        guard isFeatureEnabled, isSuppressed?() != true, !SelectionTextGrabber.isBusy else { return }
-        // 若用户刚松手就按下 ⌘/⌃/⌥（例如立刻 ⌘C 复制），直接跳过以免图标闪烁打扰
-        let liveFlags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard liveFlags.intersection([.command, .control, .option]).isEmpty else { return }
-        guard let frontApp = SelectionTextGrabber.currentExternalFrontmostApp(),
-              frontApp.processIdentifier == expectedPID,
-              !TextTranslationPipeline.isSensitiveBundleID(frontApp.bundleIdentifier) else { return }
-
-        guard let raw = SelectionTextGrabber.peekSelectedTextViaAX(pid: expectedPID, atScreenPoint: cursorPoint),
-              SelectionGestureFilter.isValidBubbleSelection(raw) else { return }
-
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !isMultiClick, let before = beforeSelection?.trimmingCharacters(in: .whitespacesAndNewlines), before == trimmed {
-            return
-        }
-        showBubble(text: trimmed, sourceApp: frontApp, near: cursorPoint)
+    private func sourceApp(for pid: pid_t) -> NSRunningApplication? {
+        guard !Task.isCancelled, isFeatureEnabled, isSuppressed?() != true, !SelectionTextGrabber.isBusy,
+              AXIsProcessTrusted(), NSEvent.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+              let app = SelectionTextGrabber.currentExternalFrontmostApp(), app.processIdentifier == pid,
+              !TextTranslationPipeline.isSensitiveBundleID(app.bundleIdentifier) else { return nil }
+        return app
     }
 
     // MARK: - Bubble Window Lifecycle
 
     private func showBubble(text: String, sourceApp: NSRunningApplication, near cursor: NSPoint) {
-        hideBubble()
         pendingText = text
         pendingApp = sourceApp
         pendingAnchor = cursor
@@ -226,7 +209,6 @@ final class SelectionBubbleController: NSObject {
             p.animator().alphaValue = 1
         }
         self.panel = p
-        installDismissMonitors()
         scheduleAutoHide(after: 4.5)
     }
 
@@ -268,17 +250,16 @@ final class SelectionBubbleController: NSObject {
 
     private func installDismissMonitors() {
         dismissGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.rightMouseDown, .scrollWheel, .keyDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.hideBubble() }
+            MainActor.assumeIsolated { self?.dismissImmediate() }
         }
         dismissLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
-            guard let self, let p = self.panel else { return event }
-            if event.window !== p { self.hideBubble() }
+            if let self, self.panel == nil || event.window !== self.panel { self.dismissImmediate() }
             return event
         }
         appSwitchObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.hideBubble() }
+            MainActor.assumeIsolated { self?.dismissImmediate() }
         }
         appearanceObserver = NotificationCenter.default.addObserver(
             forName: .msnipAppearanceDidChange, object: nil, queue: .main

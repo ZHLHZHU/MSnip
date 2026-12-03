@@ -276,15 +276,24 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             ctx.restoreGState()
         }
         if let idx = selectedObjectIndex, doc.objects.indices.contains(idx) {
+            let obj = doc.objects[idx]
             ctx.saveGState()
-            ctx.setStrokeColor(NSColor.systemCyan.cgColor)
-            ctx.setLineWidth(1.2)
-            ctx.setLineDash(phase: 0, lengths: [4, 3])
-            ctx.stroke(doc.objects[idx].bounds)
-            ctx.setLineDash(phase: 0, lengths: [])
-            for hp in doc.objects[idx].editableHandles() {
-                let r = CGRect(x: hp.point.x - 4.5, y: hp.point.y - 4.5, width: 9, height: 9)
+            if let outline = obj.selectionOutlineRect {
+                ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.35).cgColor)
+                ctx.setLineWidth(2.2)
+                ctx.setLineDash(phase: 0, lengths: [4, 3])
+                ctx.stroke(outline)
+                ctx.setStrokeColor(NSColor.systemCyan.cgColor)
+                ctx.setLineWidth(1.2)
+                ctx.stroke(outline)
+                ctx.setLineDash(phase: 0, lengths: [])
+            }
+            for hp in obj.editableHandles() {
+                let r = CGRect(x: hp.point.x - 4.25, y: hp.point.y - 4.25, width: 8.5, height: 8.5)
+                ctx.saveGState()
+                ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: NSColor.black.withAlphaComponent(0.35).cgColor)
                 ctx.setFillColor(NSColor.white.cgColor); ctx.fillEllipse(in: r)
+                ctx.restoreGState()
                 ctx.setStrokeColor(MSnipUITheme.accent.cgColor); ctx.setLineWidth(1.6); ctx.strokeEllipse(in: r)
             }
             ctx.restoreGState()

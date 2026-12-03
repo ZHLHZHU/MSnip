@@ -21,7 +21,7 @@ extension OverlayView {
         let letter = ansiLetter(for: event.keyCode) ?? (event.charactersIgnoringModifiers?.lowercased() ?? "")
         switch letter {
         case "c":
-            if !shift, let idx = selectedObjectIndex, doc.objects.indices.contains(idx) {
+            if !shift, activeTool == nil, let idx = selectedObjectIndex, doc.objects.indices.contains(idx) {
                 copiedAnnotation = doc.objects[idx]; pasteCascadeCount = 0; ToastHUD.show(message: L("已复制标注图形 · 按 ⌘V 粘贴（⌘D 直接克隆）"))
             } else { exportAndFinish(mode: shift ? .copyWithPath : .copy) }
             return true
@@ -246,6 +246,7 @@ extension OverlayView {
         deactivateInPlaceTranslate()
         if selection == nil, let snap = hoveredAutoRect { selection = snap }
         activeTool = (activeTool == tool) ? nil : tool
+        if activeTool != nil { selectedObjectIndex = nil }
         updateToolbarLayout()
     }
 

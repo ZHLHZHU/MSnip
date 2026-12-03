@@ -155,7 +155,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateChecker.onAvailabilityChanged = { [weak self] in
             guard let self else { return }
             self.rebuildMenu()
-            self.settingsSlot.loaded?.refreshAvailableUpdate(self.updateChecker.available?.version.description)
+            self.settingsSlot.loaded?.refreshAvailableUpdate(
+                self.updateChecker.available?.version.description,
+                notes: self.updateChecker.available?.releaseNotes
+            )
         }
         updateChecker.start()
     }

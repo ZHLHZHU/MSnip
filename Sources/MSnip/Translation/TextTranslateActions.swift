@@ -348,6 +348,7 @@ extension TextTranslateWindowController {
                     let card = cardsSnapshot[idx]
                     group.addTask { @MainActor [weak self, weak card] in
                         guard let self, let card else { return nil }
+                        var lastGrowthLen = 0
                         do {
                             let res = try await TranslationService.shared.translateExplicitProfile(
                                 text: source, sourceOverride: srcLang, targetOverride: dstLang,
@@ -355,6 +356,10 @@ extension TextTranslateWindowController {
                                 onStreamChunk: { [weak self, weak card] partial in
                                     guard let self, let card, self.translationToken == token else { return }
                                     card.textView.string = partial
+                                    if partial.count - lastGrowthLen >= 40 {
+                                        lastGrowthLen = partial.count
+                                        self.relayoutContent(autoAdjustHeight: true)
+                                    }
                                 }
                             )
                             guard !Task.isCancelled, self.translationToken == token else { return nil }
@@ -400,13 +405,16 @@ extension TextTranslateWindowController {
         let token = translationToken
         let srcLang = selectedSourceLang, dstLang = selectedTargetLang
         let mode = selectedMode, hostWin = self.window
+        card.isCollapsed = false
         card.textView.string = L("正在翻译…")
         card.badgeLabel.stringValue = L("请求中…")
         card.hasFinishedResult = false
         card.badgeLabel.textColor = MSnipUITheme.accent
         card.layoutCard()
+        relayoutContent(autoAdjustHeight: true)
         Task { @MainActor [weak self, weak card] in
             guard let self, let card else { return }
+            var lastGrowthLen = 0
             do {
                 let res = try await TranslationService.shared.translateExplicitProfile(
                     text: source, sourceOverride: srcLang, targetOverride: dstLang,
@@ -414,6 +422,10 @@ extension TextTranslateWindowController {
                     onStreamChunk: { [weak self, weak card] partial in
                         guard let self, let card, self.translationToken == token else { return }
                         card.textView.string = partial
+                        if partial.count - lastGrowthLen >= 40 {
+                            lastGrowthLen = partial.count
+                            self.relayoutContent(autoAdjustHeight: true)
+                        }
                     }
                 )
                 guard self.translationToken == token else { return }

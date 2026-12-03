@@ -53,13 +53,16 @@ extension AppController {
 
         // 有新版本时在顶部显示更新入口（打开设置面板时自动检查）
         if let update = updateChecker.available {
-            let tip: String
+            var tip: String
             if UpdateChecker.installedViaHomebrew {
                 tip = L("打开发布页并复制升级命令 %@", UpdateChecker.homebrewUpgradeCommand)
             } else if updateChecker.canInstallInPlace(for: update) {
                 tip = L("自动下载校验并重启更新到 %@", update.version.description)
             } else {
                 tip = L("打开发布页下载新版本")
+            }
+            if let notes = update.releaseNotes, !notes.isEmpty {
+                tip += "\n\n\(notes)"
             }
             addItem(title: L("更新到 %@…", update.version.description), symbol: "arrow.down.circle", action: #selector(openUpdatePage), toolTip: tip)
             menu.addItem(.separator())

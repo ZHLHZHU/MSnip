@@ -8,6 +8,42 @@ final class PassThroughLabel: NSTextField {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+/// 穿透鼠标事件的图标视图（让并行卡片标题栏整体作为折叠点击热区）
+private final class PassThroughImageView: NSImageView {
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// 可选透传滚轮事件的滚动容器：多引擎并行卡片启用透传后不拦截滚轮/触控板手势，全部交由外层单一主滚动条顺滑滚动
+final class PassThroughScrollView: NSScrollView {
+    var forwardsScrollWheelToParent = false
+
+    override func scrollWheel(with event: NSEvent) {
+        if forwardsScrollWheelToParent {
+            nextResponder?.scrollWheel(with: event)
+            return
+        }
+        super.scrollWheel(with: event)
+    }
+}
+
+/// 译文卡片内嵌文本视图：点击聚焦时同步选中当前引擎卡，手动编辑行数变化时通知外层重算卡片高度
+final class ResultCardTextView: NSTextView {
+    var onFocused: (() -> Void)?
+    var onContentChanged: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocused?() }
+        return ok
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        onContentChanged?()
+    }
+}
+
 /// 文本编辑卡片容器：禁止卡片内部误触窗口拖动，点击正文区域任意空白或边距均立即聚焦输入框
 final class TextCardView: NSView {
     weak var targetTextView: NSTextView?
@@ -258,8 +294,7 @@ final class DictionaryCardView: NSView {
     }
 
     func measuredTextHeight(forCardWidth width: CGFloat) -> CGFloat {
-        let textW = max(120, width - 24)
-        return TextCardMetrics.measureTextHeight(textView.string, font: textView.font ?? .systemFont(ofSize: 12), lineSpacing: 3.5, width: textW)
+        TextCardMetrics.measureTextViewHeight(textView, forCardWidth: width, fallbackFontSize: 12, fallbackLineSpacing: 3.5)
     }
 
     func layoutCard() {
@@ -305,29 +340,35 @@ final class DictionaryCardView: NSView {
     }
 }
 
-/// 单引擎与多引擎并行对照共用的译文卡片（每张卡自带朗读、复制与重译小图标，严格 12pt 左轴对齐）
+/// 单引擎与多引擎并行对照共用的译文卡片（单引擎卡内单滚；多引擎按真实高度完整展开且透传滚轮给外层统一滚动，点击标题栏可折叠）
 @MainActor
-final class TranslationResultCardView: NSView {
+final class TranslationResultCardView: NSView, NSViewToolTipOwner {
     let cardKey: String
     let profileID: UUID?
     var isParallelCard: Bool
     var isSelectedCard: Bool = false { didSet { applyTheme(dark: ResultWindowChrome.prefersDarkAppearance) } }
+    var isCollapsed: Bool = false { didSet { syncCollapseVisualState() } }
     /// 这张卡片显示的是完整译文（不是占位、流式中途或错误信息）；只有这时才能复制或回填
     var hasFinishedResult = false
 
     var onSelectCard: (() -> Void)?
+    var onToggleCollapse: (() -> Void)?
+    var onContentHeightChanged: (() -> Void)?
     var onSpeak: ((String) -> Void)?
     var onCopy: ((String) -> Void)?
     var onRetranslate: (() -> Void)?
 
     private let divider = NSView()
+    private let collapseChevron = PassThroughImageView()
+    private var headerClickRect: NSRect = .zero
+    private var headerToolTipTag: NSView.ToolTipTag?
     let titleLabel: NSTextField
     let badgeLabel: NSTextField
     private let speakBtn: OCRPillButton
     private let copyBtn: OCRPillButton
     private let retranslateBtn: OCRPillButton
-    let scrollView: NSScrollView
-    let textView: NSTextView
+    let scrollView: PassThroughScrollView
+    let textView: ResultCardTextView
 
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -337,20 +378,23 @@ final class TranslationResultCardView: NSView {
         self.profileID = profileID
         self.isParallelCard = isParallel
 
-        titleLabel = ResultWindowChrome.makeLabel(title, size: 10.5, weight: .semibold, color: ResultTheme.accent)
-        titleLabel.lineBreakMode = .byTruncatingTail
-        badgeLabel = ResultWindowChrome.makeLabel("", size: 10, weight: .medium, color: ResultTheme.inkMuted)
-        badgeLabel.lineBreakMode = .byTruncatingTail
+        titleLabel = Self.makeHeaderLabel(title, size: 10.5, weight: .semibold, color: ResultTheme.accent)
+        badgeLabel = Self.makeHeaderLabel("", size: 10, weight: .medium, color: ResultTheme.inkMuted)
 
         speakBtn = OCRPillButton(title: "", symbol: "speaker.wave.2", height: 18)
         copyBtn = OCRPillButton(title: "", symbol: "doc.on.doc", height: 18)
         retranslateBtn = OCRPillButton(title: "", symbol: "arrow.clockwise", height: 18)
 
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 80))
+        let scroll = PassThroughScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 80))
         scroll.drawsBackground = false; scroll.borderType = .noBorder
-        scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = false
-        scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay; scroll.horizontalScrollElasticity = .none
-        let tv = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
+        scroll.hasVerticalScroller = !isParallel
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
+        scroll.horizontalScrollElasticity = .none
+        scroll.verticalScrollElasticity = isParallel ? .none : .automatic
+        scroll.forwardsScrollWheelToParent = isParallel
+
+        let tv = ResultCardTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
         tv.minSize = NSSize(width: 0, height: 40)
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.isVerticallyResizable = true; tv.isHorizontallyResizable = false; tv.autoresizingMask = [.width]
@@ -367,6 +411,12 @@ final class TranslationResultCardView: NSView {
         textView = tv
         super.init(frame: .zero)
 
+        tv.onFocused = { [weak self] in self?.onSelectCard?() }
+        tv.onContentChanged = { [weak self] in
+            guard let self, self.isParallelCard else { return }
+            self.onContentHeightChanged?()
+        }
+
         wantsLayer = true
         layer?.cornerRadius = 9
         layer?.cornerCurve = .continuous
@@ -374,6 +424,10 @@ final class TranslationResultCardView: NSView {
 
         divider.wantsLayer = true
         addSubview(divider)
+
+        collapseChevron.imageScaling = .scaleProportionallyDown
+        collapseChevron.isHidden = !isParallel
+        addSubview(collapseChevron)
         addSubview(titleLabel)
         addSubview(badgeLabel)
 
@@ -400,15 +454,46 @@ final class TranslationResultCardView: NSView {
         addSubview(retranslateBtn)
 
         addSubview(scrollView)
+        syncCollapseVisualState()
     }
 
     @available(*, unavailable)
     required convenience init?(coder: NSCoder) { fatalError() }
 
+    private static func makeHeaderLabel(_ text: String, size: CGFloat, weight: NSFont.Weight, color: NSColor) -> PassThroughLabel {
+        let lbl = PassThroughLabel(labelWithString: text)
+        lbl.font = .systemFont(ofSize: size, weight: weight)
+        lbl.textColor = color
+        lbl.lineBreakMode = .byTruncatingTail
+        return lbl
+    }
+
+    private func syncCollapseVisualState() {
+        let symbol = isCollapsed ? "chevron.right" : "chevron.down"
+        let cfg = NSImage.SymbolConfiguration(pointSize: 9.0, weight: .semibold)
+        collapseChevron.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+        collapseChevron.contentTintColor = ResultTheme.inkMuted
+        divider.isHidden = isParallelCard && isCollapsed
+        scrollView.isHidden = isParallelCard && isCollapsed
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if isParallelCard, headerClickRect.width > 1, headerClickRect.height > 1 {
+            addCursorRect(headerClickRect, cursor: .pointingHand)
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
-        onSelectCard?()
         let pt = convert(event.locationInWindow, from: nil)
-        if pt.y <= bounds.height - 24 {
+        if isParallelCard, headerClickRect.contains(pt) {
+            isCollapsed.toggle()
+            if !isCollapsed { onSelectCard?() }
+            onToggleCollapse?()
+            return
+        }
+        onSelectCard?()
+        if !isCollapsed, pt.y <= bounds.height - 24 {
             window?.makeFirstResponder(textView)
         }
         super.mouseDown(with: event)
@@ -432,17 +517,25 @@ final class TranslationResultCardView: NSView {
         let border = (isParallelCard && isSelectedCard) ? ResultTheme.accent.withAlphaComponent(0.55) : ResultTheme.borderHairline
         layer?.borderColor = ResultTheme.cgColor(border, dark: dark)
         divider.layer?.backgroundColor = ResultTheme.cgColor(ResultTheme.borderHairline, dark: dark)
+        collapseChevron.contentTintColor = ResultTheme.inkMuted
     }
 
     func measuredTextHeight(forCardWidth width: CGFloat) -> CGFloat {
-        let textW = max(120, width - 24)
-        return TextCardMetrics.measureTextHeight(textView.string, font: textView.font ?? .systemFont(ofSize: 13.5), lineSpacing: 4.0, width: textW)
+        TextCardMetrics.measureTextViewHeight(
+            textView,
+            forCardWidth: width,
+            fallbackFontSize: textView.font?.pointSize ?? 13.5,
+            fallbackLineSpacing: 4.0
+        )
     }
 
     func layoutCard() {
         let W = bounds.width, H = bounds.height
-        let hdrH: CGFloat = 24
-        let hdrY = H - hdrH
+        let collapsed = isParallelCard && isCollapsed
+        let hdrH: CGFloat = collapsed ? H : 24
+        let hdrY: CGFloat = collapsed ? 0 : (H - hdrH)
+        let hdrCenterY = hdrY + hdrH * 0.5
+        divider.isHidden = collapsed
         divider.frame = NSRect(x: 0, y: hdrY, width: W, height: 1)
 
         var rightX = W - 5
@@ -455,21 +548,51 @@ final class TranslationResultCardView: NSView {
         }
         let rightLimit = rightX - 3
 
+        let titleX: CGFloat
+        if isParallelCard {
+            collapseChevron.isHidden = false
+            collapseChevron.frame = NSRect(x: 8, y: round(hdrCenterY - 5), width: 10, height: 10)
+            titleX = 21
+        } else {
+            collapseChevron.isHidden = true
+            titleX = 12
+        }
+
         titleLabel.sizeToFit()
-        let titleW = min(titleLabel.frame.width + 2, max(36, rightLimit - 12))
-        ResultWindowChrome.placeCenteredNonFlipped(titleLabel, x: 12, width: titleW, centerY: hdrY + hdrH * 0.5)
+        let titleW = min(titleLabel.frame.width + 2, max(36, rightLimit - titleX))
+        ResultWindowChrome.placeCenteredNonFlipped(titleLabel, x: titleX, width: titleW, centerY: hdrCenterY)
 
         badgeLabel.sizeToFit()
         let bx = titleLabel.frame.maxX + 6
         let bw = max(0, min(badgeLabel.frame.width + 2, rightLimit - bx))
-        ResultWindowChrome.placeCenteredNonFlipped(badgeLabel, x: bx, width: bw, centerY: hdrY + hdrH * 0.5)
+        ResultWindowChrome.placeCenteredNonFlipped(badgeLabel, x: bx, width: bw, centerY: hdrCenterY)
 
-        scrollView.frame = NSRect(x: 4, y: 2, width: max(20, W - 8), height: max(32, hdrY - 3))
-        TextCardMetrics.syncTextViewBounds(textView, in: scrollView)
+        let nextHeaderRect = isParallelCard ? NSRect(x: 0, y: hdrY, width: max(0, rightLimit), height: hdrH) : .zero
+        if nextHeaderRect != headerClickRect {
+            headerClickRect = nextHeaderRect
+            if let oldTag = headerToolTipTag { removeToolTip(oldTag); headerToolTipTag = nil }
+            if isParallelCard, headerClickRect.width > 1, headerClickRect.height > 1 {
+                headerToolTipTag = addToolTip(headerClickRect, owner: self, userData: nil)
+            }
+            window?.invalidateCursorRects(for: self)
+        }
+
+        scrollView.isHidden = collapsed
+        if !collapsed {
+            scrollView.frame = NSRect(x: 4, y: 2, width: max(20, W - 8), height: max(32, hdrY - 3))
+            TextCardMetrics.syncTextViewBounds(textView, in: scrollView)
+            if isParallelCard, scrollView.contentView.bounds.origin != .zero {
+                scrollView.contentView.scroll(to: .zero)
+            }
+        }
+    }
+
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        isCollapsed ? L("点击展开此引擎译文") : L("点击折叠此引擎译文")
     }
 }
 
-/// 文本卡片高度测算与滚动边界同步工具（与 `NSTextView` 的实际排版宽度与行距保持一致）
+/// 文本卡片高度测算与滚动边界同步工具（优先使用 `NSTextView` 实际排版高度，与真实行宽和行距严丝合缝）
 @MainActor
 enum TextCardMetrics {
     static func syncTextViewBounds(_ tv: NSTextView, in scroll: NSScrollView) {
@@ -479,6 +602,38 @@ enum TextCardMetrics {
         frame.size.width = cs.width
         if frame.size.height < cs.height { frame.size.height = cs.height }
         tv.frame = frame
+    }
+
+    static func measureTextViewHeight(
+        _ tv: NSTextView,
+        forCardWidth cardWidth: CGFloat,
+        fallbackFontSize: CGFloat = 13.5,
+        fallbackLineSpacing: CGFloat = 4.0
+    ) -> CGFloat {
+        let trimmed = tv.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return 24 }
+        let scrollW = max(20, cardWidth - 8)
+        let containerW = max(80, scrollW - tv.textContainerInset.width * 2)
+        guard let lm = tv.layoutManager, let tc = tv.textContainer else {
+            return measureTextHeight(
+                tv.string,
+                font: tv.font ?? .systemFont(ofSize: fallbackFontSize),
+                lineSpacing: fallbackLineSpacing,
+                width: max(80, containerW - tcPadding(tv))
+            )
+        }
+        if abs(tc.containerSize.width - containerW) > 0.5 {
+            tc.containerSize = NSSize(width: containerW, height: CGFloat.greatestFiniteMagnitude)
+        }
+        lm.ensureLayout(for: tc)
+        let used = lm.usedRect(for: tc)
+        let extra = lm.extraLineFragmentRect
+        let textH = max(used.height, extra.height > 0 ? extra.maxY : 0)
+        return max(24, ceil(textH) + 4)
+    }
+
+    private static func tcPadding(_ tv: NSTextView) -> CGFloat {
+        (tv.textContainer?.lineFragmentPadding ?? 5) * 2
     }
 
     static func measureTextHeight(_ text: String, font: NSFont, lineSpacing: CGFloat, width: CGFloat) -> CGFloat {

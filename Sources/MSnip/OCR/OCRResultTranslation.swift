@@ -502,8 +502,11 @@ final class OCRPillButton: NSView {
     required convenience init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: NSSize {
-        if title.isEmpty, symbolName != nil {
-            return NSSize(width: pillHeight, height: pillHeight)
+        if title.isEmpty, let sym = symbolName {
+            let iconPt: CGFloat = pillHeight <= 18 ? 9.5 : (pillHeight <= 20 ? 10.5 : (pillHeight <= 22 ? 11.0 : (pillHeight <= 24 ? 11.5 : 13.0)))
+            let symW = GeekTheme.symbolEntry(sym, pointSize: iconPt, weight: .medium)?.pointSize.width ?? 0
+            let w = (symW > pillHeight - 4) ? ceil(symW) + 8 : pillHeight
+            return NSSize(width: max(pillHeight, w), height: pillHeight)
         }
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fontSize, weight: .medium)]
         let tw = (title as NSString).size(withAttributes: attrs).width

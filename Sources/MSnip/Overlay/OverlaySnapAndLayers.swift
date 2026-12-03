@@ -296,12 +296,55 @@ enum OverlayCursorKind: Equatable {
     case crosshair
     case arrow
     case openHand
+    case closedHand
+    case iBeam
+    case pointingHand
+    case resizeLeftRight
+    case resizeUpDown
+    case resizeDiagonalNWSE
+    case resizeDiagonalNESW
 
     func apply() {
         switch self {
-        case .crosshair: NSCursor.crosshair.set()
-        case .arrow:     NSCursor.arrow.set()
-        case .openHand:  NSCursor.openHand.set()
+        case .crosshair:       NSCursor.crosshair.set()
+        case .arrow:           NSCursor.arrow.set()
+        case .openHand:        NSCursor.openHand.set()
+        case .closedHand:      NSCursor.closedHand.set()
+        case .iBeam:           NSCursor.iBeam.set()
+        case .pointingHand:    NSCursor.pointingHand.set()
+        case .resizeLeftRight: NSCursor.resizeLeftRight.set()
+        case .resizeUpDown:    NSCursor.resizeUpDown.set()
+        case .resizeDiagonalNWSE:
+            if #available(macOS 15.0, *) {
+                NSCursor.frameResize(position: .topLeft, directions: .all).set()
+            } else {
+                NSCursor.pointingHand.set()
+            }
+        case .resizeDiagonalNESW:
+            if #available(macOS 15.0, *) {
+                NSCursor.frameResize(position: .topRight, directions: .all).set()
+            } else {
+                NSCursor.pointingHand.set()
+            }
+        }
+    }
+
+    static func forAnnotationHandle(_ handle: AnnotationHandle) -> OverlayCursorKind {
+        switch handle {
+        case .left, .right:               return .resizeLeftRight
+        case .top, .bottom:               return .resizeUpDown
+        case .topLeft, .bottomRight:      return .resizeDiagonalNWSE
+        case .topRight, .bottomLeft:      return .resizeDiagonalNESW
+        case .startPoint, .endPoint, .stepTail: return .pointingHand
+        }
+    }
+
+    static func forSelectionHandle(_ handle: ResizeHandle) -> OverlayCursorKind {
+        switch handle {
+        case .left, .right:          return .resizeLeftRight
+        case .top, .bottom:          return .resizeUpDown
+        case .topLeft, .bottomRight: return .resizeDiagonalNWSE
+        case .topRight, .bottomLeft: return .resizeDiagonalNESW
         }
     }
 }

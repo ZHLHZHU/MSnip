@@ -255,6 +255,7 @@ public struct TextTranslateAutoHeightPlan: Equatable, Sendable {
         sourceContentHeight: CGFloat,
         dictionaryContentHeight: CGFloat?,
         resultContentHeights: [CGFloat],
+        collapsedResultIndices: Set<Int> = [],
         cardHeaderHeight: CGFloat = 24,
         cardGap: CGFloat = 7,
         minWindowHeight: CGFloat = 240,
@@ -274,17 +275,23 @@ public struct TextTranslateAutoHeightPlan: Equatable, Sendable {
             desiredDict = 0
         }
 
-        // 3) 译文卡片组按内容定高：几个字只占一行高（约 66pt），多引擎并行时每张卡最高 168pt、超出在卡内滚动
+        // 3) 译文卡片组按内容定高：
+        //    - 单引擎：几个字占一行高，长文撑开至 260pt 后在卡内滚动（无外层滚动条）
+        //    - 多引擎并行：未折叠卡片按真实文本高度完整展开，统一由外层主滚动条顺滑滚动（杜绝双层嵌套抢滚轮）；
+        //      已折叠卡片收拢为紧凑标题栏（cardHeaderHeight + 4）
         let count = max(1, resultContentHeights.count)
         let isParallel = count > 1
         let perCards: [CGFloat] = (0..<count).map { idx in
+            if isParallel && collapsedResultIndices.contains(idx) {
+                return cardHeaderHeight + 4
+            }
             let textH = idx < resultContentHeights.count ? resultContentHeights[idx] : 40
             let minH: CGFloat = isParallel ? 66 : 80
-            let maxH: CGFloat = isParallel ? 168 : 260
-            return min(maxH, max(minH, ceil(textH) + cardVerticalChrome))
+            let naturalH = max(minH, ceil(textH) + cardVerticalChrome)
+            return isParallel ? naturalH : min(260, naturalH)
         }
         let stackedResultsH = perCards.reduce(0, +) + CGFloat(max(0, count - 1)) * cardGap
-        let desiredResultsArea = min(isParallel ? 330 : 260, stackedResultsH)
+        let desiredResultsArea = min(isParallel ? 400 : 260, stackedResultsH)
 
         let gapCount = 1 + (desiredDict > 0 ? 1 : 0)
         let rawTotal = chromeHeight + desiredSrc + desiredDict + desiredResultsArea + CGFloat(gapCount) * cardGap
@@ -396,6 +403,16 @@ public enum SelectionGestureFilter {
             return durationSeconds >= 0 && durationSeconds <= 1.2
         }
         return dragDistance >= 6.0 && durationSeconds >= 0.03 && durationSeconds <= 8.0
+    }
+
+    /// AX 的普通文本选区以 UTF-16 计数，过期、越界或落在代理对中间的范围都应忽略。
+    public static func selectedSubstring(in text: String, range: NSRange) -> String? {
+        let value = text as NSString
+        guard range.location >= 0, range.length > 0, range.location <= value.length,
+              range.length <= value.length - range.location,
+              !CFStringIsSurrogateLowCharacter(value.character(at: range.location)),
+              !CFStringIsSurrogateHighCharacter(value.character(at: NSMaxRange(range) - 1)) else { return nil }
+        return value.substring(with: range)
     }
 
     /// 过滤不值得弹出译标的选区（纯空白、纯数字/符号、超过 4000 字的大段文本）

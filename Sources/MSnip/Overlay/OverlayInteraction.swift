@@ -67,9 +67,26 @@ extension OverlayView {
         }
         if eyedropperActive { applyCursor(.crosshair); invalidateMagnifierMove(from: prevPt, to: p); return }
         if let sel = selection {
-            if Geometry.hitHandle(at: p, in: sel) != nil { applyCursor(.crosshair) }
-            else if spacePressed || (activeTool == nil && sel.contains(p) && !optionPressed) { applyCursor(.openHand) }
-            else { applyCursor(.crosshair) }
+            if let sh = Geometry.hitHandle(at: p, in: sel) {
+                applyCursor(.forSelectionHandle(sh))
+            } else if !isRecordingMode, let selIdx = selectedObjectIndex, doc.objects.indices.contains(selIdx),
+                      let ah = doc.objects[selIdx].hitEditableHandle(at: p) {
+                applyCursor(.forAnnotationHandle(ah))
+            } else if !isRecordingMode, sel.contains(p), !spacePressed, !optionPressed,
+                      let hitIdx = doc.hitIndex(at: p, tolerance: 7.0),
+                      doc.objects[hitIdx].canDirectlyGrab(
+                          activeTool: activeTool,
+                          isSelected: selectedObjectIndex == hitIdx,
+                          commandHeld: NSEvent.modifierFlags.contains(.command)
+                      ) {
+                applyCursor(.openHand)
+            } else if spacePressed || (activeTool == nil && sel.contains(p) && !optionPressed) {
+                applyCursor(.openHand)
+            } else if activeTool == .text && sel.contains(p) && !optionPressed {
+                applyCursor(.iBeam)
+            } else {
+                applyCursor(.crosshair)
+            }
             invalidateMagnifierMove(from: prevPt, to: p)
             return
         }
@@ -164,20 +181,21 @@ extension OverlayView {
         if let selIdx = selectedObjectIndex, doc.objects.indices.contains(selIdx),
            let handle = doc.objects[selIdx].hitEditableHandle(at: p) {
             doc.beginTransaction()
-            dragOp = .resizingAnnotation(index: selIdx, handle: handle, initialPayload: doc.objects[selIdx].payload, moved: false)
+            applyCursor(.forAnnotationHandle(handle))
+            dragOp = .resizingAnnotation(index: selIdx, handle: handle, initial: doc.objects[selIdx], moved: false)
             return
         }
-        if sel.contains(p), activeTool != .eraser, let hitIdx = doc.hitIndex(at: p) {
-            let directStepHit: Bool = {
-                guard case .step(let c, _, _) = doc.objects[hitIdx].payload else { return false }
-                return hypot(p.x - c.x, p.y - c.y) <= doc.objects[hitIdx].style.stepBadgeRadius
-            }()
-            if activeTool == nil || event.modifierFlags.contains(.command) || selectedObjectIndex == hitIdx || directStepHit {
-                selectedObjectIndex = hitIdx
-                doc.beginTransaction()
-                dragOp = .movingAnnotation(index: hitIdx, lastPoint: p, moved: false)
-                return
-            }
+        if sel.contains(p), let hitIdx = doc.hitIndex(at: p, tolerance: 7.0),
+           doc.objects[hitIdx].canDirectlyGrab(
+               activeTool: activeTool,
+               isSelected: selectedObjectIndex == hitIdx,
+               commandHeld: event.modifierFlags.contains(.command)
+           ) {
+            selectedObjectIndex = hitIdx
+            doc.beginTransaction()
+            applyCursor(.closedHand)
+            dragOp = .movingAnnotation(index: hitIdx, lastPoint: p, moved: false)
+            return
         }
 
         if sel.contains(p) {
@@ -269,20 +287,32 @@ extension OverlayView {
 
         case .movingAnnotation(let index, let lastPoint, let moved):
             let dx = p.x - lastPoint.x, dy = p.y - lastPoint.y
-            let oldB = doc.objects[index].bounds.insetBy(dx: -14, dy: -14)
+            let isSpot: Bool = { if case .spotlight = doc.objects[index].payload { return true } else { return false } }()
+            let oldB = doc.objects[index].bounds.insetBy(dx: -16, dy: -16)
             doc.updateWithoutHistory(at: index) { $0.translate(dx: dx, dy: dy) }
             dragOp = .movingAnnotation(index: index, lastPoint: p, moved: moved || hypot(dx, dy) > 0.5)
-            setNeedsDisplay(oldB); setNeedsDisplay(doc.objects[index].bounds.insetBy(dx: -14, dy: -14))
+            if isSpot, let sel = selection { setNeedsDisplay(sel.insetBy(dx: -16, dy: -16)) }
+            else { setNeedsDisplay(oldB); setNeedsDisplay(doc.objects[index].bounds.insetBy(dx: -16, dy: -16)) }
             invalidateMagnifierMove(from: prevPt, to: p)
 
         case .resizingAnnotation(let index, let handle, let initial, _):
             let clamped = selection.map { CGPoint(x: min(max(p.x, $0.minX), $0.maxX), y: min(max(p.y, $0.minY), $0.maxY)) } ?? p
-            let oldB = doc.objects[index].bounds.insetBy(dx: -16, dy: -16)
+            let isSpot: Bool = { if case .spotlight = initial.payload { return true } else { return false } }()
+            let oldB = doc.objects[index].bounds.insetBy(dx: -20, dy: -20)
             doc.updateWithoutHistory(at: index) {
-                $0.payload = Annotation.resizedPayload(from: initial, handle: handle, to: clamped, shift: shift)
+                $0 = Annotation.resizedAnnotation(
+                    from: initial,
+                    handle: handle,
+                    to: clamped,
+                    shift: shift,
+                    measureText: { text, fontSize, capsule in
+                        AnnotationRenderer.measureText(text, fontSize: fontSize, capsule: capsule)
+                    }
+                )
             }
-            dragOp = .resizingAnnotation(index: index, handle: handle, initialPayload: initial, moved: true)
-            setNeedsDisplay(oldB); setNeedsDisplay(doc.objects[index].bounds.insetBy(dx: -16, dy: -16))
+            dragOp = .resizingAnnotation(index: index, handle: handle, initial: initial, moved: true)
+            if isSpot, let sel = selection { setNeedsDisplay(sel.insetBy(dx: -16, dy: -16)) }
+            else { setNeedsDisplay(oldB); setNeedsDisplay(doc.objects[index].bounds.insetBy(dx: -20, dy: -20)) }
             invalidateMagnifierMove(from: prevPt, to: p)
         }
     }
@@ -316,15 +346,24 @@ extension OverlayView {
             } else if let sel = selection { updateToolbarLayout(); triggerQuickLaunchIfNeeded(); scheduleSilentBarcodeScan(for: sel) }
         case .movingSelection, .resizingSelection:
             updateToolbarLayout(); syncMagnifierView(); if let sel = selection { scheduleSilentBarcodeScan(for: sel) }
-        case .drawingAnnotation(_, let start):
+        case .drawingAnnotation(let tool, let start):
             let end = convert(event.locationInWindow, from: nil)
-            if let draft = draftAnnotation, !draft.isTrivial { doc.append(draft); updateToolbarLayout() }
-            else if hypot(end.x - start.x, end.y - start.y) < 3.5, let hitIdx = doc.hitIndex(at: end) { selectedObjectIndex = hitIdx }
+            if let draft = draftAnnotation, !draft.isTrivial {
+                doc.append(draft)
+                if tool != .pen && tool != .highlighter {
+                    selectedObjectIndex = doc.objects.count - 1
+                }
+                updateToolbarLayout()
+            } else if hypot(end.x - start.x, end.y - start.y) < 3.5, let hitIdx = doc.hitIndex(at: end, tolerance: 7.0) {
+                selectedObjectIndex = hitIdx
+            }
             draftAnnotation = nil
+            processLiveHoverPoint(end)
         case .erasing(_, let erased):
             doc.commitTransaction(changed: erased); updateToolbarLayout(); if erased { needsDisplay = true }
         case .movingAnnotation(_, _, let moved), .resizingAnnotation(_, _, _, let moved):
             doc.commitTransaction(changed: moved); updateToolbarLayout()
+            processLiveHoverPoint(convert(event.locationInWindow, from: nil))
         }
     }
 
@@ -389,7 +428,10 @@ extension OverlayView {
         if let idx = existingIndex, case .text(let o, let s, _) = doc.objects[idx].payload {
             origin = o
             initialText = s
-            style.textCapsule = doc.objects[idx].style.textCapsule
+            let existingStyle = doc.objects[idx].style
+            style.fontSize = existingStyle.fontSize
+            style.color = existingStyle.color
+            style.textCapsule = existingStyle.textCapsule
             toolbar.textCapsule = style.textCapsule
         } else {
             origin = point
@@ -461,18 +503,23 @@ extension OverlayView {
             )
             if let idx = existing {
                 doc.modifyWithHistory(at: idx) { obj in
+                    obj.style.color = style.color
+                    obj.style.fontSize = style.fontSize
                     obj.style.textCapsule = style.textCapsule
                     obj.payload = .text(origin: origin, content: content, measuredSize: measured)
                 }
+                selectedObjectIndex = idx
             } else {
                 let item = Annotation(
                     payload: .text(origin: origin, content: content, measuredSize: measured),
                     style: style
                 )
                 doc.append(item)
+                selectedObjectIndex = doc.objects.count - 1
             }
         } else if let idx = existing {
             doc.remove(at: idx)
+            selectedObjectIndex = nil
         }
         updateToolbarLayout()
         syncShortcutTipsView()

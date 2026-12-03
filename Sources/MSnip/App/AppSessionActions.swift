@@ -142,6 +142,7 @@ extension AppController {
         w.onEndHotKeyRecording = { [weak self] in guard let self else { return }; self.hotKeyManager.apply(config: self.config) }
         w.onOpenPermissionGuide = { [weak self] pane in self?.showPermissionGuide(pane: pane) }
         w.availableUpdateVersionProvider = { [weak self] in self?.updateChecker.available?.version.description }
+        w.availableUpdateNotesProvider = { [weak self] in self?.updateChecker.available?.releaseNotes }
         w.onOpenUpdatePage = { [weak self] in self?.updateChecker.performUpdate() }
         w.onSettingsOpened = { [weak self] in self?.updateChecker.checkSilently() }
         w.onCheckForUpdatesNow = { [weak self] in self?.checkForUpdatesNow() }

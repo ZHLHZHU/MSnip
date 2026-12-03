@@ -59,17 +59,18 @@ enum SelectionTextGrabber {
         }
 
         // 第 1 层：直接通过 AX 读取选中文本（不触碰剪贴板）
-        let axOutcome = readSelectedTextViaAX(pid: frontApp?.processIdentifier)
-        if axOutcome.isSecureField {
-            MSnipLog.info(.translation, "Selection grab skipped for secure text field")
+        guard let frontApp else { return GrabResult(text: nil, sourceApp: nil, needsAccessibilityHint: false) }
+        switch await SelectionAXReader.read(pid: frontApp.processIdentifier) {
+        case .blocked:
             return GrabResult(text: nil, sourceApp: frontApp, needsAccessibilityHint: false)
-        }
-        if let text = axOutcome.text {
+        case .text(let text):
             return GrabResult(text: text, sourceApp: frontApp, needsAccessibilityHint: false)
+        case .unavailable:
+            break
         }
 
-        // 第 2 层：受控 `⌘C` 兜底（仅在前台为外部应用时执行）
-        guard frontApp != nil else {
+        // 等待 AX 的期间用户可能已切换应用，⌘C 只能发给本次请求的前台应用。
+        guard currentExternalFrontmostApp()?.processIdentifier == frontApp.processIdentifier else {
             return GrabResult(text: nil, sourceApp: nil, needsAccessibilityHint: false)
         }
         let copied = await grabViaControlledCommandC()
@@ -91,112 +92,6 @@ enum SelectionTextGrabber {
             onCompleted?()
         }
         return true
-    }
-
-    /// 仅走只读 AX 通道嗅探当前选中文本（绝不发送 `⌘C`、绝不触碰剪贴板，供鼠标划词悬浮译标使用）
-    static func peekSelectedTextViaAX(pid: pid_t?, atScreenPoint screenPoint: NSPoint? = nil) -> String? {
-        guard AXIsProcessTrusted() else { return nil }
-        if let pid, let app = NSRunningApplication(processIdentifier: pid),
-           TextTranslationPipeline.isSensitiveBundleID(app.bundleIdentifier) {
-            return nil
-        }
-        let outcome = readSelectedTextViaAX(pid: pid, atScreenPoint: screenPoint)
-        guard !outcome.isSecureField else { return nil }
-        return outcome.text
-    }
-
-    /// 判定屏幕坐标（AppKit 左下角系）命中的外部控件是否为按钮/滚动条/菜单等非文本界面元素
-    static func isChromeElement(pid: pid_t?, atScreenPoint screenPoint: NSPoint) -> Bool {
-        guard AXIsProcessTrusted(), let el = elementAtScreenPoint(screenPoint, pid: pid) else { return false }
-        let role = copyStringAttribute(kAXRoleAttribute as CFString, from: el)
-        return SelectionGestureFilter.isIgnoredChromeRole(role)
-    }
-
-    // MARK: - Tier 1: Accessibility Direct Read
-
-    private static func readSelectedTextViaAX(pid: pid_t?, atScreenPoint screenPoint: NSPoint? = nil) -> (text: String?, isSecureField: Bool) {
-        var candidates = focusedElements(pid: pid)
-        if let pt = screenPoint, let hit = elementAtScreenPoint(pt, pid: pid),
-           !candidates.contains(where: { CFEqual($0, hit) }) {
-            candidates.append(hit)
-        }
-        for element in candidates {
-            if isSecureElement(element) { return (nil, true) }
-            if let direct = copyStringAttribute(kAXSelectedTextAttribute as CFString, from: element),
-               !direct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return (direct, false)
-            }
-            if let ranged = copySelectedRangeString(from: element),
-               !ranged.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return (ranged, false)
-            }
-        }
-        return (nil, false)
-    }
-
-    private static func elementAtScreenPoint(_ appKitPoint: NSPoint, pid: pid_t?) -> AXUIElement? {
-        guard let primaryH = NSScreen.screens.first?.frame.height, primaryH > 0 else { return nil }
-        let cgX = Float(appKitPoint.x)
-        let cgY = Float(primaryH - appKitPoint.y)
-        let root: AXUIElement = (pid.map { $0 > 0 ? AXUIElementCreateApplication($0) : nil } ?? nil) ?? AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(root, 0.08)
-        var hitRef: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(root, cgX, cgY, &hitRef) == .success else { return nil }
-        return hitRef
-    }
-
-    private static func focusedElements(pid: pid_t?) -> [AXUIElement] {
-        var elements: [AXUIElement] = []
-        let sysWide = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(sysWide, 0.08)
-        if let el = copyElementAttribute(kAXFocusedUIElementAttribute as CFString, from: sysWide) {
-            elements.append(el)
-        }
-        if let pid, pid > 0 {
-            let appEl = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(appEl, 0.08)
-            if let el = copyElementAttribute(kAXFocusedUIElementAttribute as CFString, from: appEl),
-               !elements.contains(where: { CFEqual($0, el) }) {
-                elements.append(el)
-            }
-        }
-        return elements
-    }
-
-    private static func isSecureElement(_ element: AXUIElement) -> Bool {
-        if let subrole = copyStringAttribute(kAXSubroleAttribute as CFString, from: element),
-           subrole == (kAXSecureTextFieldSubrole as String) {
-            return true
-        }
-        return false
-    }
-
-    private static func copyElementAttribute(_ attr: CFString, from element: AXUIElement) -> AXUIElement? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attr, &value) == .success,
-              let raw = value, CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
-        return unsafeBitCast(raw, to: AXUIElement.self)
-    }
-
-    private static func copyStringAttribute(_ attr: CFString, from element: AXUIElement) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attr, &value) == .success else { return nil }
-        return value as? String
-    }
-
-    private static func copySelectedRangeString(from element: AXUIElement) -> String? {
-        var rangeRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
-              let rangeVal = rangeRef, CFGetTypeID(rangeVal) == AXValueGetTypeID() else { return nil }
-        var cfRange = CFRange(location: 0, length: 0)
-        guard AXValueGetValue(unsafeBitCast(rangeVal, to: AXValue.self), .cfRange, &cfRange), cfRange.length > 0 else {
-            return nil
-        }
-        var outRef: CFTypeRef?
-        guard AXUIElementCopyParameterizedAttributeValue(
-            element, kAXStringForRangeParameterizedAttribute as CFString, rangeVal, &outRef
-        ) == .success else { return nil }
-        return outRef as? String
     }
 
     // MARK: - Tier 2: Controlled ⌘C Fallback & Lossless Pasteboard Restore

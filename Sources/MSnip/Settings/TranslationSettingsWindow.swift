@@ -26,6 +26,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var onEndHotKeyRecording: (() -> Void)?
     var onOpenPermissionGuide: ((PermissionPane?) -> Void)?
     var availableUpdateVersionProvider: (() -> String?)?
+    var availableUpdateNotesProvider: (() -> String?)?
     var onOpenUpdatePage: (() -> Void)?
     var onSettingsOpened: (() -> Void)?
     var onCheckForUpdatesNow: (() -> Void)?
@@ -148,8 +149,9 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         onSettingsOpened?()
     }
 
-    func refreshAvailableUpdate(_ version: String?) {
+    func refreshAvailableUpdate(_ version: String?, notes: String? = nil) {
         brandTitleView?.availableUpdateVersion = version
+        brandTitleView?.availableUpdateNotes = notes
     }
 
     func prepareToShow(tab: SettingsTab) {
@@ -166,7 +168,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         }
 
         ensureWindowBuilt()
-        refreshAvailableUpdate(availableUpdateVersionProvider?())
+        refreshAvailableUpdate(availableUpdateVersionProvider?(), notes: availableUpdateNotesProvider?())
         testBtn?.isEnabled = true; fetchModelsBtn?.isEnabled = true
         ocrLatex.ocrTestBtn?.isEnabled = true; ocrLatex.latexTestBtn?.isEnabled = true
         cancelInlineHotKeyRecording(restoreHotKeys: false)

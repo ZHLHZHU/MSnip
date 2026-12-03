@@ -53,11 +53,14 @@ public struct ReleaseInfo: Equatable, Sendable {
     public let version: AppVersion
     public let pageURL: URL
     public let asset: ReleaseAsset?
+    /// 清洗提炼后的简明更新内容摘要（去除 Markdown 语法与末尾下载模板段，供悬停气泡展示）
+    public let releaseNotes: String?
 
-    public init(version: AppVersion, pageURL: URL, asset: ReleaseAsset? = nil) {
+    public init(version: AppVersion, pageURL: URL, asset: ReleaseAsset? = nil, releaseNotes: String? = nil) {
         self.version = version
         self.pageURL = pageURL
         self.asset = asset
+        self.releaseNotes = releaseNotes
     }
 }
 
@@ -99,7 +102,122 @@ public enum UpdateCheck {
                 break
             }
         }
-        return ReleaseInfo(version: version, pageURL: page, asset: matchedAsset)
+        let notes = summarizeReleaseNotes(obj["body"] as? String)
+        return ReleaseInfo(version: version, pageURL: page, asset: matchedAsset, releaseNotes: notes)
+    }
+
+    /// 清洗 GitHub Release Markdown 正文为适合悬停 Tips 卡片的多行要点摘要：
+    /// 去掉 HTML 注释、常见下载/校验模板段落、Markdown 标记（`#`/`**`/反引号/链接），优先提取列表条目并限制总行与字数。
+    public static func summarizeReleaseNotes(
+        _ raw: String?,
+        maxLines: Int = 5,
+        maxLineChars: Int = 66,
+        maxTotalChars: Int = 340
+    ) -> String? {
+        guard let raw else { return nil }
+        let normalized = stripHTMLComments(raw)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+
+        var bullets: [String] = []
+        var fallbackLines: [String] = []
+        for rawLine in normalized.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || isHorizontalRule(trimmed) { continue }
+            if trimmed.hasPrefix("#") {
+                let heading = cleanInlineMarkdown(trimmed.drop(while: { $0 == "#" || $0 == " " }))
+                if isBoilerplateSection(heading) { break }
+                if !heading.isEmpty { fallbackLines.append(heading) }
+                continue
+            }
+            if isBoilerplateSection(cleanInlineMarkdown(trimmed)) { break }
+            if let item = extractBulletBody(trimmed) {
+                let clean = cleanInlineMarkdown(item)
+                if !clean.isEmpty { bullets.append(clean) }
+            } else {
+                let clean = cleanInlineMarkdown(trimmed)
+                if !clean.isEmpty { fallbackLines.append(clean) }
+            }
+        }
+
+        let source = !bullets.isEmpty ? bullets : fallbackLines
+        guard !source.isEmpty else { return nil }
+
+        var out: [String] = []
+        var total = 0
+        var omitted = false
+        for item in source {
+            if out.count >= maxLines { omitted = true; break }
+            let clipped = clipLine(item, limit: maxLineChars)
+            let formatted = "· \(clipped)"
+            if !out.isEmpty, total + 1 + formatted.count > maxTotalChars {
+                omitted = true
+                break
+            }
+            out.append(formatted)
+            total += (out.count == 1 ? 0 : 1) + formatted.count
+        }
+        guard !out.isEmpty else { return nil }
+        if omitted, !out[out.count - 1].hasSuffix("…") {
+            out[out.count - 1] += " …"
+        }
+        return out.joined(separator: "\n")
+    }
+
+    private static func stripHTMLComments(_ text: String) -> String {
+        var result = text
+        while let start = result.range(of: "<!--"), let end = result.range(of: "-->", range: start.upperBound..<result.endIndex) {
+            result.removeSubrange(start.lowerBound..<end.upperBound)
+        }
+        return result
+    }
+
+    private static func isHorizontalRule(_ line: String) -> Bool {
+        let stripped = line.replacingOccurrences(of: " ", with: "")
+        return stripped.count >= 3 && (stripped.allSatisfy { $0 == "-" } || stripped.allSatisfy { $0 == "*" } || stripped.allSatisfy { $0 == "_" })
+    }
+
+    private static func isBoilerplateSection(_ text: String) -> Bool {
+        let low = text.lowercased()
+        let markers = ["下载说明", "安装说明", "download", "installation", "full changelog", "checksum", "sha256", "sha-256"]
+        return markers.contains { low.contains($0) }
+    }
+
+    private static func extractBulletBody(_ line: String) -> Substring? {
+        for prefix in ["- ", "* ", "+ ", "• ", "· "] where line.hasPrefix(prefix) {
+            return line.dropFirst(prefix.count)
+        }
+        return nil
+    }
+
+    private static func cleanInlineMarkdown<S: StringProtocol>(_ input: S) -> String {
+        var s = String(input)
+        // [text](url) -> text
+        while let open = s.firstIndex(of: "["),
+              let mid = s[open...].range(of: "]("),
+              let close = s[mid.upperBound...].firstIndex(of: ")") {
+            let label = String(s[s.index(after: open)..<mid.lowerBound])
+            s.replaceSubrange(open...close, with: label)
+        }
+        for token in ["**", "__", "`", "~~"] {
+            s = s.replacingOccurrences(of: token, with: "")
+        }
+        if s.hasPrefix("> ") { s = String(s.dropFirst(2)) }
+        let parts = s.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        return parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func clipLine(_ line: String, limit: Int) -> String {
+        guard line.count > limit, limit > 4 else { return line }
+        let prefix = String(line.prefix(limit - 1))
+        let minBreak = Int(Double(limit) * 0.65)
+        let preferredStops: Set<Character> = ["。", "；", "，", ";", ",", " "]
+        if let idx = prefix.lastIndex(where: { preferredStops.contains($0) }),
+           prefix.distance(from: prefix.startIndex, to: idx) >= minBreak {
+            let head = String(prefix[..<idx]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !head.isEmpty { return head + "…" }
+        }
+        return prefix.trimmingCharacters(in: .whitespacesAndNewlines) + "…"
     }
 
     public static func isTrustedReleasePage(_ url: URL) -> Bool {
