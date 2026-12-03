@@ -70,7 +70,6 @@ final class OverlaySession {
         ocrPresentation: OCRDefaultPresentation = .silentCopy,
         ocrAutoPolicy: OCRAutoOpenPolicy = .defaultPolicy,
         translateAutoOpenDualPane: Bool = false,
-        ocrAutoCopy: Bool = true,
         backdropAspectRatio: BackdropAspectRatio = .auto,
         backdropWatermark: String = "",
         pinGlowStrength: CGFloat = 0.45
@@ -106,7 +105,6 @@ final class OverlaySession {
             view.ocrPresentation = ocrPresentation
             view.ocrAutoPolicy = ocrAutoPolicy
             view.translateAutoOpenDualPane = translateAutoOpenDualPane
-            view.ocrAutoCopy = ocrAutoCopy
             view.backdropAspectRatio = backdropAspectRatio
             view.backdropWatermark = backdropWatermark
             view.defaultPinGlowStrength = pinGlowStrength

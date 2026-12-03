@@ -7,7 +7,6 @@ import MSnipCore
 final class GeneralModeControls {
     var ocrModeSegment: GeekSegmentControl?
     var translateModeSegment: GeekSegmentControl?
-    var ocrAutoCopySwitch: GeekToggleSwitch?
     var transTabDualSwitch: GeekToggleSwitch?
     var exportFmtPill: GeekDropdownPill?
     var export1xSwitch: GeekToggleSwitch?
@@ -170,7 +169,6 @@ extension TranslationSettingsWindow {
         keychainSwitch?.isOn = draft.preferKeychainStorage
         if let oIdx = OCRDefaultPresentation.allCases.firstIndex(of: cfg.ocrPresentation) { modeControls.ocrModeSegment?.selectedIndex = oIdx }
         modeControls.translateModeSegment?.selectedIndex = cfg.translateAutoOpenDualPane ? 1 : 0
-        modeControls.ocrAutoCopySwitch?.isOn = cfg.ocrAutoCopy
         modeControls.transTabDualSwitch?.isOn = cfg.translateAutoOpenDualPane
         let supportedFmts = CaptureExportFormat.supportedFormats
         let resolvedFmt = cfg.exportImageFormat.resolvedForCurrentOS

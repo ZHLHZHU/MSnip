@@ -242,7 +242,6 @@ public enum LatexEngineKind: String, CaseIterable, Codable, Sendable {
 public struct LatexRecognitionConfig: Codable, Equatable, Sendable {
     public var engineKind: LatexEngineKind = .autoVisionLLM
     public var preferredWrap: LatexWrapFormat = .blockDollar
-    public var autoCopy: Bool = true
     public var visionProfileID: UUID? = nil
     public var visionModelOverride: String = ""
     public var simpleTexToken: String = ""

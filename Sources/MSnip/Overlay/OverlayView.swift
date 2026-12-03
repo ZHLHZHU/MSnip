@@ -58,7 +58,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var activePinCombo: KeyCombo?
     var ocrPresentation: OCRDefaultPresentation = .silentCopy
     var ocrAutoPolicy: OCRAutoOpenPolicy = .defaultPolicy
-    var translateAutoOpenDualPane: Bool = false; var ocrAutoCopy: Bool = true
+    var translateAutoOpenDualPane: Bool = false
     var backdropAspectRatio: BackdropAspectRatio = .auto; var backdropWatermark: String = ""
     var defaultPinGlowStrength: CGFloat = 0.45; var didAdjustGlow: Bool = false
     var magnifierLegendCache: (key: String, image: CGImage)?; var barcodeScanTask: Task<Void, Never>?

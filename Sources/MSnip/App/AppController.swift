@@ -316,7 +316,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ocrPresentation: self.config.ocrPresentation,
                 ocrAutoPolicy: self.config.ocrAutoPolicy,
                 translateAutoOpenDualPane: self.config.translateAutoOpenDualPane,
-                ocrAutoCopy: self.config.ocrAutoCopy,
                 backdropAspectRatio: self.config.backdropAspectRatio,
                 backdropWatermark: self.config.backdropWatermark,
                 pinGlowStrength: self.config.pinGlowStrength

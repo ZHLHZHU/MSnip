@@ -203,6 +203,18 @@ extension OverlayView {
                    (L("滚轮 / 方向键"), L("切窗口层级 / 1px 微调")), autoSnapTipRow, (keyUpper(.record), L("切换回截图模式")), (L("右键 / Esc"), L("退出录屏"))]
                 : [(L("↩ / 双击"), L("开始 3-2-1 倒计时录屏")), (L("方向键"), L("1px 微调录屏选区")), ("\(keyUpper(.snapWindow)) / \(keyUpper(.eraser))", L("对齐窗口 / 上次选区")), (keyUpper(.record), L("切换回截图模式")), (L("右键 / Esc"), L("重选录屏区域"))]
         }
+        // 原位译文显示时只列翻译相关的键：放在键帽里比挤在 Toast 一行字里清楚
+        if inPlaceTranslationReady {
+            return [
+                ("↩", L("复制带译文的截图")),
+                ("⇧ + ↩", L("只复制译文文字")),
+                // 截图里的单键与全局「桌面贴图」热键做的是同一件事，一起列出免得以为是两个功能
+                (activePinCombo.map { "\(keyUpper(.pin)) / \($0.displayString)" } ?? keyUpper(.pin), L("贴到桌面")),
+                (L("按住鼠标"), L("对比原文")),
+                (L("右键"), L("切换目标语种")),
+                ("\(keyUpper(.translate)) / Esc", L("收起译文"))
+            ]
+        }
         if selection == nil {
             return [
                 ("\(keyUpper(.copy)) / Tab", L("复制色值 / 切格式")),
@@ -241,7 +253,7 @@ extension OverlayView {
         }
 
         let hideKey = keyUpper(.toggleTips)
-        let sig = "\(isRecordingMode)|\(selection != nil)|\(autoSnapEnabled)|\(keyUpper(.toggleAutoSnap))|\(hideKey)|\(keyUpper(.copy))\(keyUpper(.caliper))\(keyUpper(.copyCoord))\(keyUpper(.backdropOrCoord))\(keyUpper(.toggleMagnifier))\(keyUpper(.pin))\(keyUpper(.quickSave))\(keyUpper(.ocr))\(keyUpper(.translate))\(keyUpper(.longShot))\(keyUpper(.record))\(keyUpper(.eraser))\(keyUpper(.snapWindow))\(keyUpper(.rect))\(keyUpper(.arrow))\(keyUpper(.pen))\(keyUpper(.text))\(keyUpper(.mosaic))"
+        let sig = "\(isRecordingMode)|\(selection != nil)|\(inPlaceTranslationReady)|\(activePinCombo?.displayString ?? "")|\(autoSnapEnabled)|\(keyUpper(.toggleAutoSnap))|\(hideKey)|\(keyUpper(.copy))\(keyUpper(.caliper))\(keyUpper(.copyCoord))\(keyUpper(.backdropOrCoord))\(keyUpper(.toggleMagnifier))\(keyUpper(.pin))\(keyUpper(.quickSave))\(keyUpper(.ocr))\(keyUpper(.translate))\(keyUpper(.longShot))\(keyUpper(.record))\(keyUpper(.eraser))\(keyUpper(.snapWindow))\(keyUpper(.rect))\(keyUpper(.arrow))\(keyUpper(.pen))\(keyUpper(.text))\(keyUpper(.mosaic))"
         let cardSize = shortcutTipsView.updateContentIfNeeded(signature: sig, rows: { currentShortcutTipRows() }, hideKey: hideKey)
         let m = safeOverlayMargins()
 

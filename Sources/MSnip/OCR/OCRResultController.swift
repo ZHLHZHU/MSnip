@@ -54,7 +54,6 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
     var onRecognizeLatex: ((CGImage, CGFloat, NSScreen) -> Void)?
     var onOpenOCRSettings: (() -> Void)?
     var onOpenSettings: (() -> Void)?
-    var ocrAutoCopyProvider: (() -> Bool)?
     var onPrefsChanged: ((CGFloat, OCRLayoutMode, Bool) -> Void)?
 
     var window: OCRFloatingWindow?
@@ -110,6 +109,9 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
     nonisolated(unsafe) var ocrConfigObserver: NSObjectProtocol?; nonisolated(unsafe) var appearanceObserver: NSObjectProtocol?; var userEditedManually = false
     nonisolated(unsafe) var activationObservers: [NSObjectProtocol] = []
     var editorFontSize: CGFloat = 13.5; var requestToken: UInt64 = 0; var translationToken: UInt64 = 0
+    var isPinned: Bool = ResultWindowKind.ocr.isAlwaysOnTop
+    var isSuppressingAutoClose = false
+    var pendingAutoCloseWork: DispatchWorkItem?
 
     deinit {
         if let obs = ocrConfigObserver { NotificationCenter.default.removeObserver(obs) }
@@ -161,14 +163,19 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
             )
             win.setFrame(frame, display: true)
         }
-        let pinned = ResultWindowKind.ocr.isAlwaysOnTop
-        ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: pinned)
-        if let pinTopButton { ResultWindowChrome.syncPinButton(pinTopButton, alwaysOnTop: pinned) }
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
+        isPinned = ResultWindowKind.ocr.isAlwaysOnTop
+        ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: true)
+        syncPinButton()
         applyWindowTheme(dark: ResultWindowChrome.prefersDarkAppearance)
+        isSuppressingAutoClose = true
         NSApp.activate(ignoringOtherApps: true)
         win.orderFrontRegardless()
         win.makeKeyAndOrderFront(nil)
         ResultWindowChrome.alignTrafficLights(in: win, barHeight: 38)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.isSuppressingAutoClose = false
+        }
 
         let targetImg = cgImage
         if let seed {
@@ -194,7 +201,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
             return
         }
         if let output = seed.appleOutput {
-            applyRecognitionOutput(output, fallbackWarning: seed.fallbackWarning, skipAutoCopy: true)
+            applyRecognitionOutput(output, fallbackWarning: seed.fallbackWarning, alreadyCopied: true)
             if let live = output.liveAnalysisObject {
                 liveImageView?.applyPrecomputedAnalysis(live, highlightBlocks: false)
             } else {
@@ -221,13 +228,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         if let nextText {
             textView.string = nextText
             updateStatsLabel()
-            if isTranslationActive {
-                triggerStreamingTranslation()
-            } else if ocrAutoCopyProvider?() ?? true {
-                ClipboardAndSave.copyText(nextText)
-                setStatusBadge(L("✓ 已切换并复制 · %@ 字", nextText.count), color: MSnipUITheme.success)
-                relayoutContent()
-            }
+            if isTranslationActive { triggerStreamingTranslation() }
         }
     }
 
@@ -247,7 +248,9 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         runSelectedOCREngine(on: image, token: token)
     }
 
-    func applyRecognitionOutput(_ output: OCRRecognitionOutput, fallbackWarning: String? = nil, skipAutoCopy: Bool = false) {
+    /// 双栏是给人核对、挑选的：识别完成后不改剪贴板，只在用户点复制时写入。
+    /// `alreadyCopied` 表示静默直拷已经复制过、因文字较多才打开双栏核对
+    func applyRecognitionOutput(_ output: OCRRecognitionOutput, fallbackWarning: String? = nil, alreadyCopied: Bool = false) {
         self.currentOutput = output; self.rawNonAppleText = nil
         if output.isEmpty {
             setStatusBadge(fallbackWarning ?? L("未识别到文字或二维码"), color: MSnipUITheme.warning)
@@ -259,13 +262,11 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         textView.string = body
 
         if !isTranslationActive {
-            let autoClip = output.initialClipboardText
-            let didAutoCopy = !skipAutoCopy && (ocrAutoCopyProvider?() ?? true)
-            if didAutoCopy { ClipboardAndSave.copyText(autoClip) }
+            let count = output.initialClipboardText.count
             if let warn = fallbackWarning {
                 setStatusBadge(warn, color: MSnipUITheme.warning)
             } else {
-                setStatusBadge(didAutoCopy ? L("✓ 已自动复制 · %@ 字", autoClip.count) : L("✓ 识别完成 · %@ 字", autoClip.count), color: MSnipUITheme.success)
+                setStatusBadge(alreadyCopied ? L("✓ 已自动复制 · %@ 字", count) : L("✓ 识别完成 · %@ 字", count), color: MSnipUITheme.success)
             }
         }
 
@@ -291,14 +292,12 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         let selectedRange = textView.selectedRange()
         if selectedRange.length > 0, let sub = (textView.string as NSString?)?.substring(with: selectedRange) {
             ClipboardAndSave.copyText(sub)
-            setStatusBadge(L("✓ 已复制选中文本（%@ 字）", sub.count), color: MSnipUITheme.success)
-            relayoutContent()
+            finishUserCopy(message: L("✓ 已复制选中文本（%@ 字）", sub.count))
             return
         }
         guard !textView.string.isEmpty else { return }
         ClipboardAndSave.copyText(textView.string)
-        setStatusBadge(L("✓ 已复制全文（%@ 字）", textView.string.count), color: MSnipUITheme.success)
-        relayoutContent()
+        finishUserCopy(message: L("✓ 已复制全文（%@ 字）", textView.string.count))
     }
 
     func copyTranslationText() -> Bool {
@@ -306,24 +305,21 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         let selTrans = transTextView.selectedRange()
         if selTrans.length > 0, let sub = (transTextView.string as NSString?)?.substring(with: selTrans) {
             ClipboardAndSave.copyText(sub)
-            setStatusBadge(L("✓ 已复制选中译文（%@ 字）", sub.count), color: MSnipUITheme.success)
-            relayoutContent()
+            finishUserCopy(message: L("✓ 已复制选中译文（%@ 字）", sub.count))
             return true
         }
         let fullTrans = transTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         let isPlaceholder = fullTrans.isEmpty || fullTrans == L("正在翻译…") || fullTrans == L("等待文字识别后立即翻译…") || fullTrans == L("等待识别原文…")
         guard !isPlaceholder else { return false }
         ClipboardAndSave.copyText(fullTrans)
-        setStatusBadge(L("✓ 已复制全文译文（%@ 字）", fullTrans.count), color: MSnipUITheme.success)
-        relayoutContent()
+        finishUserCopy(message: L("✓ 已复制全文译文（%@ 字）", fullTrans.count))
         return true
     }
 
     func copyPreferredText() {
         if liveImageView.hasSelection, liveImageView.copySelectionIfActive() {
             let cnt = liveImageView.selectedText.count
-            setStatusBadge(cnt > 0 ? L("✓ 已复制左图划选（%@ 字）", cnt) : L("✓ 已复制左图划选文本"), color: MSnipUITheme.success)
-            relayoutContent()
+            finishUserCopy(message: cnt > 0 ? L("✓ 已复制左图划选（%@ 字）", cnt) : L("✓ 已复制左图划选文本"))
             return
         }
         if copyTranslationText() { return }
@@ -360,8 +356,14 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
+        isSuppressingAutoClose = false
         ResultWindowChrome.alignTrafficLights(in: window, barHeight: 38)
-        if let win = window { ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: ResultWindowKind.ocr.isAlwaysOnTop) }
+        if let win = window { ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: true) }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        scheduleAutoCloseIfUnpinned()
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -369,6 +371,8 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
     }
 
     func windowWillClose(_ notification: Notification) {
+        FloatingTooltipHUD.hideAll()
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
         LanguagePickerPopover.shared.closeIfShown()
         MSnipOptionPopover.shared.closeIfShown()
         if let f = window?.frame { ResultWindowKind.ocr.saveFrame(f) }
@@ -379,6 +383,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
 
     func teardownWindowState() {
         requestToken &+= 1; translationToken &+= 1
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
         translationTask?.cancel(); translationTask = nil; visionOCRTask?.cancel(); visionOCRTask = nil
         if let obs = ocrConfigObserver { NotificationCenter.default.removeObserver(obs); ocrConfigObserver = nil }
         if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs); appearanceObserver = nil }
@@ -414,7 +419,7 @@ extension OCRResultController {
         ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: ResultWindowKind.ocr.isAlwaysOnTop)
         win.minSize = NSSize(width: 780, height: 400)
         win.delegate = self
-        win.onEscape = { [weak win] in win?.close() }
+        win.onEscape = { [weak self] in self?.closeWindow() }
         win.onQuickCopy = { [weak self] in self?.copyPreferredText() }
         win.onFontZoom = { [weak self] step in self?.adjustEditorFontSize(step: step) }
 
@@ -424,7 +429,11 @@ extension OCRResultController {
         buildSubtree(in: root)
         self.window = win
         applyWindowTheme(dark: ResultWindowChrome.prefersDarkAppearance)
-        activationObservers = ResultWindowChrome.observeAppActivation(of: win, kind: .ocr)
+        activationObservers = [
+            NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.scheduleAutoCloseIfUnpinned() }
+            }
+        ]
         appearanceObserver = NotificationCenter.default.addObserver(forName: .msnipAppearanceDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.applyWindowTheme(dark: ResultWindowChrome.prefersDarkAppearance) }
         }
@@ -461,6 +470,7 @@ extension OCRResultController {
         settingsButton.setAccessibilityLabel(L("翻译设置"))
         settingsButton.onClick = { [weak self] in
             guard let self else { return }
+            self.isSuppressingAutoClose = true
             if self.isTranslationActive && self.lastTranslationFailed {
                 self.onOpenSettings?()
             } else {
@@ -474,9 +484,10 @@ extension OCRResultController {
         themeButton.setAccessibilityLabel(L("切换深浅外观"))
         root.addSubview(themeButton)
 
-        pinTopButton = ResultWindowChrome.makePinButton(kind: .ocr) { [weak self] in self?.window }
-        pinTopButton.pillHeight = 24
+        pinTopButton = OCRPillButton(title: "", symbol: isPinned ? "pin.fill" : "pin", height: 24)
         pinTopButton.setAccessibilityLabel(L("固定窗口"))
+        pinTopButton.onClick = { [weak self] in self?.togglePin() }
+        syncPinButton()
         root.addSubview(pinTopButton)
 
         // 2) 左栏原图卡（含 28pt 轻量标题栏 + 原生实况文本划选区）
@@ -546,8 +557,7 @@ extension OCRResultController {
         qrCopyBtn.onClick = { [weak self] in
             if let code = self?.currentOutput?.qrPayloads.first ?? self?.nonAppleQRPayloads.first {
                 ClipboardAndSave.copyText(code)
-                self?.setStatusBadge(L("✓ 二维码内容已复制"), color: MSnipUITheme.success)
-                self?.relayoutContent()
+                self?.finishUserCopy(message: L("✓ 二维码内容已复制"))
             }
         }
         qrBannerBox.addSubview(qrCopyBtn)

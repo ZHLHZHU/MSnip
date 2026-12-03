@@ -127,10 +127,6 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
                 if res.rawLatex.isEmpty {
                     self.statusBadgeLabel.stringValue = L("未识别到公式内容")
                     self.statusBadgeLabel.textColor = MSnipUITheme.warning
-                } else if self.config.autoCopy {
-                    ClipboardAndSave.copyText(self.config.preferredWrap.wrap(res.rawLatex))
-                    self.statusBadgeLabel.stringValue = L("✓ %@ · %@ms · 已复制", res.providerName, res.elapsedMs)
-                    self.statusBadgeLabel.textColor = MSnipUITheme.success
                 } else {
                     self.statusBadgeLabel.stringValue = "✓ \(res.providerName) · \(res.elapsedMs)ms"
                     self.statusBadgeLabel.textColor = MSnipUITheme.success
@@ -155,9 +151,9 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
         config.save()
         syncFormatPills()
         ClipboardAndSave.copyText(format.wrap(raw))
-        statusBadgeLabel.stringValue = L("✓ 已复制（%@）", format.shortTitle)
-        statusBadgeLabel.textColor = MSnipUITheme.success
-        relayout()
+        // 复制即完成：关窗并用 Toast 提示。这里的「置顶」只管窗口层级（默认开），不表示要留着窗口
+        ToastHUD.show(message: L("✓ 已复制（%@）", format.shortTitle))
+        window?.close()
     }
 
     func syncFormatPills() {

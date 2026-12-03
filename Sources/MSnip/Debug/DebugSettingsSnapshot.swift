@@ -554,6 +554,7 @@ extension TranslationSettingsWindow {
                 failures.append("Export format change did not refresh the filename example for \(format)")
             }
         }
+
         return failures
     }
 

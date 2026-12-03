@@ -39,11 +39,15 @@ enum ResultWindowKind: String {
     case textTranslate
 
     private var frameKey: String { "MSnip.ResultWindow.frame.\(rawValue)" }
-    private var pinKey: String { "MSnip.ResultWindow.alwaysOnTop.v2.\(rawValue)" }
+    private var pinKey: String {
+        self == .ocr
+            ? "MSnip.ResultWindow.alwaysOnTop.v3.\(rawValue)"
+            : "MSnip.ResultWindow.alwaysOnTop.v2.\(rawValue)"
+    }
 
     var isAlwaysOnTop: Bool {
         get {
-            guard UserDefaults.standard.object(forKey: pinKey) != nil else { return self != .textTranslate }
+            guard UserDefaults.standard.object(forKey: pinKey) != nil else { return self == .latex }
             return UserDefaults.standard.bool(forKey: pinKey)
         }
         nonmutating set { UserDefaults.standard.set(newValue, forKey: pinKey) }

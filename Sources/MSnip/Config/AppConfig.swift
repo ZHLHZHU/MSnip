@@ -28,7 +28,6 @@ struct AppConfig: Codable {
     var translateAutoOpenDualPane: Bool = false
     var selectionBubbleEnabled: Bool = true
     var textTranslateShowDictionary: Bool = true
-    var ocrAutoCopy: Bool = true
     var exportImageFormat: CaptureExportFormat = .png
     var exportAt1xScale: Bool = false
     var appearanceMode: AppAppearanceMode = .dark
@@ -51,7 +50,7 @@ struct AppConfig: Codable {
         case customCaptureCombo, customPinCombo, customOCRCombo
         case defaultColorIndex, defaultLineWidth, lastSaveDirectory, recentSaveDirectories
         case colorCopyFormat, showShortcutTips, autoSnapEnabled, preferredRecordingFormat, recordInteractionHUD, recordingOptions, defaultTextCapsule
-        case ocrAutoOpenDualPane, ocrPresentation, ocrPresentationRevision, ocrAutoPolicy, translateAutoOpenDualPane, ocrAutoCopy
+        case ocrAutoOpenDualPane, ocrPresentation, ocrPresentationRevision, ocrAutoPolicy, translateAutoOpenDualPane
         case selectionBubbleEnabled, textTranslateShowDictionary
         case exportImageFormat, exportAt1xScale, appearanceMode, terminalPasteAdaptEnabled
         case filenameTemplate, soundFeedbackEnabled, backdropAspectRatio, backdropWatermark
@@ -103,7 +102,6 @@ struct AppConfig: Codable {
         translateAutoOpenDualPane = value(Bool.self, .translateAutoOpenDualPane) ?? false
         selectionBubbleEnabled = value(Bool.self, .selectionBubbleEnabled) ?? true
         textTranslateShowDictionary = value(Bool.self, .textTranslateShowDictionary) ?? true
-        ocrAutoCopy = value(Bool.self, .ocrAutoCopy) ?? true
         exportImageFormat = value(CaptureExportFormat.self, .exportImageFormat) ?? .png
         exportAt1xScale = value(Bool.self, .exportAt1xScale) ?? false
         appearanceMode = value(AppAppearanceMode.self, .appearanceMode) ?? .dark
@@ -153,7 +151,6 @@ struct AppConfig: Codable {
         try c.encode(translateAutoOpenDualPane, forKey: .translateAutoOpenDualPane)
         try c.encode(selectionBubbleEnabled, forKey: .selectionBubbleEnabled)
         try c.encode(textTranslateShowDictionary, forKey: .textTranslateShowDictionary)
-        try c.encode(ocrAutoCopy, forKey: .ocrAutoCopy)
         try c.encode(exportImageFormat, forKey: .exportImageFormat)
         try c.encode(exportAt1xScale, forKey: .exportAt1xScale)
         try c.encode(appearanceMode, forKey: .appearanceMode)

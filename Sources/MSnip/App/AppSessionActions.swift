@@ -15,7 +15,6 @@ extension AppController {
             self?.ocrLayoutMode = mode
             self?.ocrExactCodeMode = exact
         }
-        c.ocrAutoCopyProvider = { [weak self] in self?.config.ocrAutoCopy ?? true }
         c.onPinImage = { [weak self] img, scale, scr in self?.pinManager.pin(cgImage: img, scaleFactor: scale, topLeftOnScreen: nil, screen: scr) }
         c.onRecognizeLatex = { [weak self] img, scale, scr in self?.latexController.present(cgImage: img, scaleFactor: scale, screen: scr) }
         c.onOpenOCRSettings = { [weak self] in

@@ -74,6 +74,7 @@ extension OverlayView {
         if event.keyCode == 48 { cycleColorFormat(); return }
         if event.keyCode == 36 || event.keyCode == 76 {
             if isRecordingMode { confirmBeginRegionRecording() }
+            else if shift && !cmd && !ctrl && !opt, copyInPlaceTranslationAndFinish() {}
             else if shift && !cmd && !ctrl { captureCurrentWindowAndFinish(pin: opt) }
             else if opt && !cmd && !ctrl { exportAndFinish(mode: .copyWithPath) }
             else { exportAndFinish(mode: .copy) }

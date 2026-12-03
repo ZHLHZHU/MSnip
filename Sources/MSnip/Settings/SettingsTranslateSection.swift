@@ -17,7 +17,7 @@ extension TranslationSettingsWindow {
         GeekTheme.placeCentered(trHdr, x: headerX, width: 180, centerY: 0)
         content.addSubview(trHdr); ocrLatex.transHeaderLabel = trHdr
 
-        let trCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 4))
+        let trCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 3))
         content.addSubview(trCard); ocrLatex.transCard = trCard
 
         addRowLabel(
@@ -59,14 +59,6 @@ extension TranslationSettingsWindow {
         }
         ocrLatex.transModeSegment = trModeSeg; trCard.addSubview(trModeSeg)
 
-        trCard.addHairline(atY: rowH * 3)
-        let autoCopyTip = L("开启后，截图翻译（原位或双栏）完成时自动将译文写入剪贴板；划词 / 文本翻译小窗不会自动覆盖剪贴板")
-        addRowLabel(L("截图翻译后自动复制"), y: rowH * 3, height: rowH, in: trCard, toolTip: autoCopyTip)
-        autoCopySwitch = GeekToggleSwitch(isOn: draft.autoCopyTranslation)
-        autoCopySwitch.toolTip = autoCopyTip
-        autoCopySwitch.frame = NSRect(x: switchX, y: rowH * 3 + switchY, width: 38, height: switchH)
-        autoCopySwitch.onToggle = { [weak self] on in self?.draft.autoCopyTranslation = on; self?.persistDraft() }
-        trCard.addSubview(autoCopySwitch)
 
         // 2) 划词与文本翻译（快捷键直达 + 可开关的悬浮译标 + 合并断行与词典偏好）
         let txtHdr = NSTextField(labelWithString: L("划词与文本翻译"))

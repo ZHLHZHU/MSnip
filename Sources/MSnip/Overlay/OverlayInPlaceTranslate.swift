@@ -84,8 +84,18 @@ extension OverlayView {
     var inPlaceTranslateHUDTag: String? {
         guard let tr = inPlaceTranslateView, !tr.isHidden else { return nil }
         if let banner = tr.statusBanner, !banner.isEmpty { return banner }
-        if tr.translatedImage != nil { return tr.comparingOriginal ? L("原图预览中") : L("已翻译 · 按住对比 · 右键切语种") }
+        if tr.translatedImage != nil {
+            if tr.comparingOriginal { return L("原图预览中") }
+            // 左下角快捷键卡片已列出全部按键；卡片隐藏时在这里补上最常用的「⇧↩ 复制译文」
+            return showShortcutTips ? L("已翻译 · 按住对比 · 右键切语种") : L("已翻译 · ⇧↩ 复制译文 · 右键切语种")
+        }
         return nil
+    }
+
+    /// 原位译文已经出来（不在翻译中、未收起）
+    var inPlaceTranslationReady: Bool {
+        guard !isRecordingMode, toolbar.inPlaceTranslateActive, let tr = inPlaceTranslateView, !tr.isHidden else { return false }
+        return tr.translatedImage != nil
     }
 
     func toggleInPlaceTranslate() {
@@ -179,12 +189,11 @@ extension OverlayView {
                     preTranslatedEngineID: cfg.resolvedActiveProfile?.id
                 ))
                 self.syncGPUChromeLayers()
-                if TranslationService.shared.settings.autoCopyTranslation, !joined.isEmpty {
-                    ClipboardAndSave.copyText(joined)
-                }
-                let pinKey = self.toolbar.pinHint.isEmpty ? self.keyUpper(.pin) : self.toolbar.pinHint
+                self.syncShortcutTipsView()
+                // 按键说明放在左下角快捷键卡片里，Toast 只说结果
                 ToastHUD.show(
-                    message: L("✓ 已用「%@」译为%@ · ↩ 复制 / %@ 贴图 / 右键切语种", usedProvider, targetLang.displayName, pinKey),
+                    message: L("✓ 已译为%@", targetLang.displayName),
+                    subtitle: usedProvider,
                     actionTitle: L("双栏流式对照 ›"),
                     onAction: { [weak self] in
                         self?.exportAndFinish(mode: .translateWindow)
@@ -219,8 +228,19 @@ extension OverlayView {
         inPlaceTranslateView?.translatedImage = nil
         inPlaceTranslateView?.removeFromSuperview()
         inPlaceTranslateView = nil
-        updateToolbarLayout(); syncGPUChromeLayers()
+        updateToolbarLayout(); syncGPUChromeLayers(); syncShortcutTipsView()
         needsDisplay = true
+    }
+
+    /// 原位译文已显示时 ⇧↩ 只复制译文文字并结束截图（翻译不再自动写剪贴板）；没有译文时返回 false，⇧↩ 照旧截取当前窗口
+    func copyInPlaceTranslationAndFinish() -> Bool {
+        guard toolbar.inPlaceTranslateActive,
+              let text = cachedInPlaceTranslate?.seed.preTranslatedText?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else { return false }
+        ClipboardAndSave.copyText(text)
+        ToastHUD.show(message: L("✓ 已复制译文（%@ 字）", text.count))
+        onCancel?()
+        return true
     }
 }
 

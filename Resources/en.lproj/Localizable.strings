@@ -320,8 +320,6 @@
 "JSON 路径" = "JSON path";
 "如 data.*.text 或 words_result.*.words" = "e.g. data.*.text or words_result.*.words";
 "点分路径提取文字，支持 * 数组通配符（自动按行拼接所有匹配项）" = "Dot path to the text; * matches every array item (matches are joined line by line)";
-"识字完成后自动复制" = "Copy text automatically";
-"关闭后，双栏 OCR 窗口仅展示识别结果，不会自动覆盖剪贴板" = "When off, the side-by-side OCR window shows the result without replacing the clipboard";
 "测试识字" = "Test OCR";
 "获取" = "Get";
 "LaTeX 公式识别" = "LaTeX Formula Recognition";
@@ -336,7 +334,6 @@
 "粘贴 Mathpix app_key" = "Paste your Mathpix app_key";
 "完全离线运行（基于 Apple Vision + 数学符号转换），无需联网，适合基础行内公式" = "Runs fully offline (Apple Vision plus symbol conversion). Good for simple inline formulas";
 "默认复制格式" = "Copy as";
-"识别完成后自动复制" = "Copy result automatically";
 "测试公式" = "Test Formula";
 "原位译文" = "In Place";
 "双栏面板" = "Side by Side";
@@ -344,8 +341,6 @@
 "从「模型与服务」池中挑选默认翻译引擎（同时用于截图翻译与划词 / 文本翻译）" = "Default service from Services tab (shared by screenshot and selection/text translation)";
 "默认目标语言" = "Target language";
 "截图翻译展示方式" = "Screenshot display";
-"截图翻译后自动复制" = "Copy screenshot translation";
-"开启后，截图翻译（原位或双栏）完成时自动将译文写入剪贴板；划词 / 文本翻译小窗不会自动覆盖剪贴板" = "Copy screenshot translations automatically (in-place or side-by-side); text translate popups do not overwrite your clipboard";
 "划词与文本翻译" = "Selection & Text Translation";
 "快捷键 · %@ ›" = "Shortcut · %@ ›";
 "在任意应用中选中文字后按此快捷键直接划词翻译，未选中则打开输入翻译小窗（点击前往「快捷键」修改）" = "Select text in any app and press this shortcut to translate, or press with no selection to open the quick input window (click to change)";
@@ -1070,7 +1065,6 @@
 "翻译对照" = "Translate";
 "展开或收起下方译文对照区" = "Show or hide the translation pane below";
 "将此截图按数学公式重新识别 (LaTeX)" = "Re-recognize this screenshot as a LaTeX formula";
-"✓ 已切换并复制 · %@ 字" = "✓ Switched and copied · %@ chars";
 "原图" = "Image";
 "可直接划选 (⌘C)" = "Select text (⌘C)";
 "复制码值" = "Copy Code";
@@ -1269,7 +1263,7 @@
 "离线翻译" = "Offline translation";
 "正在用「%@」译为%@…" = "Translating into %2$@ with %1$@…";
 "选区内未检测到可翻译的文字" = "No text to translate in the selection";
-"✓ 已用「%@」译为%@ · ↩ 复制 / %@ 贴图 / 右键切语种" = "✓ %@ translated into %@ · ↩ copy / %@ pin / right-click to change language";
+"✓ 已复制译文（%@ 字）" = "✓ Copied the translation (%@ char(s))";
 "双栏流式对照 ›" = "Side by Side ›";
 "翻译失败：%@" = "Translation failed: %@";
 "配置翻译接口 ›" = "Set Up Translation ›";
@@ -1702,3 +1696,13 @@
 "开启全局热键后生效" = "Takes effect when global shortcuts are on";
 "● 已生效" = "● Active";
 "⚠ 需要辅助功能权限" = "⚠ Needs Accessibility access";
+/* 截图原位翻译：快捷键卡片与提示 */
+"复制带译文的截图" = "Copy screenshot with translation";
+"只复制译文文字" = "Copy translated text only";
+"按住鼠标" = "Hold mouse";
+"对比原文" = "Compare with original";
+"右键" = "Right-click";
+"切换目标语种" = "Change target language";
+"收起译文" = "Hide translation";
+"已翻译 · ⇧↩ 复制译文 · 右键切语种" = "Translated · ⇧↩ copy text · right-click for language";
+"✓ 已译为%@" = "✓ Translated into %@";

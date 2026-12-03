@@ -6,6 +6,61 @@ import MSnipCore
 /// 双栏对照浮窗流式翻译控制条（自定义清爽胶囊下拉选择器 + 实时流式译文输出）扩展
 @MainActor
 extension OCRResultController {
+    func syncPinButton() {
+        guard let pinTopButton else { return }
+        pinTopButton.isToggledOn = isPinned
+        pinTopButton.symbolName = isPinned ? "pin.fill" : "pin"
+        pinTopButton.toolTip = isPinned
+            ? L("当前已固定置顶（点击取消固定，失焦后自动收起）")
+            : L("固定在屏幕上（当前失焦自动收起，点击钉住保持显示）")
+    }
+
+    func togglePin() {
+        isPinned.toggle()
+        ResultWindowKind.ocr.isAlwaysOnTop = isPinned
+        if let win = window { ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: true) }
+        syncPinButton()
+    }
+
+    func closeWindow() {
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
+        FloatingTooltipHUD.hideAll()
+        LanguagePickerPopover.shared.closeIfShown()
+        MSnipOptionPopover.shared.closeIfShown()
+        window?.close()
+    }
+
+    /// 用户点复制按钮或按 ⌘↩ 复制后：窗口没置顶就关掉（提示改用 Toast），置顶了则留着继续用
+    func finishUserCopy(message: String) {
+        if !isPinned {
+            ToastHUD.show(message: message)
+            closeWindow()
+        } else {
+            setStatusBadge(message, color: MSnipUITheme.success)
+            relayoutContent()
+        }
+    }
+
+    /// 未固定状态下点击窗口外部失焦后自动关闭（避开下拉菜单、语种弹窗、系统语言包弹窗与刚打开时的窗口切换期）
+    func scheduleAutoCloseIfUnpinned() {
+        guard !isPinned, !isSuppressingAutoClose else { return }
+        pendingAutoCloseWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isPinned, !self.isSuppressingAutoClose,
+                      let win = self.window, win.isVisible, !win.isKeyWindow,
+                      win.attachedSheet == nil,
+                      NSApp.modalWindow == nil,
+                      !LanguagePickerPopover.shared.isShown,
+                      !MSnipOptionPopover.shared.isShown,
+                      NSApp.keyWindow == nil else { return }
+                win.close()
+            }
+        }
+        pendingAutoCloseWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+    }
+
     func buildOCREngineControls(in container: NSView) {
         let engPill = LightDropdownPill(symbol: "text.viewfinder", items: OCREngineKind.allCases.map(\.shortName))
         engPill.fontSize = 10.5
@@ -36,7 +91,7 @@ extension OCRResultController {
 
     func applyPreRecognizedOutcome(_ out: VisionLLMOCROutcome, on image: CGImage, token: UInt64) {
         attachLiveTextAndBarcodes(for: image, token: token)
-        applyNonAppleOutcome(out, autoCopy: false)
+        applyNonAppleOutcome(out, alreadyCopied: true)
     }
 
     func attachLiveTextOnly(for image: CGImage, token: UInt64) {
@@ -65,13 +120,12 @@ extension OCRResultController {
         }
     }
 
-    private func applyNonAppleOutcome(_ out: VisionLLMOCROutcome, autoCopy: Bool) {
+    private func applyNonAppleOutcome(_ out: VisionLLMOCROutcome, alreadyCopied: Bool) {
         currentOutput = nil; rawNonAppleText = out.text
         let shown = (layoutMode == .mergeParagraphs) ? OCRTextFormatter.mergeTranscriptLines(out.text) : out.text
         textView.string = shown
         if !isTranslationActive {
-            if autoCopy && (ocrAutoCopyProvider?() ?? true) {
-                ClipboardAndSave.copyText(shown)
+            if alreadyCopied {
                 setStatusBadge(L("✓ %@ · %@ms · 已复制", out.providerName, out.elapsedMs), color: MSnipUITheme.success)
             } else {
                 setStatusBadge("✓ \(out.providerName) · \(out.elapsedMs)ms", color: MSnipUITheme.success)
@@ -99,7 +153,7 @@ extension OCRResultController {
                         image: image, engine: engine, config: ocrCfg, activeProfileID: activeID, profiles: profiles
                     )
                     guard !Task.isCancelled, self.requestToken == token else { return }
-                    self.applyNonAppleOutcome(out, autoCopy: true)
+                    self.applyNonAppleOutcome(out, alreadyCopied: false)
                 } catch {
                     guard !Task.isCancelled, self.requestToken == token else { return }
                     let warn = L("⚠ %@（已回退离线）", error.localizedDescription)
@@ -130,8 +184,7 @@ extension OCRResultController {
             let msg = useTSV
                 ? L("✓ 已复制 TSV 表格（%@×%@）", tbl.rows.count, tbl.columnCount)
                 : L("✓ 已复制 Markdown 表格（%@×%@）", tbl.rows.count, tbl.columnCount)
-            self.setStatusBadge(msg, color: MSnipUITheme.success)
-            self.relayoutContent()
+            self.finishUserCopy(message: msg)
         }
         root.addSubview(btn)
         self.tableCopyButton = btn
@@ -411,9 +464,6 @@ extension OCRResultController {
                 let fbNote = res.usedFallback ? L(" (备选)") : ""
                 self.setStatusBadge("✓ \(res.providerName)\(fbNote) · \(res.elapsedMs)ms", color: MSnipUITheme.success)
                 self.relayoutContent()
-                if TranslationService.shared.settings.autoCopyTranslation, !res.translatedText.isEmpty {
-                    ClipboardAndSave.copyText(res.translatedText)
-                }
             } catch {
                 guard !Task.isCancelled, self.translationToken == tToken else { return }
                 self.lastTranslationFailed = true
@@ -453,7 +503,7 @@ extension OCRResultController {
             setStatusBadge("✓ \(L("Apple 离线翻译")) · 48ms", color: MSnipUITheme.success)
         } else {
             transTextView.string = ""
-            setStatusBadge(L("✓ 已自动复制 · %@ 字", textView.string.count), color: MSnipUITheme.success)
+            setStatusBadge(L("✓ 识别完成 · %@ 字", textView.string.count), color: MSnipUITheme.success)
         }
         updateStatsLabel()
         relayoutContent()
