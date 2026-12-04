@@ -11,4 +11,7 @@ struct SettingsPersistence {
     var saveOCR: (OCRRecognitionConfig, Bool) -> Bool = { $0.save(useKeychain: $1) }
     var saveLatex: (LatexRecognitionConfig, Bool) -> Bool = { $0.save(useKeychain: $1) }
     var notify = { NotificationCenter.default.post(name: .msnipOCRLatexConfigChanged, object: nil) }
+    var saveWindowSize: (NSSize) -> Void = { size in
+        UserDefaults.standard.set(NSStringFromSize(size), forKey: TranslationSettingsWindow.savedSizeDefaultsKey)
+    }
 }

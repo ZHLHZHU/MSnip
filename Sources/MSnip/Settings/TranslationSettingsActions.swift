@@ -464,7 +464,7 @@ extension TranslationSettingsWindow {
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard (obj.object as? NSTextField) === endpointField,
+        guard let endpointField, (obj.object as? NSTextField) === endpointField,
               draft.profiles.indices.contains(selectedIndex),
               draft.profiles[selectedIndex].kind.isLLMProtocol else { return }
         let ep = endpointField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)

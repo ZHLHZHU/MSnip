@@ -456,17 +456,18 @@ extension TranslationSettingsWindow {
         guard let win = window, let root = win.contentView else { return }
         // 断开窗口代理：windowWillClose 会把草稿与 OCR 配置写回磁盘，调试渲染绝不能触发
         win.delegate = nil
+        let pages = SettingsTab.allCases.map { ($0, loadPage($0, in: root)) }
         refreshTopBarPopups()
         tableView.reloadData()
         tableView.selectRowIndexes(IndexSet(integer: selectedIndex), byExtendingSelection: false)
         loadSelectedProfileIntoForm()
-        refreshGeneralAndPermissionsUI()
+        refreshGeneralPageUI()
+        refreshPermissionsRows()
+        refreshShortcutsPageUI()
 
-        let pages: [(SettingsTab, GeekFlippedView)] = [
-            (.general, generalPage), (.shortcuts, shortcutsPage), (.ocrAndLatex, ocrAndLatexPage), (.translation, translationPage)
-        ]
         func show(_ tab: SettingsTab) {
             for (t, page) in pages { page.isHidden = (t != tab) }
+            activeTab = tab
             tabSegment.selectedIndex = tab.rawValue
         }
         // 「模型与服务」页：逐个服务类型渲染基础与高级表单
@@ -492,7 +493,7 @@ extension TranslationSettingsWindow {
             ocrLatex.ocrConfig.engineKind = OCREngineKind.allCases[i % OCREngineKind.allCases.count]
             ocrLatex.latexConfig.engineKind = LatexEngineKind.allCases[i % LatexEngineKind.allCases.count]
             relayoutOCRLatexCards()
-            for scroll in scrollViews(in: ocrAndLatexPage) {
+            for scroll in scrollViews(in: loadedPages[.ocrAndLatex]!) {
                 if let doc = scroll.documentView { write(doc, named: "\(suffix)-2-engines\(i)", to: dir) }
             }
         }

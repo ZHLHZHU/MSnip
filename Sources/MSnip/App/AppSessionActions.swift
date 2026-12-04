@@ -450,7 +450,11 @@ extension AppController {
     }
 
     @objc func openTranslationSettings() { translationSettings.show(tab: .translation) }
-    @objc func openShortcutsSettings() { translationSettings.show(tab: .shortcuts) }
+    @objc func openShortcutsSettings() {
+        let settings = translationSettings
+        settings.show(tab: .shortcuts)
+        settings.revealGlobalShortcuts()
+    }
     @objc func openGeneralPreferences() { translationSettings.show(tab: nil) }
 
     func enqueueQuickSave(img: CGImage, scale: CGFloat, directoryPath: String? = nil,

@@ -39,7 +39,7 @@ extension TranslationSettingsWindow {
             let preset = HotKeyPreset.allCases[idx]
             self.onAppConfigMutated? { $0.hotKeyPreset = preset; $0.clearCustomHotKeys(); $0.hotKeysEnabled = true }
             _ = self.rescanHotKeyConflicts()
-            self.refreshGeneralAndPermissionsUI()
+            self.refreshShortcutsPageUI()
         }
         topStrip.addSubview(presetPill)
 
@@ -67,42 +67,47 @@ extension TranslationSettingsWindow {
     }
 
     private func buildGlobalShortcutsSubPage(in container: GeekFlippedView, cardW: CGFloat) {
+        let scroll = NSScrollView(frame: container.bounds)
+        scroll.autoresizingMask = [.width, .height]
+        configureVerticalScroll(scroll)
+        shortcutAudit.globalScrollView = scroll
+        container.addSubview(scroll)
+
+        // 整页统一滚动：顶部总开关与优先接管卡片 → 录入说明与冲突体检行 → 分组快捷键列表卡
+        let headerH: CGFloat = 28, rowH: CGFloat = 38
+        let groups = GlobalHotKeyActionGroup.allCases
+        let listTotalH = CGFloat(groups.count) * headerH + CGFloat(GlobalHotKeyAction.allCases.count) * rowH + 6
+        let contentW = scroll.contentSize.width
+        let content = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: contentW, height: listTotalH + 170))
+        content.autoresizingMask = [.width]
+        shortcutAudit.globalScrollContent = content
+        scroll.documentView = content
+
+        let advBottom = buildHotKeyAdvancedCard(in: content, cardX: 28, cardW: cardW, topY: 2)
+        let hintY = advBottom + 14
+
         // 列表上方：左边是录入说明（录入时变成实时提示），右边是冲突体检入口（无冲突时只是灰字）
         let auditBtn = GeekButton(title: L("无冲突"), symbol: "checkmark.shield", style: .ghost)
         auditBtn.toolTip = L("点击实时查看 macOS 系统热键占用、后台运行中应用冲突，并支持一键更换推荐键")
-        auditBtn.frame = NSRect(x: 28 + cardW - 132, y: 0, width: 132, height: 26)
+        auditBtn.frame = NSRect(x: 28 + cardW - 132, y: hintY, width: 132, height: 26)
         auditBtn.autoresizingMask = [.minXMargin]
         auditBtn.onClick = { [weak self] in self?.presentHotKeyConflictPopover() }
         shortcutAudit.auditButton = auditBtn
-        container.addSubview(auditBtn)
+        content.addSubview(auditBtn)
 
         hotKeyHintLabel = NSTextField(labelWithString: L("点击键帽录入双键（如 ⌥A、⌃1、F1） · Esc 取消 · ⌫ 停用单项"))
         hotKeyHintLabel.font = .systemFont(ofSize: 11.5, weight: .regular); hotKeyHintLabel.textColor = GeekTheme.inkMuted
         hotKeyHintLabel.lineBreakMode = .byTruncatingTail
         hotKeyHintLabel.toolTip = hotKeyHintLabel.stringValue
-        GeekTheme.placeCentered(hotKeyHintLabel, x: 44, width: auditBtn.frame.minX - 8 - 44, centerY: 13.0)
+        GeekTheme.placeCentered(hotKeyHintLabel, x: 44, width: auditBtn.frame.minX - 8 - 44, centerY: hintY + 13.0)
         hotKeyHintLabel.autoresizingMask = [.width]
-        container.addSubview(hotKeyHintLabel)
+        content.addSubview(hotKeyHintLabel)
 
-        let advancedH: CGFloat = 44
-        let listTop: CGFloat = 32
-        let listH = max(240, container.bounds.height - listTop - advancedH - 18)
-        let listCard = GeekCardView(frame: NSRect(x: 28, y: listTop, width: cardW, height: listH))
-        listCard.autoresizingMask = [.width, .height]
+        let listCard = GeekCardView(frame: NSRect(x: 28, y: hintY + 30, width: cardW, height: listTotalH))
         shortcutAudit.globalListCard = listCard
-        container.addSubview(listCard)
+        content.addSubview(listCard)
 
-        let scroll = NSScrollView(frame: listCard.bounds.insetBy(dx: 0, dy: 1))
-        scroll.autoresizingMask = [.width, .height]
-        configureVerticalScroll(scroll)
-
-        // 每行只留图标、动作名与键帽，说明放进悬停提示；按菜单的三组排列
-        let headerH: CGFloat = 28, rowH: CGFloat = 38
-        let groups = GlobalHotKeyActionGroup.allCases
-        let docW = scroll.contentSize.width
-        let totalH = CGFloat(groups.count) * headerH + CGFloat(GlobalHotKeyAction.allCases.count) * rowH + 6
-        let docView = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: docW, height: totalH))
-        docView.autoresizingMask = [.width]
+        let docW = cardW
         var y: CGFloat = 2
         for (gIdx, group) in groups.enumerated() {
             let hdrBar = GeekFlippedView(frame: NSRect(x: 0, y: y, width: docW, height: headerH))
@@ -117,7 +122,7 @@ extension TranslationSettingsWindow {
             hdr.textColor = GeekTheme.accent
             GeekTheme.placeCentered(hdr, x: 16, width: 280, centerY: headerH * 0.5 + 1)
             hdrBar.addSubview(hdr)
-            docView.addSubview(hdrBar)
+            listCard.addSubview(hdrBar)
             y += headerH
 
             for (i, slot) in group.actions.enumerated() {
@@ -154,17 +159,24 @@ extension TranslationSettingsWindow {
                 pill.onClick = { [weak self] in self?.toggleInlineGlobalHotKey(slot) }
                 hotKeyPills[slot] = pill
                 row.addSubview(pill)
-                docView.addSubview(row)
+                listCard.addSubview(row)
                 y += rowH
             }
         }
-        scroll.documentView = docView
-        listCard.addSubview(scroll)
 
-        buildHotKeyAdvancedBar(in: container, cardW: cardW, y: listCard.frame.maxY + 10, height: advancedH)
+        content.frame.size.height = listCard.frame.maxY + 20
     }
 
-    func switchShortcutSubMode(_ idx: Int) {
+    /// 功能旁的链接直达对应的全局热键，普通标签切换仍保留上次查看的子页。
+    func revealGlobalShortcuts(_ actions: GlobalHotKeyAction...) {
+        if activeTab != .shortcuts { switchTab(.shortcuts) }
+        if shortcutSubMode != 0 { switchShortcutSubMode(0, forceRescan: false) }
+        var targets = actions.compactMap { hotKeyPills[$0]?.superview }
+        if actions.isEmpty, let badge = shortcutAudit.auditButton { targets.append(badge) }
+        for target in targets { target.scrollToVisible(target.bounds) }
+    }
+
+    func switchShortcutSubMode(_ idx: Int, forceRescan: Bool = true) {
         HotKeyConflictPopover.shared.closeIfShown()
         cancelInlineHotKeyRecording(restoreHotKeys: true)
         shortcutSubMode = idx
@@ -174,8 +186,8 @@ extension TranslationSettingsWindow {
         presetPill.isHidden = (idx != 0)
         presetLabel?.isHidden = (idx != 0)
         syncShortcutsResizeMetrics()
-        if idx == 0 { _ = rescanHotKeyConflicts() }
-        refreshGeneralAndPermissionsUI()
+        if idx == 0 && forceRescan { _ = rescanHotKeyConflicts() }
+        refreshShortcutsPageUI()
     }
 
     private func resetCurrentShortcutSubMode() {
@@ -190,14 +202,16 @@ extension TranslationSettingsWindow {
             canvasKeyHintLabel.textColor = GeekTheme.emerald
             canvasKeyHintLabel.stringValue = L("✓ 已恢复全部截图内按键为默认单键")
         }
-        refreshGeneralAndPermissionsUI()
+        refreshShortcutsPageUI()
     }
 
-    func refreshShortcutsPageUI(with cfg: AppConfig) {
+    func refreshShortcutsPageUI(accessibilityGranted: Bool = RegionDetector.checkAccessibilityPermission(prompt: false)) {
         guard hotKeyEnableSwitch != nil else { return }
+        let cfg = appConfigProvider?() ?? AppConfig()
         if Date().timeIntervalSince(shortcutAudit.snapshot.scannedAt) > 2.5 {
             _ = rescanHotKeyConflicts(with: cfg)
         }
+        retryPriorityHotKeysIfNeeded(with: cfg, accessibilityGranted: accessibilityGranted)
         let priorityActive = syncPriorityTakeoverStatus(with: cfg)
         hotKeyEnableSwitch.isOn = cfg.hotKeysEnabled
         presetPill.selectedIndex = HotKeyPreset.allCases.firstIndex(of: cfg.hotKeyPreset) ?? 0
@@ -279,7 +293,7 @@ extension TranslationSettingsWindow {
         onBeginHotKeyRecording?()
         _ = rescanHotKeyConflicts()
         hotKeyHintLabel.setTextWithTooltip(L("请按下「%@」快捷键（实时检测系统与应用冲突 · Esc 取消 · ⌫ 停用）", slot.title), color: GeekTheme.accent)
-        refreshGeneralAndPermissionsUI()
+        refreshShortcutsPageUI()
     }
 
     func cancelInlineHotKeyRecording(restoreHotKeys: Bool) {
@@ -292,7 +306,7 @@ extension TranslationSettingsWindow {
         if hadGlobal && restoreHotKeys { onEndHotKeyRecording?() }
         hotKeyHintLabel?.setTextWithTooltip(L("点击键帽录入双键（如 ⌥A、⌃1、F1） · Esc 取消 · ⌫ 停用单项"), color: GeekTheme.inkMuted)
         canvasKeyHintLabel?.setTextWithTooltip(L("点击键帽直接按单键修改（中英文通用 · 冲突自动互换 · ⌫ 恢复默认）"), color: GeekTheme.inkMuted)
-        refreshGeneralAndPermissionsUI()
+        refreshShortcutsPageUI()
     }
 }
 
@@ -387,7 +401,7 @@ extension TranslationSettingsWindow {
         activeCanvasRecording = action
         canvasKeyHintLabel.textColor = GeekTheme.accent
         canvasKeyHintLabel.stringValue = L("请直接按下「%@」的单键（无需按 ⌘/⌥ · Esc 取消 · ⌫ 恢复默认 %@）", action.title, action.defaultKey.uppercased())
-        refreshGeneralAndPermissionsUI()
+        refreshShortcutsPageUI()
     }
 
     func handleInlineHotKeyEvent(_ event: NSEvent) -> Bool {
@@ -461,7 +475,7 @@ extension TranslationSettingsWindow {
             activeCanvasRecording = nil
             canvasKeyHintLabel.textColor = GeekTheme.emerald
             canvasKeyHintLabel.stringValue = L("✓ 「%@」已恢复为默认键 %@", action.title, action.defaultKey.uppercased())
-            refreshGeneralAndPermissionsUI()
+            refreshShortcutsPageUI()
             return true
         }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -487,7 +501,7 @@ extension TranslationSettingsWindow {
         } else {
             canvasKeyHintLabel.stringValue = L("✓ 「%@」已更新为单键 %@", action.title, token.uppercased())
         }
-        refreshGeneralAndPermissionsUI()
+        refreshShortcutsPageUI()
         return true
     }
 
@@ -498,7 +512,7 @@ extension TranslationSettingsWindow {
         }
         activeRecordingSlot = nil
         _ = rescanHotKeyConflicts()
-        refreshGeneralAndPermissionsUI()
+        refreshShortcutsPageUI()
     }
 
     func rescanHotKeyConflicts(with cfg: AppConfig? = nil) -> HotKeyConflictSnapshot {
@@ -518,7 +532,7 @@ extension TranslationSettingsWindow {
     func presentHotKeyConflictPopover() {
         guard let anchor = shortcutAudit.auditButton else { return }
         _ = rescanHotKeyConflicts()
-        refreshShortcutsPageUI(with: appConfigProvider?() ?? AppConfig())
+        refreshShortcutsPageUI()
         HotKeyConflictPopover.shared.show(
             anchoredTo: anchor,
             configProvider: { [weak self] in self?.appConfigProvider?() ?? AppConfig() },
@@ -527,7 +541,7 @@ extension TranslationSettingsWindow {
             onRescan: { [weak self] in
                 guard let self else { return .empty }
                 let snap = self.rescanHotKeyConflicts()
-                self.refreshShortcutsPageUI(with: self.appConfigProvider?() ?? AppConfig())
+                self.refreshShortcutsPageUI()
                 return snap
             },
             onApplyRecommended: { [weak self] slot, combo in
@@ -535,7 +549,7 @@ extension TranslationSettingsWindow {
                 self.onAppConfigMutated? { c in c.hotKeysEnabled = true; c.setGlobalCombo(combo, for: slot) }
                 _ = self.rescanHotKeyConflicts()
                 self.hotKeyHintLabel.setTextWithTooltip(L("✓ 「%@」已更换为零冲突推荐键 %@", slot.title, combo.displayString), color: GeekTheme.emerald)
-                self.refreshGeneralAndPermissionsUI()
+                self.refreshShortcutsPageUI()
             },
             onApplyBatchRecommended: { [weak self] pairs in
                 guard let self else { return }
@@ -545,7 +559,7 @@ extension TranslationSettingsWindow {
                 }
                 _ = self.rescanHotKeyConflicts()
                 self.hotKeyHintLabel.setTextWithTooltip(L("✓ 已一键为 %@ 项动作切换为零冲突组合键", pairs.count), color: GeekTheme.emerald)
-                self.refreshGeneralAndPermissionsUI()
+                self.refreshShortcutsPageUI()
             },
             onToggleLiveProbe: { [weak self] in self?.toggleLiveHotKeyProbe() },
             onPopoverClosed: { [weak self] in self?.stopLiveHotKeyProbe(restoreHotKeys: true) }

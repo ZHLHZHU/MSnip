@@ -144,7 +144,7 @@ extension TranslationSettingsWindow {
     static let defaultWindowSize = NSSize(width: 840, height: 620)
     static let minWindowSize = NSSize(width: 620, height: 460)
     static let tabSymbols = ["slider.horizontal.3", "command", "text.viewfinder", "cpu"]
-    private static let savedSizeDefaultsKey = "MSnip.SettingsWindow.size"
+    static let savedSizeDefaultsKey = "MSnip.SettingsWindow.size"
     static let pinnedDefaultsKey = "MSnip.SettingsWindow.pinned"
 
     /// 宽窗保持 28pt 留白，缩窄至 620pt 时平滑收紧到 16pt，为内容腾出 24pt 呼吸空间
@@ -176,7 +176,11 @@ extension TranslationSettingsWindow {
         guard let size = window?.contentView?.bounds.size,
               size.width >= Self.minWindowSize.width,
               size.height >= Self.minWindowSize.height else { return }
-        UserDefaults.standard.set(NSStringFromSize(size), forKey: Self.savedSizeDefaultsKey)
+        persistence.saveWindowSize(size)
+    }
+
+    static func pageFrame(for size: NSSize) -> NSRect {
+        NSRect(x: 0, y: 58, width: size.width, height: size.height - 100)
     }
 
     func layoutSettingsWindow() {
@@ -187,8 +191,8 @@ extension TranslationSettingsWindow {
         topBarView?.frame = NSRect(x: 0, y: 0, width: W, height: 58)
         layoutTopBar(width: W)
 
-        let bodyFrame = NSRect(x: 0, y: 58, width: W, height: max(200, H - 100))
-        for page in [generalPage, shortcutsPage, ocrAndLatexPage, translationPage].compactMap({ $0 }) {
+        let bodyFrame = Self.pageFrame(for: NSSize(width: W, height: H))
+        for page in loadedPages.values {
             if page.frame != bodyFrame { page.frame = bodyFrame }
         }
         footerBarView?.frame = NSRect(x: 0, y: H - 42, width: W, height: 42)
@@ -261,7 +265,7 @@ extension TranslationSettingsWindow {
     }
 
     func layoutGeneralPage(width W: CGFloat) {
-        guard let scroll = generalPage?.subviews.first as? NSScrollView,
+        guard let scroll = loadedPages[.general]?.subviews.first as? NSScrollView,
               let content = scroll.documentView else { return }
         let sidePad = Self.adaptiveSidePad(for: W)
         let cardW = max(480, W - sidePad * 2)
@@ -280,7 +284,7 @@ extension TranslationSettingsWindow {
     }
 
     func layoutTranslationPage() {
-        guard let page = translationPage,
+        guard let page = loadedPages[.translation],
               let listCard = translationListCard,
               let detailCard = detailContainer else { return }
         let pageW = page.bounds.width
@@ -454,7 +458,7 @@ extension TranslationSettingsWindow {
     }
 
     func syncShortcutsResizeMetrics() {
-        guard let page = shortcutsPage else { return }
+        guard let page = loadedPages[.shortcuts] else { return }
         let pageW = page.bounds.width
         let sidePad = Self.adaptiveSidePad(for: pageW)
         let cardW = max(480, pageW - sidePad * 2)
@@ -487,24 +491,28 @@ extension TranslationSettingsWindow {
             }
         }
 
-        // 2) 全局热键子页：提示条、体检入口、列表卡片与底部单/双行高级栏协同排版
-        if let box = globalShortcutsBox {
-            let boxH = box.bounds.height
-            let advH = layoutHotKeyAdvancedBar(cardX: sidePad, cardW: cardW, containerHeight: boxH)
-            if let listCard = shortcutAudit.globalListCard {
-                let listTop: CGFloat = 32
-                let listH = max(120, boxH - listTop - advH - 26)
-                listCard.frame = NSRect(x: sidePad, y: listTop, width: cardW, height: listH)
-            }
+        // 2) 全局热键子页：顶部总开关与优先接管卡片 → 录入提示/冲突体检行 → 分组快捷键列表卡，整区自然滚动
+        if let box = globalShortcutsBox,
+           let scroll = shortcutAudit.globalScrollView,
+           let content = shortcutAudit.globalScrollContent {
+            scroll.frame = box.bounds
+            let contentW = scroll.contentSize.width
+            let advBottom = layoutHotKeyAdvancedCard(cardX: sidePad, cardW: cardW, topY: 2)
+            let hintY = advBottom + 14
             if let btn = shortcutAudit.auditButton {
                 let btnW = max(96, btn.fittingWidth + 8)
-                btn.frame = NSRect(x: sidePad + cardW - btnW, y: 0, width: btnW, height: 26)
+                btn.frame = NSRect(x: sidePad + cardW - btnW, y: hintY, width: btnW, height: 26)
                 if let hint = hotKeyHintLabel {
                     let hintX = sidePad + 16
-                    hint.frame.origin.x = hintX
-                    hint.frame.size.width = max(100, btn.frame.minX - 8 - hintX)
+                    GeekTheme.placeCentered(hint, x: hintX, width: max(100, btn.frame.minX - 8 - hintX), centerY: hintY + 13.0)
                 }
             }
+            let listH = shortcutAudit.globalListCard?.frame.height ?? 584
+            let listTop = hintY + 30
+            if let listCard = shortcutAudit.globalListCard {
+                listCard.frame = NSRect(x: sidePad, y: listTop, width: cardW, height: listH)
+            }
+            content.frame = NSRect(x: 0, y: 0, width: contentW, height: listTop + listH + 20)
         }
 
         // 3) 截图内单键子页：提示条与列表卡片对齐 sidePad

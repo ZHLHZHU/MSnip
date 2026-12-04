@@ -74,7 +74,7 @@ extension TranslationSettingsWindow {
         let hkBtn = GeekButton(title: L("绑定快捷键 ›"), style: .ghost)
         hkBtn.toolTip = L("在任意应用中选中文字后按此快捷键直接划词翻译，未选中则打开输入翻译小窗（点击前往「快捷键」修改）")
         hkBtn.autoresizingMask = [.minXMargin]
-        hkBtn.onClick = { [weak self] in self?.switchTab(.shortcuts) }
+        hkBtn.onClick = { [weak self] in self?.revealGlobalShortcuts(.textTranslate) }
         content.addSubview(hkBtn); ocrLatex.textTransHotKeyBtn = hkBtn
 
         let txtCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 3))

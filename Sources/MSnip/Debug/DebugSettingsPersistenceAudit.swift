@@ -28,7 +28,7 @@ enum DebugSettingsPersistenceAudit {
                 return true
             },
             saveLatex: { config, keychain in latex = config; writes.append(keychain ? "latex.keychain" : "latex.file"); return true },
-            notify: { notifications += 1 })
+            notify: { notifications += 1 }, saveWindowSize: { _ in })
         var appConfig = AppConfig()
         appConfig.hotKeysEnabled = false  // 扫描页不向 Carbon 注册任何热键
         settings.appConfigProvider = { appConfig }
@@ -90,6 +90,89 @@ enum DebugSettingsPersistenceAudit {
                "Migrating both ways must preserve recognition credentials")
         settings.windowWillClose(event)
         expectEvents([], 0, "Closing after migration must not write again")
+
+        // 每个入口各用一个新窗口。普通切页、权限通知都不能顺带构建或扫描别的页面。
+        typealias Tab = TranslationSettingsWindow.SettingsTab
+        for tab in Tab.allCases {
+            let fresh = TranslationSettingsWindow()
+            fresh.persistence = settings.persistence
+            fresh.appConfigProvider = { appConfig }
+            var scans = 0
+            fresh.onBeginHotKeyRecording = { scans += 1 }
+            fresh.prepareToShow(tab: tab)
+            guard let first = fresh.loadedPages[tab], let win = fresh.window else {
+                failures.append("Missing settings page for direct entry to \(tab)"); continue
+            }
+            expect(fresh.loadedPages.count == 1 && !first.isHidden && first.window === win
+                   && fresh.tabSegment.selectedIndex == tab.rawValue, "Direct entry must mount only \(tab)")
+            expect(scans == (tab == .shortcuts ? 1 : 0), "Scan shortcuts only on entry to Shortcuts")
+            fresh.refreshOCRAndLatexUI()  // 模拟权限通知
+            expect(fresh.ocrLatex.hasLoadedConfigs == (tab == .ocrAndLatex), "Load recognition settings only on the OCR tab")
+            switch tab {
+            case .general:
+                var active = false, retries = 0
+                fresh.isPriorityTapActiveProvider = { active }
+                fresh.onReapplyHotKeys = { active = true; retries += 1 }
+                appConfig.hotKeysEnabled = true; appConfig.forcePriorityHotKeys = true
+                fresh.refreshPermissionsRows(accessibilityGranted: false)
+                expect(retries == 0, "Wait for Accessibility permission before retrying priority hotkeys")
+                fresh.refreshPermissionsRows(accessibilityGranted: true)
+                fresh.refreshPermissionsRows(accessibilityGranted: true)
+                expect(retries == 1 && scans == 0 && fresh.hotKeyEnableSwitch == nil,
+                       "Recover priority hotkeys without building or scanning the Shortcuts tab")
+                appConfig.hotKeysEnabled = false; appConfig.forcePriorityHotKeys = false
+            case .shortcuts:
+                expect(fresh.hotKeyEnableSwitch?.isOn == false, "Direct Shortcuts entry must show the configured switch")
+                fresh.switchShortcutSubMode(1)
+            case .ocrAndLatex:
+                expect(fresh.ocrLatex.ocrVisionModelField?.stringValue == ocr.visionModelOverride,
+                       "Direct OCR entry must load the configured model")
+            case .translation:
+                expect(fresh.apiKeySecureField?.stringValue == profile.apiKey && fresh.removeBtn?.isEnabled == false,
+                       "Direct Models entry must show the selected profile and protect the last service")
+            }
+
+            win.setContentSize(TranslationSettingsWindow.minWindowSize)
+            let next: Tab = tab == .general ? .translation : .general
+            fresh.switchTab(next)
+            let compactFrame = TranslationSettingsWindow.pageFrame(for: TranslationSettingsWindow.minWindowSize)
+            expect(first.isHidden && fresh.loadedPages[next]?.frame == compactFrame, "First visit after resizing must fit the window")
+            if tab == .shortcuts {
+                let previousScans = scans
+                fresh.shortcutAudit.snapshot = .empty
+                fresh.refreshPermissionsRows(accessibilityGranted: true)
+                expect(scans == previousScans, "Permission updates must not rescan a hidden Shortcuts tab")
+            }
+            fresh.switchTab(tab)
+            expect(fresh.loadedPages.count == 2 && fresh.loadedPages[tab] === first && !first.isHidden
+                   && fresh.loadedPages[next]?.isHidden == true, "Revisiting \(tab) must reuse its page")
+            if tab == .shortcuts {
+                expect(fresh.shortcutModeSegment?.selectedIndex == 1, "Keep the shortcut subpage on return")
+                fresh.switchTab(.ocrAndLatex)
+                let previousScans = scans
+                fresh.ocrLatex.textTransHotKeyBtn?.onClick?()
+                expect(fresh.activeTab == .shortcuts && fresh.shortcutModeSegment.selectedIndex == 0 && !fresh.globalShortcutsBox.isHidden,
+                       "The text translation shortcut link must open Global Hotkeys")
+                if let pill = fresh.hotKeyPills[.textTranslate] {
+                    expect(pill.visibleRect.contains(pill.bounds), "Reveal the text translation hotkey in the scroll viewport")
+                } else { failures.append("Missing text translation hotkey") }
+                expect(scans == previousScans + 1, "The shortcut link must scan only once")
+            }
+            expectEvents([], 0, "Direct entry and navigation must not write settings")
+
+            if tab == .translation { fresh.nameField.stringValue = "Close fixture" }
+            if tab == .ocrAndLatex { fresh.ocrLatex.ocrVisionModelField?.stringValue = "close-fixture" }
+            fresh.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: win))
+            switch tab {
+            case .translation:
+                expect(translation.profiles.first?.name == "Close fixture", "Closing Models must commit the active field")
+                expectEvents(["translation"], 1, "Save only the edited service on close")
+            case .ocrAndLatex:
+                expect(ocr.visionModelOverride == "close-fixture", "Closing OCR must commit the active field")
+                expectEvents(["ocr.file"], 1, "Save only the edited recognition config on close")
+            default: expectEvents([], 0, "Closing an unedited tab must not write settings")
+            }
+        }
         return failures
     }
 }

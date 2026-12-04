@@ -57,10 +57,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var isPinned: Bool = UserDefaults.standard.bool(forKey: TranslationSettingsWindow.pinnedDefaultsKey)
     var brandTitleView: GeekBrandTitleView!
     var tabSegment: GeekSegmentControl!
-    var generalPage: GeekFlippedView!
-    var shortcutsPage: GeekFlippedView!
-    var ocrAndLatexPage: GeekFlippedView!
-    var translationPage: GeekFlippedView!
+    private(set) var loadedPages: [SettingsTab: GeekFlippedView] = [:]
     var translationListCard: GeekCardView!
 
     // 通用页控件
@@ -205,12 +202,10 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         isPinned = UserDefaults.standard.bool(forKey: Self.pinnedDefaultsKey)
         syncPinButtonAndWindowLevel()
         refreshAvailableUpdate(availableUpdateVersionProvider?(), notes: availableUpdateNotesProvider?())
+        applyAppearanceMode(appConfigProvider?().appearanceMode ?? GeekTheme.currentMode, persist: false)
         testBtn?.isEnabled = true; fetchModelsBtn?.isEnabled = true
         ocrLatex.ocrTestBtn?.isEnabled = true; ocrLatex.latexTestBtn?.isEnabled = true
         cancelInlineHotKeyRecording(restoreHotKeys: false)
-        refreshTopBarPopups()
-        tableView.reloadData(); tableView.selectRowIndexes(IndexSet(integer: selectedIndex), byExtendingSelection: false)
-        loadSelectedProfileIntoForm()
         displayTab(tab)
     }
 
@@ -248,16 +243,6 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         win.contentView = root
 
         buildTopBar(in: root, width: W)
-        let bodyFrame = NSRect(x: 0, y: 58, width: W, height: H - 100)
-        generalPage = GeekFlippedView(frame: bodyFrame); shortcutsPage = GeekFlippedView(frame: bodyFrame)
-        ocrAndLatexPage = GeekFlippedView(frame: bodyFrame); translationPage = GeekFlippedView(frame: bodyFrame)
-        for p in [generalPage!, shortcutsPage!, ocrAndLatexPage!, translationPage!] {
-            p.autoresizingMask = [.width, .height]
-            root.addSubview(p)
-        }
-
-        buildGeneralPage(in: generalPage); buildShortcutsPage(in: shortcutsPage)
-        buildOCRAndLatexPage(in: ocrAndLatexPage); buildTranslationPage(in: translationPage)
         buildFooterBar(in: root, width: W, y: H - 42)
         GeekAccessibility.linkRowLabels(in: root)
         self.window = win
@@ -370,17 +355,42 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         displayTab(tab)
     }
 
+    func loadPage(_ tab: SettingsTab, in root: NSView) -> GeekFlippedView {
+        if let page = loadedPages[tab] { return page }
+        // 控件按默认窗宽排版并配对旁白标签，再适配当前大小，缩过窗口后首次切页也一致。
+        let page = GeekFlippedView(frame: Self.pageFrame(for: Self.defaultWindowSize))
+        page.autoresizingMask = [.width, .height]
+        page.isHidden = true
+        root.addSubview(page, positioned: .below, relativeTo: footerBarView)
+        switch tab {
+        case .general: buildGeneralPage(in: page)
+        case .shortcuts: buildShortcutsPage(in: page)
+        case .ocrAndLatex: buildOCRAndLatexPage(in: page)
+        case .translation: buildTranslationPage(in: page)
+        }
+        GeekAccessibility.linkRowLabels(in: page)
+        loadedPages[tab] = page
+        layoutSettingsWindow()
+        return page
+    }
+
     private func displayTab(_ tab: SettingsTab) {
-        activeTab = tab; tabSegment.selectedIndex = tab.rawValue
-        generalPage.isHidden = (tab != .general)
-        shortcutsPage.isHidden = (tab != .shortcuts)
-        ocrAndLatexPage.isHidden = (tab != .ocrAndLatex)
-        translationPage.isHidden = (tab != .translation)
-        if tab == .shortcuts { _ = rescanHotKeyConflicts() }
-        if tab == .ocrAndLatex { refreshOCRAndLatexUI() }
-        if tab == .translation {
-            tableView.reloadData(); tableView.selectRowIndexes(IndexSet(integer: selectedIndex), byExtendingSelection: false); loadSelectedProfileIntoForm()
-        } else { refreshGeneralAndPermissionsUI() }
+        guard let root = window?.contentView else { return }
+        if tab != activeTab { loadedPages[activeTab]?.isHidden = true }
+        activeTab = tab
+        tabSegment.selectedIndex = tab.rawValue
+        loadPage(tab, in: root).isHidden = false
+        switch tab {
+        case .general: refreshGeneralPageUI()
+        case .shortcuts: _ = rescanHotKeyConflicts()
+        case .ocrAndLatex: refreshOCRAndLatexUI()
+        case .translation:
+            refreshTopBarPopups()
+            tableView.reloadData()
+            tableView.selectRowIndexes(IndexSet(integer: selectedIndex), byExtendingSelection: false)
+            loadSelectedProfileIntoForm()
+        }
+        refreshPermissionsRows()
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { draft.profiles.count }

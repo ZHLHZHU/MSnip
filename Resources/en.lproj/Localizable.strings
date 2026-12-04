@@ -1695,7 +1695,6 @@
 "贴图与整理" = "Pins & Organizing";
 "无冲突" = "No Conflicts";
 "%@ · 已改动" = "%@ · Modified";
-"高级" = "Advanced";
 "关闭后所有全局热键都不响应，菜单栏菜单照常可用" = "When off, no global shortcut responds; the menu bar menu still works";
 "已关闭" = "Off";
 "开启全局热键后生效" = "Takes effect when global shortcuts are on";

@@ -166,10 +166,10 @@ extension TranslationSettingsWindow {
         content.frame.size.height = bottomY + 24
     }
 
-    func refreshGeneralAndPermissionsUI() {
+    func refreshGeneralPageUI() {
         guard loginSwitch != nil else { return }
         let cfg = appConfigProvider?() ?? AppConfig()
-        applyAppearanceMode(cfg.appearanceMode, persist: false)
+        modeControls.appearanceSegment?.selectedIndex = AppAppearanceMode.allCases.firstIndex(of: cfg.appearanceMode) ?? 0
         LaunchAtLoginManager.refreshCache()
         loginSwitch.isOn = LaunchAtLoginManager.isEnabled
         tipsSwitch.isOn = cfg.showShortcutTips
@@ -190,31 +190,24 @@ extension TranslationSettingsWindow {
         saveDirPathLabel.stringValue = resolvedDir.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         saveDirPathLabel.toolTip = resolvedDir
 
-        refreshPermissionsRows()
         refreshRecordingControlsUI(with: cfg)
-        refreshShortcutsPageUI(with: cfg)
     }
 
-    func refreshPermissionsRows() {
-        guard screenPermRow != nil else { return }
+    func refreshPermissionsRows(accessibilityGranted: Bool = RegionDetector.checkAccessibilityPermission(prompt: false)) {
+        if activeTab == .shortcuts {
+            if !isRecordingHotKey { refreshShortcutsPageUI(accessibilityGranted: accessibilityGranted) }
+            return
+        }
+        retryPriorityHotKeysIfNeeded(with: appConfigProvider?() ?? AppConfig(), accessibilityGranted: accessibilityGranted)
+        guard activeTab == .general, screenPermRow != nil else { return }
         let scrOK = ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()
         screenPermRow.dotColor = scrOK ? GeekTheme.emerald : GeekTheme.amber
         screenPermRow.text = L("屏幕录制"); screenPermRow.detail = scrOK ? L("已授权") : ""
         screenPermBtn.isHidden = scrOK
 
-        let axOK = RegionDetector.checkAccessibilityPermission(prompt: false)
-        axPermRow.dotColor = axOK ? GeekTheme.emerald : GeekTheme.inkMuted
-        axPermRow.text = L("辅助功能"); axPermRow.detail = axOK ? L("已授权") : ""
-        axPermBtn.isHidden = axOK
-
-        if !isRecordingHotKey && hotKeyEnableSwitch != nil {
-            let cfg = appConfigProvider?() ?? AppConfig()
-            if activeTab == .shortcuts {
-                refreshShortcutsPageUI(with: cfg)
-            } else {
-                _ = syncPriorityTakeoverStatus(with: cfg)
-            }
-        }
+        axPermRow.dotColor = accessibilityGranted ? GeekTheme.emerald : GeekTheme.inkMuted
+        axPermRow.text = L("辅助功能"); axPermRow.detail = accessibilityGranted ? L("已授权") : ""
+        axPermBtn.isHidden = accessibilityGranted
     }
 
     func chooseQuickSaveDirectory() {
@@ -227,7 +220,7 @@ extension TranslationSettingsWindow {
         }
         guard let url = pickedURL else { return }
         onAppConfigMutated? { $0.lastSaveDirectory = url.path }
-        refreshGeneralAndPermissionsUI()
+        refreshGeneralPageUI()
     }
 
     func addSectionHeader(_ text: String, x: CGFloat, y: CGFloat, in parent: NSView) {
@@ -346,7 +339,7 @@ extension TranslationSettingsWindow {
         let bindW = bindBtn.widthFitting(atLeast: 96)
         bindBtn.frame = NSRect(x: cardX + cardW - insetX - bindW, y: startY - 4, width: bindW, height: 24)
         bindBtn.autoresizingMask = [.minXMargin]
-        bindBtn.onClick = { [weak self] in self?.switchTab(.shortcuts) }
+        bindBtn.onClick = { [weak self] in self?.revealGlobalShortcuts(.fullScreenCapture, .delayedCapture) }
         content.addSubview(bindBtn)
 
         let card = GeekCardView(frame: NSRect(x: cardX, y: startY + headerToCard, width: cardW, height: rowH * 2))
@@ -630,7 +623,8 @@ extension TranslationSettingsWindow {
             let imported = self.withAutoCloseSuppressed { AppConfigPortability.importConfigInteractive() }
             guard let imported else { return }
             self.onAppConfigMutated? { $0 = imported }
-            self.refreshGeneralAndPermissionsUI()
+            self.applyAppearanceMode(imported.appearanceMode, persist: false)
+            self.refreshGeneralPageUI()
         }
         bakCard.addSubview(importBtn)
 

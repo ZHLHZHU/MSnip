@@ -529,18 +529,19 @@ extension TranslationSettingsWindow {
     }
 
     func refreshTranslationEnginePill() {
+        guard let pill = ocrLatex.transEnginePill else { return }
         let enabled = draft.profiles.filter(\.isEnabled)
         ocrLatex.translationProfiles = enabled
-        ocrLatex.transEnginePill?.items = enabled.isEmpty ? [L("暂无可用服务")] : enabled.map(\.displayName)
+        pill.items = enabled.isEmpty ? [L("暂无可用服务")] : enabled.map(\.displayName)
         if let aid = draft.activeProfileID, let idx = enabled.firstIndex(where: { $0.id == aid }) {
-            ocrLatex.transEnginePill?.selectedIndex = idx
+            pill.selectedIndex = idx
         } else {
-            ocrLatex.transEnginePill?.selectedIndex = 0
+            pill.selectedIndex = 0
         }
     }
 
     func refreshOCRAndLatexUI() {
-        guard ocrLatex.ocrEnginePill != nil else { return }
+        guard activeTab == .ocrAndLatex, ocrLatex.ocrEnginePill != nil else { return }
         let appCfg = appConfigProvider?() ?? AppConfig()
         reloadRecognitionConfigs()
         ocrLatex.visionProfiles = draft.profiles.filter { $0.isEnabled && $0.kind.isLLMProtocol }
