@@ -10,15 +10,35 @@ Hover over the TypeScript error to snap to its bounds. Mark the failing expressi
 
 [中文首图](hero.png) · [English GIF](hero-en.gif) · [English screenshot](hero-en.png)
 
+## 划词与截图翻译 · Selection and screenshot translation
+
+这组步道指南实录使用 MSnip 1.1.4 和 Apple 离线翻译。网页用 Chrome，文档用 macOS「文本编辑」。可以在两种应用里拖选一句话，松开鼠标，点光标旁的译标读译文。
+
+Recorded on a Mac in MSnip 1.1.4 using Apple offline translation. In Chrome or TextEdit, drag across a sentence and click the button that appears beside the pointer. The two TextEdit recordings show the same trail note translated in opposite directions.
+
+![在 Chrome 拖选英文并点击译标，显示完整中文译文 / Select an English sentence in Chrome and click the floating button to read it in Chinese](selection-translate-browser.webp)
+
+| 操作 / Workflow | 中文界面 · English → 中文 | English UI · 中文 → English |
+| --- | --- | --- |
+| 在文本编辑中划词，点击译标 / Translate selected text in TextEdit | [划词翻译](selection-translate.webp) | [Selection translation](selection-translate-en.webp) |
+| 截图框选后按 **Y**，按住选区看原文，松开看译文 / Translate in place, hold to compare, then release | [原位翻译](translate-in-place.webp) | [In-place translation](translate-in-place-en.webp) |
+| 截图框选后按 **⌥Y**，核对左边的原图与右边的原文、译文 / Compare the screenshot, recognized text and translation | [双栏对照](translate-side-by-side.webp) | [Side-by-side translation](translate-side-by-side-en.webp) |
+
+[下载 7 段独立 MP4 素材 / Download all 7 clips as individual MP4s (ZIP)](outputs/translation-clips.zip?raw=true)
+
+截图演示从区域截图（默认 **⌥A**）开始。**Y** 使用「识字与翻译」里选的截图展示方式，**⌥Y** 临时切到另一种。初始设置是原位翻译。[悬浮译标设置与排查](../../README_ZH.md#selection-button-help)
+
+Both screenshot workflows start with Capture Area (default **⌥A**). **Y** uses the screenshot display chosen in OCR & Translate, initially **In Place**. **⌥Y** switches to the other view for that capture. [Floating button settings and troubleshooting](../../README.md#selection-button-help)
+
 ## 从菜单栏到沿岸图册 · From the menu bar to a coastal atlas
 
-在 MSnip 1.0.0 中实录。「最近截图」、暂存架和拼图里用的是同一组三张虚构的沿岸地图。最后一列可以打开成品。
+菜单已用 MSnip 1.1.4 重录。「最近截图」、暂存架和拼图用的是同一组三张虚构的沿岸地图。暂存架与拼图保留了 1.0.0 的操作过程，新版拼图侧栏已按布局、样式和导出等功能分组。
 
-Recorded in MSnip 1.0.0. Follow the same three fictional maps from Recent Screenshots to the Shelf and into a collage.
+The menu recording shows MSnip 1.1.4. Follow the same three fictional maps into the Shelf and collage recordings from 1.0.0. The current collage sidebar groups layout, style and export controls into sections.
 
 | 操作 / Workflow | 中文界面 | English UI | 成品 / Result |
 | --- | --- | --- | --- |
-| 单击麦截图标展开完整菜单，悬停「最近截图」查看三张缩略图 / Open the MSnip menu and hover over Recent Screenshots to see all three thumbnails | [菜单栏与最近截图](menu-bar.webp) | [Menu bar and recent screenshots](menu-bar-en.webp) | — |
+| 从「划词 / 文本翻译」移到「最近截图」，查看三张缩略图 / Move from Translate Text / Selection to Recent Screenshots to see the three thumbnails | [菜单栏与最近截图](menu-bar.webp) | [Menu bar and recent screenshots](menu-bar-en.webp) | — |
 | 鼠标碰顶，按 ⌘ 点选三张图 / Open the Shelf from the top edge and ⌘-click three maps in order | [暂存架](top-shelf.webp) | [Top Shelf](top-shelf-en.webp) | — |
 | 从横排切到网格并保存 / Switch from a row to a grid and save | [多图拼接](collage.webp) | [Image collage](collage-en.webp) | [中文 PNG](outputs/coast-atlas.png) · [English PNG](outputs/coast-atlas-en.png) |
 
@@ -36,7 +56,9 @@ Open the HTML file in a browser and choose **English**. Record the change from M
 
 ![用录屏画笔圈出靛蓝的色值，再回放导出的 MP4 / Circle the Indigo hex code and see the stroke in the exported MP4](recording-ink.webp)
 
-## 截图翻译 · Translate in place
+<a id="截图翻译--translate-in-place"></a>
+
+## 多段落原位翻译 · Translate an API guide in place
 
 框选 Shop API 的「List orders」标题，以及介绍订单排序和游标分页的两段正文。按 **Y**，Apple 离线翻译在原位显示中文。按住鼠标读原文，松开回到译文。下方的 `GET /v1/orders` 请求示例留在选区外。
 

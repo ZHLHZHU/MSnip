@@ -6,7 +6,9 @@
 
 <sub>麦截，取「Mac 截图」的谐音</sub>
 
-**约 3 MB 的原生 macOS 截图工具**
+**约 3 MB 的原生 macOS 截图与翻译工具**
+
+**≈ Snipaste 的截图贴图 + Bob 的划词翻译 + 长截图、录屏与离线识字**
 
 截图标注 · 桌面贴图 · 滚动长截图 · 暂存架与拼图 · GIF / MP4 录屏 · OCR · 翻译 · 公式识别<br/>
 都在一个菜单栏应用里。截图默认不出本机，源码公开，个人免费。
@@ -76,15 +78,29 @@ bash scripts/install.sh --rebuild
 
 ## 操作实录
 
-以下动图均为 MSnip 实录（示例文档、图册、色卡与配置均为演示虚构数据，更多双语成片见 [docs/showcase](docs/showcase/README.md)）。
+以下动图均为 MSnip 实录，使用虚构的文档、图册、色卡与配置。[完整双语实录](docs/showcase/README.md) · [翻译素材包（7 段 MP4）](docs/showcase/outputs/translation-clips.zip?raw=true)
 
 <table>
   <tr>
     <td width="50%" valign="top">
+      <a id="划词翻译"></a>
+      <b>网页划词翻译</b><br/>
+      <sub>在 Chrome 网页上拖选一句话，点击光标旁的译标，即可在小窗里读译文。<a href="#selection-button-help">选了字却没看到译标？</a></sub><br/><br/>
+      <a href="docs/showcase/selection-translate-browser.webp"><img src="docs/showcase/selection-translate-browser.webp" width="100%" alt="在网页选中 The trail opens at sunrise.，点击悬浮译标，小窗显示「这条小路在日出时开放。」"/></a>
+    </td>
+    <td width="50%" valign="top">
+      <a id="截图双栏翻译"></a>
+      <b>截图双栏对照</b><br/>
+      <sub>默认设置下，用 <code>⌥A</code> 框选步道指南，按 <code>⌥Y</code>。左侧保留原图，右侧可核对识别出的原文和译文。</sub><br/><br/>
+      <a href="docs/showcase/translate-side-by-side.webp"><img src="docs/showcase/translate-side-by-side.webp" width="100%" alt="截图翻译双栏窗左侧是步道指南，右侧上方是英文原文，下方是中文译文"/></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <a id="原位翻译"></a>
       <b>原位翻译</b><br/>
-      <sub>框选英文文档按 <code>Y</code>，Apple 离线翻译将译文放回原段落位置；按住鼠标随时对照原文。</sub><br/><br/>
-      <img src="docs/showcase/translate.gif" width="100%" alt="框选英文 API 文档按 Y，中文译文按原来的段落位置显示，按住鼠标时显示原文"/>
+      <sub>截图框住英文后按 <code>Y</code>，译文显示在原来的位置。按住选区看原文，松开继续读译文。</sub><br/><br/>
+      <a href="docs/showcase/translate-in-place.webp"><img src="docs/showcase/translate-in-place.webp" width="100%" alt="在步道截图上按 Y 显示中文，按住鼠标看英文原文，松开恢复中文"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="公式识别"></a>
@@ -152,7 +168,7 @@ bash scripts/install.sh --rebuild
       <a id="从菜单栏找回最近截图"></a><a id="菜单栏入口"></a>
       <b>从菜单栏找回最近截图</b><br/>
       <sub>悬停菜单栏「最近截图」即可查看缩略图、时间与像素尺寸，单击直接复制回剪贴板。</sub><br/><br/>
-      <img src="docs/showcase/menu-bar.webp" width="100%" alt="单击麦截图标展开完整菜单，指针滑到「最近截图 (3)」并停住，右侧显示三张地图的缩略图、时间和尺寸"/>
+      <img src="docs/showcase/menu-bar.webp" width="100%" alt="菜单中指针从「划词 / 文本翻译」移到「最近截图」，子菜单列出三张地图的缩略图、时间和尺寸"/>
     </td>
   </tr>
 </table>
@@ -165,25 +181,25 @@ bash scripts/install.sh --rebuild
   <tr>
     <td width="50%" valign="top">
       <a id="msnip-settings-general"></a>
-      <b>通用</b> · 外观、语言与截图保存位置<br/><br/>
-      <img src="docs/msnip-settings.png" width="100%" alt="明亮模式下的通用设置页，显示外观、语言与截图保存位置"/>
+      <b>通用</b> · 系统权限、外观与保存位置<br/><br/>
+      <img src="docs/msnip-settings.png" width="100%" alt="明亮模式下的通用设置页，顶部显示屏幕录制与辅助功能的授权状态，下方是外观与保存位置"/>
     </td>
     <td width="50%" valign="top">
       <a id="msnip-settings-shortcuts"></a>
-      <b>快捷键</b> · 全局热键与截图内按键<br/><br/>
-      <img src="docs/msnip-settings-shortcuts.png" width="100%" alt="明亮模式下的快捷键设置页，显示全局热键与截图内按键"/>
+      <b>快捷键</b> · 全局与截图内按键、快捷键预设<br/><br/>
+      <img src="docs/msnip-settings-shortcuts.png" width="100%" alt="明亮模式下的快捷键设置页，显示两组按键标签、当前预设以及按用途分组的全局快捷键"/>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <a id="msnip-settings-ocr"></a>
-      <b>识字与翻译</b> · 截图翻译、文字识别与公式识别<br/><br/>
-      <img src="docs/msnip-settings-ocr.png" width="100%" alt="明亮模式下的识字与翻译设置页，显示截图翻译、文字识别与 LaTeX 公式识别"/>
+      <b>识字与翻译</b> · 截图展示方式与悬浮译标<br/><br/>
+      <img src="docs/msnip-settings-ocr.png" width="100%" alt="明亮模式下的识字与翻译设置页，显示原位与双栏展示方式，以及已打开的「选中文字后显示悬浮译标」"/>
     </td>
     <td width="50%" valign="top">
       <a id="msnip-settings-services"></a>
-      <b>模型与服务</b> · 翻译服务列表与主备引擎配置<br/><br/>
-      <img src="docs/msnip-settings-services.png" width="100%" alt="明亮模式下的模型与服务设置页，显示翻译服务列表与当前选用的引擎"/>
+      <b>模型与服务</b> · Apple 离线翻译与语言包<br/><br/>
+      <img src="docs/msnip-settings-services.png" width="100%" alt="明亮模式下的模型与服务设置页，显示当前使用的 Apple 离线翻译和中英离线模型就绪状态"/>
     </td>
   </tr>
 </table>
@@ -209,7 +225,7 @@ MSnip 常驻菜单栏、不占程序坞，零第三方依赖，待机 CPU 为 0%
   - **滚动长截图**（`⌥F` / 截图内按 `L`）：支持纵向与横向滚动，从开始位置往上、往下都能拼接，自动剥离固定顶底栏与侧边栏，`⌘Z` 撤回上一段，失步自动自愈；实时预览会框出当前截到的位置；
   - **区域录屏**（`⌥R` / 截图内按 `V`）：MP4 硬件 H.264 编码（标准 / 高清 / Retina 1:1 原画，30 / 60 / 跟随屏幕刷新率），支持系统声音内录、点击波纹与快捷键角标、**8 种实时标注工具（画笔 / 荧光笔 / 箭头 / 矩形 / 椭圆 / 步骤序号 / 胶囊文字 / 聚光灯 + 2.6s 激光渐隐与撤销重做）**，录完可无损裁剪首尾（空格预览）；GIF 含三档画质并采用 LZ4 磁盘流式暂存，长录不涨内存。
 - **OCR、原位翻译与 LaTeX 公式**（`⌥E` / `⌥D`）：
-  - **划词与文本翻译**（`⌥X`）：在任意应用里选中文字后光标旁浮出可开关的轻巧译标（点击即翻、右键可关闭），或按快捷键直接划词翻译，没选中时弹出输入小窗；可指定源语种、一键互换语种，大模型还能润色、纠语法、解释，多个引擎并排对比；单词查系统词典并朗读，`⌥↩` 把译文贴回原处。悬浮译标仅走只读辅助功能取词不碰剪贴板，快捷键取词读不到时才临时 `⌘C` 复制并原样还原剪贴板；
+  - **划词与文本翻译**（默认 `⌥X`）：在支持的网页或应用里拖选文字或双击选词，点悬浮译标即可翻译（右键可关闭译标）；也可以选中文字后按 `⌥X`，没有选区时在小窗里输入；小窗支持指定或互换语种、多引擎对照、系统词典与朗读，也可用大模型润色、纠错或解释，`⌥↩` 将已完成的译文贴回原处；
   - **翻译**：段落级原位翻译（按住鼠标对照原文，`⇧↩` 复制译文文字）与双栏流式翻译；结果窗口点复制或按 `⌘↩` 后自动关闭（识字 / 翻译双栏固定时保留）；内置 Apple 离线翻译（macOS 15+），支持 OpenAI Chat / Responses、Anthropic Messages、Gemini 协议及 DeepSeek、智谱、通义、豆包、Kimi、Ollama 与自定义中转（支持主备故障切换），以及腾讯、百度、有道、DeepL；API Key 可存入系统钥匙串；拉取到的模型列表会保存，之后直接下拉选择；
   - **OCR**：自动（默认：小块区域静默复制；大区域、长截图或识别出大量文字时打开双栏对照）、静默复制、双栏对照三种方式，截图、长截图、贴图、速览卡与暂存架的识字都按同一设置执行，按住 `⌥` 换成另一种；超长截图自动分段识别；支持 Apple 离线识别、视觉大模型、百度、腾讯、有道及自定义 HTTP 接口（兼容 Umi-OCR / PaddleOCR / RapidOCR），支持表格转 Markdown / TSV 与二维码 / 条码识别；
   - **公式**：支持视觉大模型、SimpleTex、Mathpix 与离线基础识别（分式、上下标与希腊字母建议用前三种），离线 MathML 即时预览、联网 KaTeX 精排。
@@ -232,7 +248,7 @@ MSnip 常驻菜单栏、不占程序坞，零第三方依赖，待机 CPU 为 0%
 | **自动识别并打码敏感信息** | — | — | — | — | ✓ | **✓** |
 | **终端里粘贴为图片路径** | — | — | — | — | — | **✓** |
 
-- **按需选择**：只需要基础截图贴图选系统自带或 Snipaste；需要云空间与团队分享链接选 CleanShot X；需要跨 Windows + Mac 选 Snipaste 或 PixPin；如果希望在**一个约 3 MB、无账号无遥测的纯原生应用**里同时拥有长截图、录屏裁剪、离线 OCR/翻译、公式识别、一键打码与终端 AI 贴图路径，MSnip 正好适合。
+- **按需选择**：只需要基础截图贴图选系统自带或 Snipaste；只需要划词翻译选 Bob 或 Easydict；需要云空间与团队分享链接选 CleanShot X；需要跨 Windows + Mac 选 Snipaste 或 PixPin；如果希望在**一个约 3 MB、无账号无遥测的纯原生应用**里同时拥有截图贴图、划词翻译、长截图、录屏裁剪、离线 OCR/翻译、公式识别、一键打码与终端 AI 贴图路径，MSnip 正好适合。
 
 ## 快捷键
 
@@ -267,7 +283,7 @@ MSnip 常驻菜单栏、不占程序坞，零第三方依赖，待机 CPU 为 0%
 | `F` / `⇧↩`（加 `⌥` 为单窗口） | 对齐底层窗口 / 截取带阴影的单窗口 |
 | `B` / `G`（或右上角圆钮滚轮） | 调节圆角 / 调节外发光（加 `⌥` 归零） |
 | `1`–`9` / `R` `A` `D` `W` `N` `M` `E` | 矩形 / 椭圆、箭头、画笔 / 荧光笔、文字、序号、马赛克 / 模糊、聚光灯、橡皮擦 |
-| `T` / `⇧T` / `Y` | 识字（默认按区域大小自动选择静默复制或双栏对照，加 `⌥` 换另一种）/ 公式识别 / 原位翻译（加 `⌥` 打开双栏窗口） |
+| `T` / `⇧T` / `Y` | 识字（默认按区域大小自动选择静默复制或双栏对照，加 `⌥` 换另一种）/ 公式识别 / 截图翻译（默认原位，加 `⌥` 临时切到另一种展示方式） |
 | `L` / `V` | 滚动长截图 / 区域录屏 |
 | `Z` / `X` / `I` / `Tab` | 像素测距 / 复制坐标 / 取色 / 切换色值格式 |
 
@@ -298,6 +314,16 @@ MSnip 常驻菜单栏、不占程序坞，零第三方依赖，待机 CPU 为 0%
 <summary><strong>升级后需要重新授予「屏幕录制」和「辅助功能」权限吗？</strong></summary>
 
 日常使用和重启电脑都不会丢失权限。如果你经常从源码重新编译，先运行一次 `bash scripts/setup-cert.sh` 生成本机固定证书，之后每次 `bash scripts/install.sh --rebuild` 升级都不用重新授权。
+
+</details>
+
+<a id="selection-button-help"></a>
+<details>
+<summary><strong>为什么有些网页或应用选了字，悬浮译标却没出现？</strong></summary>
+
+1. 在 macOS「系统设置 › 隐私与安全性 › 辅助功能」中允许 MSnip，再到麦截「设置 › 识字与翻译」打开「选中文字后显示悬浮译标」。[查看设置截图](docs/msnip-settings-ocr.png)
+2. 用鼠标拖选一段文字或双击一个词，松开鼠标。可以先在「文本编辑」里试一句，再用同样的手势试网页。[文本编辑实录](docs/showcase/selection-translate.webp) · [Chrome 网页实录](docs/showcase/selection-translate-browser.webp)
+3. 悬浮译标通过辅助功能读取选区，不碰剪贴板。有些应用能复制文字，却没有向辅助功能提供选区。这时保留选区按 `⌥X`，麦截会按需临时复制并还原剪贴板。密码框和密码管理器会跳过取词。图片或扫描件里的文字可用 `⌥D` 框选翻译。
 
 </details>
 

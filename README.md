@@ -4,7 +4,9 @@
 
 # MSnip
 
-**A native macOS screenshot tool in about 3 MB**
+**A native macOS screenshot & translation tool in about 3 MB**
+
+**≈ Snipaste-style capture & pins + Bob-style selection translation + scrolling capture, recording and offline OCR**
 
 Capture & annotate · Pin to desktop · Scrolling capture · Shelf & collage · GIF / MP4 recording · OCR · Translation · Math to LaTeX<br/>
 All in one menu bar app. Captures stay on your Mac by default; source-available and free for personal use.
@@ -74,15 +76,29 @@ If you rebuild often, run `bash scripts/setup-cert.sh` once to create a persiste
 
 ## See it in action
 
-Recorded in MSnip using sample field notes, maps, a color test card, code and config files (full bilingual gallery in [docs/showcase](docs/showcase/README.md)).
+Recorded in MSnip using sample field notes, maps, a color test card, code and config files. [Full bilingual gallery](docs/showcase/README.md) · [Download the 7 translation clips (MP4s in a ZIP)](docs/showcase/outputs/translation-clips.zip?raw=true)
 
 <table>
   <tr>
     <td width="50%" valign="top">
+      <a id="selection-translation"></a>
+      <b>Translate selected text</b><br/>
+      <sub>Drag across a sentence in TextEdit and click the floating button to read the translation. <a href="#selection-button-help">What if the button doesn’t appear?</a></sub><br/><br/>
+      <a href="docs/showcase/selection-translate-en.webp"><img src="docs/showcase/selection-translate-en.webp" width="100%" alt="Selecting 步道在日出时开放。 in TextEdit and clicking the floating button opens a popup reading The trail is open at sunrise."/></a>
+    </td>
+    <td width="50%" valign="top">
+      <a id="side-by-side-translation"></a>
+      <b>Translate a screenshot side by side</b><br/>
+      <sub>With the default settings, press <code>⌥A</code>, drag around the guide, then press <code>⌥Y</code>. Compare the image on the left with the recognized text and translation on the right.</sub><br/><br/>
+      <a href="docs/showcase/translate-side-by-side-en.webp"><img src="docs/showcase/translate-side-by-side-en.webp" width="100%" alt="The screenshot window shows the trail guide on the left and its Chinese source text above the English translation on the right"/></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <a id="translate-in-place"></a>
       <b>Translate in place</b><br/>
-      <sub>Select text and press <code>Y</code>. Apple's offline translator replaces each paragraph in place; hold the mouse button to compare with the original.</sub><br/><br/>
-      <img src="docs/showcase/translate-en.gif" width="100%" alt="Select a Chinese API guide and press Y: the English translation appears in place of each paragraph, and holding the mouse shows the original"/>
+      <sub>Capture the Chinese trail guide and press <code>Y</code> to read it in English. Hold the mouse button inside the selection to see the original, then release to see the translation again.</sub><br/><br/>
+      <a href="docs/showcase/translate-in-place-en.webp"><img src="docs/showcase/translate-in-place-en.webp" width="100%" alt="The trail guide switches from Chinese to English, back to Chinese while the mouse is held, and to English on release"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="math-to-latex"></a>
@@ -150,7 +166,7 @@ Recorded in MSnip using sample field notes, maps, a color test card, code and co
       <a id="find-recent-screenshots-in-the-menu-bar"></a><a id="menu-bar"></a>
       <b>Find recent screenshots in the menu bar</b><br/>
       <sub>Hover over <b>Recent Screenshots</b> to preview thumbnails, timestamps and pixel dimensions; click one to copy it.</sub><br/><br/>
-      <img src="docs/showcase/menu-bar-en.webp" width="100%" alt="The pointer clicks the MSnip icon to open the full menu, then rests on Recent Screenshots (3)"/>
+      <img src="docs/showcase/menu-bar-en.webp" width="100%" alt="The pointer moves from Translate Text / Selection to Recent Screenshots, revealing three map thumbnails, timestamps and dimensions"/>
     </td>
   </tr>
 </table>
@@ -163,25 +179,25 @@ Recorded in MSnip using sample field notes, maps, a color test card, code and co
   <tr>
     <td width="50%" valign="top">
       <a id="msnip-settings-general"></a>
-      <b>General</b> · Appearance, language and save location<br/><br/>
-      <img src="docs/msnip-settings-en.png" width="100%" alt="General settings in light mode, showing appearance, language and screenshot location"/>
+      <b>General</b> · Permissions, appearance and save location<br/><br/>
+      <img src="docs/msnip-settings-en.png" width="100%" alt="General settings in light mode, showing Screen Recording and Accessibility permissions above appearance and save location"/>
     </td>
     <td width="50%" valign="top">
       <a id="msnip-settings-shortcuts"></a>
-      <b>Shortcuts</b> · Global and in-capture keys<br/><br/>
-      <img src="docs/msnip-settings-shortcuts-en.png" width="100%" alt="Shortcuts settings in light mode, showing global and in-capture shortcuts"/>
+      <b>Shortcuts</b> · Global keys, in-capture keys and presets<br/><br/>
+      <img src="docs/msnip-settings-shortcuts-en.png" width="100%" alt="Shortcuts settings in light mode, showing the shortcut preset, Global and In Capture tabs and shortcuts grouped by task"/>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <a id="msnip-settings-ocr"></a>
-      <b>OCR &amp; Translate</b> · Translation, OCR and LaTeX<br/><br/>
-      <img src="docs/msnip-settings-ocr-en.png" width="100%" alt="OCR &amp; Translate settings in light mode, showing screenshot translation, text recognition and LaTeX"/>
+      <b>OCR &amp; Translate</b> · Screenshot display and the floating button<br/><br/>
+      <img src="docs/msnip-settings-ocr-en.png" width="100%" alt="OCR &amp; Translate settings in light mode, showing In Place and Side by Side modes and the enabled floating button setting"/>
     </td>
     <td width="50%" valign="top">
       <a id="msnip-settings-services"></a>
-      <b>Services</b> · Providers and primary / fallback engines<br/><br/>
-      <img src="docs/msnip-settings-services-en.png" width="100%" alt="Services settings in light mode, showing translation services and the active engine"/>
+      <b>Services</b> · Apple Translation and offline languages<br/><br/>
+      <img src="docs/msnip-settings-services-en.png" width="100%" alt="Services settings in light mode, showing Apple Translation in use and the Chinese–English offline model ready"/>
     </td>
   </tr>
 </table>
@@ -207,7 +223,7 @@ MSnip lives in the menu bar and stays out of the Dock, with zero third-party dep
   - **Scrolling capture** (`⌥F` or `L`): vertical and horizontal stitching in both directions from where you start, with automatic sticky-bar removal, `⌘Z` segment undo and out-of-step self-recovery; the live preview marks which part of the long image is on screen;
   - **Area recording** (`⌥R` or `V`): hardware H.264 MP4 (Standard / HD / Original Retina 1:1, at 30 / 60 fps or display refresh rate) with system audio, click ripples, shortcut badges, **8 live recording annotation tools (pen, highlighter, arrow, rectangle, ellipse, step counter, capsule text and spotlight + 2.6 s laser auto-fade & undo/redo)**, and lossless start/end trimming; GIF in Light / Standard / HD streamed to disk via LZ4 so long clips stay light on RAM.
 - **OCR, translation & math to LaTeX** (`⌥E` / `⌥D`):
-  - **Selection & text translation** (`⌥X`): selecting text in another app shows a toggleable floating translate badge near the cursor (right-click to disable), or press the shortcut to translate immediately—with a quick input popup when nothing is selected. Pick the source language or swap languages, use an LLM to polish, fix grammar or explain, and compare several services side by side. Single words show a system dictionary entry with pronunciation, and `⌥↩` pastes the translation back. The floating badge reads through Accessibility without touching your clipboard; the shortcut falls back to a brief `⌘C` and restores your clipboard when needed;
+  - **Selection & text translation** (default `⌥X`): drag to select text or double-click a word in a supported app or webpage, then click the floating button (right-click it to turn it off). You can also press `⌥X` with text selected, or type into the popup when there is no selection. Pick or swap languages, compare services, look up and hear a word, or ask an LLM to polish, correct or explain the text; `⌥↩` pastes the finished translation back;
   - **Translation**: paragraph-level in-place translation (hold mouse to view original, `⇧↩` copies the translated text) and streaming side-by-side view; result windows close after you copy with a button or `⌘↩` (OCR / translation windows stay open when pinned); Apple offline translation on macOS 15+, LLMs over OpenAI Chat / Responses, Anthropic Messages and Gemini protocols (DeepSeek, Zhipu, Qwen, Doubao, Kimi, Ollama and custom relays with primary / fallback failover), plus Tencent, Baidu, Youdao and DeepL; API keys can be stored in the macOS Keychain, and fetched model lists are saved so you can pick a model from a dropdown later;
   - **OCR**: auto (default: small areas are copied silently; large areas, scrolling captures and long results open side by side), silent copy, or side-by-side view. Captures, scrolling captures, pins, Quick Access and the Shelf all follow this setting, and `⌥` switches to the other mode. Very long scrolling captures are recognized in overlapping strips. Engines: Apple offline OCR, vision LLMs, Baidu, Tencent, Youdao or custom HTTP endpoints (Umi-OCR / PaddleOCR / RapidOCR), including table-to-Markdown / TSV and QR / barcode scanning;
   - **Math**: vision LLMs, SimpleTex, Mathpix or basic offline symbol recognition, previewed instantly with offline MathML and typeset with KaTeX when online.
@@ -230,7 +246,7 @@ MSnip lives in the menu bar and stays out of the Dock, with zero third-party dep
 | **Detect and redact sensitive info automatically** | — | — | — | — | ✓ | **✓** |
 | **Paste as an image path in terminals** | — | — | — | — | — | **✓** |
 
-- **Which one fits**: macOS built-in or Snipaste is great for basic captures and pins; CleanShot X adds cloud hosting and share links; Snipaste and PixPin cover Windows + Mac; **MSnip fits** when you want scrolling capture, recording + trimming, offline OCR & translation, LaTeX, automatic redaction and AI terminal path pasting together in one source-available native app of about 3 MB with no account or telemetry.
+- **Which one fits**: macOS built-in or Snipaste is great for basic captures and pins; Bob or Easydict covers selection translation on its own; CleanShot X adds cloud hosting and share links; Snipaste and PixPin cover Windows + Mac; **MSnip fits** when you want captures and pins, selection translation, scrolling capture, recording + trimming, offline OCR & translation, LaTeX, automatic redaction and AI terminal path pasting together in one source-available native app of about 3 MB with no account or telemetry.
 
 ## Keyboard shortcuts
 
@@ -265,7 +281,7 @@ Four built-in global presets or custom bindings; Settings › Shortcuts can scan
 | `F` / `⇧↩` (add `⌥` for single window) | Align to the window underneath / capture a single window with shadow |
 | `B` / `G` (or scroll the top-right knobs) | Corner radius / outer glow (add `⌥` to reset) |
 | `1`–`9` / `R` `A` `D` `W` `N` `M` `E` | Rectangle / ellipse, arrow, pen / highlighter, text, steps, mosaic / blur, spotlight, eraser |
-| `T` / `⇧T` / `Y` | Extract text (auto picks silent copy or side by side by area size; add `⌥` for the other mode) / math recognition / translate in place (add `⌥` for the side-by-side window) |
+| `T` / `⇧T` / `Y` | Extract text (auto picks silent copy or side by side by area size; add `⌥` for the other mode) / math recognition / translate a screenshot (in place by default, add `⌥` to switch to the other view) |
 | `L` / `V` | Scrolling capture / record area |
 | `Z` / `X` / `I` / `Tab` | Pixel ruler / copy coordinates / color picker / switch color format |
 
@@ -296,6 +312,16 @@ The app is not notarized by Apple yet, so macOS quarantines files downloaded in 
 <summary><strong>Do I need to grant Screen Recording and Accessibility again after updating?</strong></summary>
 
 Everyday use and restarts keep your permissions. If you rebuild from source often, run `bash scripts/setup-cert.sh` once to create a persistent local certificate; after that, `bash scripts/install.sh --rebuild` updates never need re-granting.
+
+</details>
+
+<a id="selection-button-help"></a>
+<details>
+<summary><strong>Why doesn’t the floating translate button appear in some apps or webpages?</strong></summary>
+
+1. Allow MSnip in macOS **System Settings › Privacy & Security › Accessibility**, then turn on **Show floating button on text selection** in **MSnip Settings › OCR & Translate**. [Settings screenshot](docs/msnip-settings-ocr-en.png)
+2. Drag across some text or double-click a word, then release the mouse. Try the gesture in TextEdit first, then on a webpage. [TextEdit recording](docs/showcase/selection-translate-en.webp) · [Chrome recording (Chinese UI)](docs/showcase/selection-translate-browser.webp)
+3. The button reads the selection through Accessibility and leaves the clipboard alone. Some apps allow copying but don’t expose their selection to Accessibility. With the text still selected, press `⌥X` to let MSnip briefly copy it and restore the clipboard if needed. MSnip skips password fields and password managers. For an image or scanned page, press `⌥D` and select the area to translate.
 
 </details>
 
