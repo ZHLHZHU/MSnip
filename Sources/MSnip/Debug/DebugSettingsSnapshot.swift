@@ -60,6 +60,7 @@ enum DebugSettingsSnapshot {
                 ocr.debugPrepareForAudit(withTranslation: true, sampleImage: ocrSample)
                 ocr.applyWindowTheme(dark: false)
                 writePNG(root, named: "\(suffix)-ocr-translate-light", to: outDir, background: ResultTheme.canvasBg)
+                accessibilityFailures += GeekAccessibility.audit(in: root)
                 ocr.applyWindowTheme(dark: true)
                 writePNG(root, named: "\(suffix)-ocr-translate-dark", to: outDir, background: ResultTheme.canvasBg)
             }
@@ -91,7 +92,7 @@ enum DebugSettingsSnapshot {
             let studio = renderCollageStudio(to: outDir, suffix: suffix); collageProbe = studio
             if let root = studio.window?.contentView { accessibilityFailures += GeekAccessibility.audit(in: root).map { "Collage: " + $0 } }
         }
-        renderPopovers(to: outDir, suffix: suffix)
+        accessibilityFailures += renderPopovers(to: outDir, suffix: suffix)
         let liveTextAligned = LiveTextAlignmentAudit.run(to: outDir)
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         let leaked = [("TranslationSettingsWindow", settingsProbe != nil), ("PermissionGuideController", guideProbe != nil),
@@ -305,7 +306,8 @@ enum DebugSettingsSnapshot {
 
     /// 设置里的三个弹窗：目标语种、添加服务 / 大模型预设、热键冲突体检（不探测注册热键，只读系统与运行中应用）
     @MainActor
-    private static func renderPopovers(to dir: URL, suffix: String) {
+    private static func renderPopovers(to dir: URL, suffix: String) -> [String] {
+        var failures: [String] = []
         suppressPopoverPresentation = true
         defer { suppressPopoverPresentation = false }
         let anchor = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
@@ -341,17 +343,28 @@ enum DebugSettingsSnapshot {
         )
         render(MSnipOptionPopover.shared.debugContentView, "option-compare")
 
+        var selectedIDs: [String] = []
         MSnipOptionPopover.shared.showSingleSelect(
             anchoredTo: anchor,
             dark: true,
             items: [
                 MSnipOptionItem(id: "apple", title: L("Apple 离线翻译"), subtitle: L("免费离线"), isSelected: true),
                 MSnipOptionItem(id: "llm", title: "DeepSeek Chat", subtitle: "LLM", isSelected: false),
-                MSnipOptionItem(id: "cloud", title: L("腾讯云翻译"), subtitle: L("云翻译"), isSelected: false)
+                MSnipOptionItem(id: "cloud", title: L("腾讯云翻译"), subtitle: L("云翻译"), isEnabled: false)
             ],
-            onSelect: { _, _ in }
+            onSelect: { _, item in selectedIDs.append(item.id) }
         )
         render(MSnipOptionPopover.shared.debugContentView, "option-single")
+        if let root = MSnipOptionPopover.shared.debugContentView, let table = allSubviews(of: root).compactMap({ $0 as? NSTableView }).first {
+            let rows = table.accessibilityChildren() as? [NSAccessibilityElement] ?? []
+            if rows.map({ $0.accessibilityLabel() }) != [L("Apple 离线翻译"), "DeepSeek Chat", L("腾讯云翻译")] {
+                failures.append("Popover: every AX row must have its visible title")
+            }
+            if rows.count != 3 || (rows[0].accessibilityValue() as? NSNumber)?.boolValue != true || rows[2].isAccessibilityEnabled() || rows[2].accessibilityPerformPress()
+                || !rows[1].accessibilityPerformPress() || selectedIDs != ["llm"] {
+                failures.append("Popover: AXPress must respect enabled state and choose the named row exactly once")
+            }
+        } else { failures.append("Popover: option table missing") }
         MSnipOptionPopover.shared.closeIfShown()
 
         ProviderAddAndPresetPopover.shared.showAddService(anchoredTo: anchor, onCreate: { _ in })
@@ -376,6 +389,7 @@ enum DebugSettingsSnapshot {
             conflicts.debugSelectTab(tab)
             render(conflicts.debugContentView, "hotkeys\(tab)")
         }
+        return failures
     }
 
     private static func allSubviews(of view: NSView) -> [NSView] {

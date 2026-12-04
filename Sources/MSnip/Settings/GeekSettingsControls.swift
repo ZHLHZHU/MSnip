@@ -286,6 +286,7 @@ final class GeekDropdownPill: NSView {
     var items: [String] = [] { didSet { syncTooltip(); needsDisplay = true } }
     var selectedIndex: Int = 0 { didSet { syncTooltip(); needsDisplay = true } }
     var customDisplayTitle: String? { didSet { syncTooltip(); needsDisplay = true } }
+    var helpText: String? { didSet { syncTooltip() } }
     var symbolName: String? { didSet { needsDisplay = true } }
     var onSelect: ((Int) -> Void)?
     var onCustomClick: ((NSView) -> Void)?
@@ -299,8 +300,7 @@ final class GeekDropdownPill: NSView {
         syncTooltip()
     }
     private func syncTooltip() {
-        let txt = customDisplayTitle ?? (items.indices.contains(selectedIndex) ? items[selectedIndex] : nil)
-        toolTip = txt
+        toolTip = helpText ?? customDisplayTitle ?? (items.indices.contains(selectedIndex) ? items[selectedIndex] : nil)
     }
     @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }

@@ -1450,7 +1450,8 @@
 "留白与圆角" = "Spacing";
 "无法打开快速查看" = "Couldn't open Quick Look";
 "原图大小" = "Image size";
-"原图大小：每页跟随图片大小；A4 / Letter：固定纸张，图片等比放入并居中，适合打印和提交" = "Image size: each page follows its image. A4 / Letter: fixed paper with the image scaled to fit and centered, ready to print or submit";
+"统一页宽" = "Uniform width";
+"统一页宽会缩放图片。原图大小按 1 像素对应 1 PDF 点分页，另加边距和页码。A4 / Letter 适合打印。" = "Uniform width scales the images. Image size uses one PDF point per pixel, plus margins and space for page numbers. Choose A4 or Letter for printing.";
 "方向" = "Orientation";
 "更多颜色" = "More Colors";
 "更多颜色：色盘、#HEX、渐变与吸色" = "More colors: color wheel, #HEX, gradients and eyedropper";

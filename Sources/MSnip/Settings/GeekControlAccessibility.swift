@@ -154,6 +154,12 @@ enum GeekAccessibility {
                 if seg.items.contains(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }) || (seg.accessibilityChildren()?.count ?? 0) != seg.items.count {
                     failures.append("\(place(seg)): every segment needs a readable title")
                 }
+                let children = seg.accessibilityChildren() as? [GeekSegmentAXItem] ?? []
+                if !children.allSatisfy({ $0.isAccessibilityEnabled() }) { failures.append("\(place(seg)): selectable segment reported disabled") }
+            case let button as OCRPillButton where !button.isHiddenOrHasHiddenAncestor:
+                if !button.isAccessibilityElement() || button.accessibilityRole() != .button || name(of: button) == nil {
+                    failures.append("OCR: button not exposed with a name: \(button.title)")
+                }
             case let box as GeekInputBox:
                 if name(of: box.field) == nil { failures.append("\(place(box)): text field has no label") }
             case is GeekButton, is GeekDropdownPill, is GeekToggleSwitch, is GeekHotKeyPill, is GeekProgressSlider, is GeekWindowCloseButton:
@@ -181,6 +187,13 @@ enum GeekAccessibility {
         button.keyDown(with: space); _ = button.accessibilityPerformPress()
         button.isEnabled = false; button.keyDown(with: space); _ = button.accessibilityPerformPress()
         if clicks != 2 { failures.append("Button: Space and VoiceOver press should click only while enabled (got \(clicks))") }
+
+        let copy = OCRPillButton(title: "Copy")
+        var copied = 0
+        copy.onClick = { copied += 1 }
+        let pressed = copy.accessibilityPerformPress()
+        copy.keyDown(with: space)
+        if !pressed || copied != 2 { failures.append("OCR: AXPress and Space should each activate once") }
 
         var toggled: [Bool] = []
         let toggle = GeekToggleSwitch(isOn: false); toggle.onToggle = { toggled.append($0) }
@@ -238,6 +251,29 @@ extension GeekButton {
     }
 }
 
+// MARK: - 识字与翻译结果按钮
+
+extension OCRPillButton {
+    override var acceptsFirstResponder: Bool { onClick != nil && GeekAccessibility.acceptsKeyboardFocus }
+    override var canBecomeKeyView: Bool { onClick != nil && GeekAccessibility.canBecomeKeyView(self) }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { GeekAccessibility.fillRoundedMask(bounds.insetBy(dx: 1, dy: 1), radius: 6) }
+    override func keyDown(with event: NSEvent) {
+        guard GeekAccessibility.isActivationKey(event) else { return super.keyDown(with: event) }
+        if !event.isARepeat { _ = activate() }
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? {
+        if let label = super.accessibilityLabel(), !label.isEmpty { return label }
+        return title.isEmpty ? toolTip : title
+    }
+    override func accessibilityHelp() -> String? { toolTip == accessibilityLabel() ? nil : toolTip }
+    override func isAccessibilityEnabled() -> Bool { onClick != nil }
+    override func accessibilityPerformPress() -> Bool { activate() }
+}
+
 // MARK: - 分段（单选组）
 
 /// 分段控件里的一段，旁白当作单选按钮读
@@ -257,11 +293,12 @@ final class GeekSegmentAXItem: NSAccessibilityElement {
         guard let owner, owner.items.indices.contains(index) else { return nil }
         return owner.items[index]
     }
+    override func isAccessibilityEnabled() -> Bool { owner?.items.indices.contains(index) == true }
     override func accessibilityValue() -> Any? { NSNumber(value: owner?.selectedIndex == index ? 1 : 0) }
     override func accessibilityParent() -> Any? { owner }
     override func accessibilityFrame() -> NSRect { owner?.screenFrame(ofSegment: index) ?? .zero }
     override func accessibilityPerformPress() -> Bool {
-        guard let owner else { return false }
+        guard isAccessibilityEnabled(), let owner else { return false }
         owner.selectSegment(index)
         return true
     }
@@ -294,6 +331,7 @@ extension GeekSegmentControl {
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .radioGroup }
+    override func isAccessibilityEnabled() -> Bool { !items.isEmpty }
     override func accessibilityChildren() -> [Any]? {
         if accessibilityItems.count != items.count {
             accessibilityItems = items.indices.map { GeekSegmentAXItem(owner: self, index: $0) }

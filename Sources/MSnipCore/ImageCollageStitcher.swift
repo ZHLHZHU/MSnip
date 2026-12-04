@@ -54,7 +54,7 @@ public struct CollageOptions: Equatable, Codable, Sendable {
     public var pdfPageNumber: CollagePDFPageNumberStyle
     /// 导出时的等比缩放倍数（0.25–2，nil 为 1×）。可选类型，旧配置里没有这个键也能正常读取
     public var exportScale: Double?
-    /// 多页 PDF 的纸张与方向（nil 为原图大小 / 自动）。可选类型，旧配置兼容
+    /// 多页 PDF 的纸张与方向（nil 为统一页宽 / 自动）。可选类型，旧配置兼容
     public var pdfPaper: CollagePDFPaper?
     public var pdfOrientation: CollagePDFOrientation?
 
@@ -90,15 +90,28 @@ public struct CollageOptions: Equatable, Codable, Sendable {
     }
 }
 
-/// 多页 PDF 的纸张：原图大小（每页随图片）或固定纸张
+/// 已发布配置的纸张值不能改：0 始终统一页宽，1、2 为 A4、Letter。
 public enum CollagePDFPaper: Int, CaseIterable, Codable, Sendable {
-    case original = 0, a4 = 1, letter = 2
-    /// 竖版纸张尺寸（点）；原图大小为 nil
+    case uniformWidth = 0, imageSize = 3, a4 = 1, letter = 2
+
+    @available(*, deprecated, renamed: "uniformWidth")
+    public static let original = Self.uniformWidth
+
+    /// 固定纸张的竖版尺寸（点）。
     public var portraitSize: CGSize? {
         switch self {
-        case .original: return nil
-        case .a4:       return CGSize(width: 595.28, height: 841.89)
-        case .letter:   return CGSize(width: 612, height: 792)
+        case .uniformWidth, .imageSize: return nil
+        case .a4: return CGSize(width: 595.28, height: 841.89)
+        case .letter: return CGSize(width: 612, height: 792)
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .uniformWidth: return L("统一页宽")
+        case .imageSize: return L("原图大小")
+        case .a4: return "A4"
+        case .letter: return "Letter"
         }
     }
 }
@@ -108,9 +121,39 @@ public enum CollagePDFOrientation: Int, CaseIterable, Codable, Sendable {
     case auto = 0, portrait = 1, landscape = 2
 }
 
-/// 固定纸张时每页的版面（导出与预览共用，保证所见即所得）。坐标为 PDF 的左下原点
-public enum CollagePDFPageLayout {
-    /// 这一页的纸张尺寸；原图大小返回 nil
+/// 导出和预览共用的实际纸张与图片矩形，PDF 左下原点、单位为点。
+public struct CollagePDFPageLayout {
+    public let pageSize: CGSize
+    public let imageRect: CGRect
+
+    public static func pages(for images: [CGImage], paper: CollagePDFPaper, orientation: CollagePDFOrientation,
+                             padPx: Int, pageNumber: CollagePDFPageNumberStyle) -> [Self] {
+        guard !images.isEmpty else { return [] }
+        let margin = CGFloat(max(0, padPx)) * 0.5
+        let footer: CGFloat = pageNumber == .none ? 0 : max(0, 18 - margin)
+        var uniformWidth: CGFloat = 0
+        if paper == .uniformWidth {
+            let widths = images.map { CGFloat($0.width) * 0.5 }.compactSorted()
+            uniformWidth = widths.count == 1 ? min(1200, max(320, widths[0])) : min(1120, max(595, widths[widths.count / 2]))
+        }
+        return images.map { image in
+            let pixels = CGSize(width: image.width, height: image.height)
+            if let fixed = paperSize(paper, orientation: orientation, imageSize: pixels) {
+                let points = CGSize(width: pixels.width * 0.5, height: pixels.height * 0.5)
+                return Self(pageSize: fixed, imageRect: imageRect(imageSize: points, page: fixed, margin: margin, footer: footer))
+            }
+            var size = pixels, contentHeight = pixels.height
+            if paper == .uniformWidth {
+                size = CGSize(width: uniformWidth, height: max(1, round(uniformWidth * pixels.height / pixels.width)))
+                contentHeight = max(120, size.height)
+            }
+            let page = CGSize(width: size.width + 2 * margin, height: contentHeight + 2 * margin + footer)
+            let origin = CGPoint(x: margin, y: margin + footer + round((contentHeight - size.height) * 0.5))
+            return Self(pageSize: page, imageRect: CGRect(origin: origin, size: size))
+        }
+    }
+
+    /// 固定纸张按方向返回尺寸，随图变化的版式返回 nil。
     public static func paperSize(_ paper: CollagePDFPaper, orientation: CollagePDFOrientation, imageSize: CGSize) -> CGSize? {
         guard let p = paper.portraitSize else { return nil }
         let landscape: Bool
@@ -204,7 +247,7 @@ public enum ImageCollageStitcher {
         watermark: CollageWatermarkStyle = .none,
         watermarkText: String = "",
         pageNumber: CollagePDFPageNumberStyle = .none,
-        paper: CollagePDFPaper = .original,
+        paper: CollagePDFPaper = .uniformWidth,
         orientation: CollagePDFOrientation = .auto,
         to url: URL
     ) -> Bool {
@@ -213,43 +256,19 @@ public enum ImageCollageStitcher {
         var initialBox = CGRect(x: 0, y: 0, width: 612, height: 792)
         guard let pdf = CGContext(url as CFURL, mediaBox: &initialBox, nil) else { return false }
 
-        let padPt = CGFloat(max(0, padPx)) * 0.5
-        let footerExtra: CGFloat = (pageNumber == .none) ? 0 : max(0, 18 - padPt)
         let effectiveBg: CollageBackgroundStyle = (background == .transparent) ? .white : background
         let isDark: Bool = (effectiveBg == .gradient)
             ? gradientPreset.isDarkVisual
             : ((customBackgroundColor ?? effectiveBg.rgbaColor)?.relativeLuminance ?? 1.0) < 0.42
 
-        // 统一按中位页宽归一化各页视觉宽度（595..1120pt），彻底消除 1x/2x/手机原图混排时 PDF 页宽忽大忽小
-        let sortedRawW = valid.map { CGFloat($0.width) * 0.5 }.compactSorted()
-        let uniformImgW = min(1120.0, max(595.0, sortedRawW[sortedRawW.count / 2]))
-        for (idx, img) in valid.enumerated() {
-            let pixelSize = CGSize(width: img.width, height: img.height)
-            if let paperSize = CollagePDFPageLayout.paperSize(paper, orientation: orientation, imageSize: pixelSize) {
-                var pageBox = CGRect(origin: .zero, size: paperSize)
-                let boxData = Data(bytes: &pageBox, count: MemoryLayout<CGRect>.size) as CFData
-                pdf.beginPDFPage([kCGPDFContextMediaBox: boxData] as CFDictionary)
-                CollageOverlaysRenderer.drawBackground(style: effectiveBg, customColor: customBackgroundColor, gradientPreset: gradientPreset, in: pageBox, ctx: pdf)
-                pdf.interpolationQuality = .high
-                // 像素按 Retina 截图的 2 倍折算成点，再按纸张大小等比放入
-                let rect = CollagePDFPageLayout.imageRect(imageSize: CGSize(width: pixelSize.width * 0.5, height: pixelSize.height * 0.5),
-                                                          page: paperSize, margin: padPt, footer: footerExtra)
-                pdf.draw(img, in: rect)
-                CollageOverlaysRenderer.drawPDFPageNumber(index: idx, total: valid.count, style: pageNumber, pageRect: pageBox, isDarkBg: isDark, ctx: pdf)
-                CollageOverlaysRenderer.drawWatermark(text: watermarkText, style: watermark, canvasRect: pageBox, isDarkBg: isDark, ctx: pdf)
-                pdf.endPDFPage()
-                continue
-            }
-            let imgW = valid.count > 1 ? uniformImgW : min(1200.0, max(320.0, CGFloat(img.width) * 0.5))
-            let drawH = max(1.0, round(imgW * CGFloat(img.height) / max(1.0, CGFloat(img.width))))
-            let pageContentH = max(120.0, drawH)
-            let drawY = padPt + footerExtra + round((pageContentH - drawH) * 0.5)
-            var pageBox = CGRect(x: 0, y: 0, width: imgW + padPt * 2, height: pageContentH + padPt * 2 + footerExtra)
+        let pages = CollagePDFPageLayout.pages(for: valid, paper: paper, orientation: orientation, padPx: padPx, pageNumber: pageNumber)
+        for (idx, page) in pages.enumerated() {
+            var pageBox = CGRect(origin: .zero, size: page.pageSize)
             let boxData = Data(bytes: &pageBox, count: MemoryLayout<CGRect>.size) as CFData
             pdf.beginPDFPage([kCGPDFContextMediaBox: boxData] as CFDictionary)
             CollageOverlaysRenderer.drawBackground(style: effectiveBg, customColor: customBackgroundColor, gradientPreset: gradientPreset, in: pageBox, ctx: pdf)
             pdf.interpolationQuality = .high
-            pdf.draw(img, in: CGRect(x: padPt, y: drawY, width: imgW, height: drawH))
+            pdf.draw(valid[idx], in: page.imageRect)
             CollageOverlaysRenderer.drawPDFPageNumber(index: idx, total: valid.count, style: pageNumber, pageRect: pageBox, isDarkBg: isDark, ctx: pdf)
             CollageOverlaysRenderer.drawWatermark(text: watermarkText, style: watermark, canvasRect: pageBox, isDarkBg: isDark, ctx: pdf)
             pdf.endPDFPage()

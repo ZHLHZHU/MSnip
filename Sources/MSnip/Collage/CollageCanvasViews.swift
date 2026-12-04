@@ -17,16 +17,14 @@ struct CollageSourceItem {
 final class CollagePreviewCanvasView: NSView {
     var isPDFMode: Bool = false { didSet { if oldValue != isPDFMode { hoveredPDFIdx = nil; isHoveringCollage = false; hoveredEditPill = false; hoveredZoomPill = false; needsDisplay = true } } }
     var previewImage: CGImage? { didSet { needsDisplay = true } }
-    var pdfPadPx: Int = 32 { didSet { if isPDFMode && oldValue != pdfPadPx { needsDisplay = true } } }
-    var pdfPageItems: [CollageSourceItem] = [] { didSet { if isPDFMode { needsDisplay = true } } }
+    /// 在素材与选项变更时算好版面。鼠标悬停重绘只需要缩略图和对应的页面矩形。
+    var pdfPages: [(thumbnail: NSImage, layout: CollagePDFPageLayout)] = [] { didSet { if isPDFMode { needsDisplay = true } } }
     var pdfBgStyle: CollageBackgroundStyle = .white { didSet { if isPDFMode { needsDisplay = true } } }
     var pdfCustomBgColor: RGBAColor? { didSet { if isPDFMode { needsDisplay = true } } }
     var pdfGradientPreset: CollageGradientPreset = .aurora { didSet { if isPDFMode { needsDisplay = true } } }
     var pdfPageNumStyle: CollagePDFPageNumberStyle = .chinese { didSet { if isPDFMode { needsDisplay = true } } }
     var pdfWatermarkStyle: CollageWatermarkStyle = .none { didSet { if isPDFMode { needsDisplay = true } } }
     var pdfWatermarkText: String = "" { didSet { if isPDFMode { needsDisplay = true } } }
-    var pdfPaper: CollagePDFPaper = .original { didSet { if isPDFMode && oldValue != pdfPaper { needsDisplay = true } } }
-    var pdfOrientation: CollagePDFOrientation = .auto { didSet { if isPDFMode && oldValue != pdfOrientation { needsDisplay = true } } }
     var showsCheckerboard: Bool = false { didSet { if oldValue != showsCheckerboard { needsDisplay = true } } }
     var onDropImageURLs: (([URL]) -> Void)?
     var onDropImages: (([CGImage]) -> Void)?
@@ -60,7 +58,7 @@ final class CollagePreviewCanvasView: NSView {
     }
 
     override func resetCursorRects() {
-        if (!isPDFMode && previewImage != nil) || (isPDFMode && !pdfPageItems.isEmpty) {
+        if (!isPDFMode && previewImage != nil) || (isPDFMode && !pdfPages.isEmpty) {
             addCursorRect(bounds, cursor: .pointingHand)
         }
     }
@@ -246,9 +244,9 @@ final class CollagePreviewCanvasView: NSView {
     }
 
     private func drawPDFPagesPreview(in ctx: CGContext, isDark: Bool) {
-        guard !pdfPageItems.isEmpty else { drawEmptyHint(in: ctx); return }
+        guard !pdfPages.isEmpty else { drawEmptyHint(in: ctx); return }
         let area = bounds.insetBy(dx: 10, dy: 10)
-        let maxShown = min(pdfPageItems.count, 8)
+        let maxShown = min(pdfPages.count, 8)
         let cols = min(maxShown, maxShown <= 2 ? maxShown : (maxShown <= 4 ? 2 : 4))
         let rows = (maxShown + cols - 1) / cols
         let gap: CGFloat = 12
@@ -264,18 +262,12 @@ final class CollagePreviewCanvasView: NSView {
         for idx in 0..<maxShown {
             let r = idx / cols, c = idx % cols
             let cell = CGRect(x: startX + CGFloat(c) * (cellW + gap), y: startY + CGFloat(r) * (cellH + gap), width: cellW, height: cellH)
-            // 固定纸张时卡片按纸张比例缩进格子，图片位置用与导出相同的版面计算（所见即所得）
-            let src = pdfPageItems[idx].cgImage
-            let pointSize = CGSize(width: CGFloat(src.width) * 0.5, height: CGFloat(src.height) * 0.5)
-            var card = cell, paperImageRect: CGRect?
-            if let paper = CollagePDFPageLayout.paperSize(pdfPaper, orientation: pdfOrientation, imageSize: pointSize) {
-                let k = min(cell.width / paper.width, cell.height / paper.height)
-                card = CGRect(x: round(cell.midX - paper.width * k * 0.5), y: round(cell.midY - paper.height * k * 0.5), width: paper.width * k, height: paper.height * k)
-                let padPt = CGFloat(max(0, pdfPadPx)) * 0.5
-                let footer: CGFloat = pdfPageNumStyle == .none ? 0 : max(0, 18 - padPt)
-                let ir = CollagePDFPageLayout.imageRect(imageSize: pointSize, page: paper, margin: padPt, footer: footer)
-                paperImageRect = CGRect(x: card.minX + ir.minX * k, y: card.minY + (paper.height - ir.maxY) * k, width: ir.width * k, height: ir.height * k)
-            }
+            let page = pdfPages[idx].layout, paper = page.pageSize
+            let k = min(cell.width / paper.width, cell.height / paper.height)
+            let card = CGRect(x: round(cell.midX - paper.width * k * 0.5), y: round(cell.midY - paper.height * k * 0.5),
+                              width: paper.width * k, height: paper.height * k)
+            let ir = page.imageRect
+            let imageRect = CGRect(x: card.minX + ir.minX * k, y: card.minY + (paper.height - ir.maxY) * k, width: ir.width * k, height: ir.height * k)
             lastPDFPageRects.append((idx, card))
             let isHov = (hoveredPDFIdx == idx)
             let p = CGPath(roundedRect: card, cornerWidth: 7, cornerHeight: 7, transform: nil)
@@ -294,19 +286,10 @@ final class CollagePreviewCanvasView: NSView {
             ctx.setLineWidth(isHov ? 1.5 : 0.8); ctx.addPath(p); ctx.strokePath()
             ctx.restoreGState()
 
-            let img = pdfPageItems[idx].thumbnail
-            if let rect = paperImageRect {
-                img.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
-            } else {
-                let padInset = min(min(card.width, card.height) * 0.28, round(2.0 + CGFloat(max(0, pdfPadPx)) * 0.20))
-                let media = card.insetBy(dx: padInset, dy: padInset)
-                let mediaTop = CGRect(x: media.minX, y: media.minY, width: media.width, height: max(20, media.height - (pdfPageNumStyle != .none ? 15 : 0)))
-                let sc = min(mediaTop.width / max(1, img.size.width), mediaTop.height / max(1, img.size.height))
-                let dw = img.size.width * sc, dh = img.size.height * sc
-                img.draw(in: NSRect(x: mediaTop.midX - dw * 0.5, y: mediaTop.midY - dh * 0.5, width: dw, height: dh), from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
-            }
+            let img = pdfPages[idx].thumbnail
+            img.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
 
-            if let label = pdfPageNumStyle.label(index: idx, total: pdfPageItems.count) {
+            if let label = pdfPageNumStyle.label(index: idx, total: pdfPages.count) {
                 let footerColor = pageIsDark ? NSColor(white: 0.92, alpha: 0.88) : NSColor(white: 0.36, alpha: 1)
                 GeekTheme.drawText(label, in: CGRect(x: card.minX + 6, y: card.maxY - 17, width: card.width - 12, height: 13), font: .monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold), color: footerColor, align: .center)
             }
@@ -317,8 +300,8 @@ final class CollagePreviewCanvasView: NSView {
             }
             if isHov { drawZoomHintPill(in: ctx, anchorRect: card) }
         }
-        if pdfPageItems.count > maxShown {
-            let extra = pdfPageItems.count - maxShown
+        if pdfPages.count > maxShown {
+            let extra = pdfPages.count - maxShown
             let pill = CGRect(x: bounds.width - 148, y: bounds.height - 28, width: 138, height: 20)
             let pp = CGPath(roundedRect: pill, cornerWidth: 10, cornerHeight: 10, transform: nil)
             ctx.saveGState()
@@ -557,12 +540,12 @@ extension CollageStudioController {
         let showCols = (!isPDF && options.layout == .grid)
         let showWMInput = (options.watermark != .none)
         let showSliders = !isPDF && showsSpacingSliders
-        let hasPaper = isPDF && (options.pdfPaper ?? .original) != .original
+        let hasPaper = isPDF && options.pdfPaper?.portraitSize != nil
         [layoutHeader, layoutSeg, alignLabel, alignSeg, aspectLabel, aspectSeg, div1, presetBar, shadowPill, badgeSeg, div3,
          exportSection, exportCaption, exportScaleRow, exportQuickBar, resetStyleBtn].forEach { $0?.isHidden = isPDF }
         [gapRow, radiusRow].forEach { $0?.isHidden = !showSliders }
         padRow?.isHidden = !(showSliders || isPDF)
-        [paperLabel, paperSeg].forEach { $0?.isHidden = !isPDF }
+        [paperLabel, paperPill].forEach { $0?.isHidden = !isPDF }
         [orientationLabel, orientationSeg].forEach { $0?.isHidden = !hasPaper }
         colsSeg?.isHidden = !showCols; pdfPageNumSeg?.isHidden = !isPDF; pdfHintLabel?.isHidden = !isPDF
         watermarkBox?.isHidden = !showWMInput
@@ -667,7 +650,7 @@ extension CollageStudioController {
             } else {
                 // 页面：纸张、方向（固定纸张时才有）、边距、底色
                 section(styleSection, &cy)
-                row(paperLabel, paperSeg, &cy, height: 23)
+                row(paperLabel, paperPill, &cy, height: 23)
                 if hasPaper { row(orientationLabel, orientationSeg, &cy, height: 23) }
                 full(padRow, &cy, height: 22)
                 fillRow(&cy, withShadow: false)

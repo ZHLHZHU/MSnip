@@ -53,6 +53,7 @@ public final class BidirectionalScrollStitcher: @unchecked Sendable {
     private let maxOutputPixels: Int
     /// 最近的追加发生在哪一边（相邻相同的合并为一项），撤回时先撤最近的一边
     private var appendSides: [Side] = []
+    private var trackingSide: Side = .main
     private var limitReached = false
     private var lastWindowStart = 0
 
@@ -82,7 +83,7 @@ public final class BidirectionalScrollStitcher: @unchecked Sendable {
 
     public func reset(axis: ScrollStitchAxis) {
         lock.lock(); defer { lock.unlock() }
-        main.reset(axis: axis); head.reset(axis: axis)
+        main.reset(axis: axis); head.reset(axis: axis); trackingSide = .main
         appendSides.removeAll(); limitReached = false; lastWindowStart = 0
     }
 
@@ -102,41 +103,38 @@ public final class BidirectionalScrollStitcher: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if limitReached { return .reachedHeightLimit }
         let before = combinedLength
-        let m = main.ingest(frame: frame)
-        if case .initialized = m {
-            // 首帧（或还没滚动时选区尺寸变了）：反向拼接器从同一帧开始
-            head.reset(axis: main.axis)
-            _ = head.ingest(frame: frame)
+        let primary = trackingSide == .main ? main : head
+        let other = trackingSide == .main ? head : main
+        var result = primary.ingest(frame: frame, bidirectional: true)
+        if case .initialized = result {
+            other.reset(axis: primary.axis)
+            _ = other.ingest(frame: frame, bidirectional: true)
             appendSides.removeAll()
-            return m
+            return result
         }
-        // 只在画面靠近开始位置、或越过它往上跟丢时喂给反向拼接器：远处的重复内容不会被它误接到开头，也省一半计算
-        let track = main.viewTracking
-        let nearStart = track.top.map { $0 < main.frameHeightPx } ?? false
-        let h: StepResult? = (track.lostGoingBack || nearStart) ? head.ingest(frame: frame) : nil
-
-        let mainAppended = Self.isAppend(m), headAppended = h.map(Self.isAppend) ?? false
-        if mainAppended { noteAppend(.main) }
-        if headAppended { noteAppend(.head) }
+        // 起点把长图分成两个半区。已定位在当前这边时，只允许这边拼接；否则另一边可能把
+        // 相似的编号行认成反向滚动，把已经向下接好的帧又接到开头。折返越过起点时才换边。
+        let track = primary.viewTracking
+        let pastStart = track.top.map { $0 < 0 } ?? track.lostGoingBack
+        if pastStart || (track.top == nil && !primary.hasScrolled && !other.hasScrolled) {
+            if let top = track.top { other.observeOppositeView(at: top) }
+            let candidate = other.ingest(frame: frame, bidirectional: true)
+            if let top = other.viewTracking.top, top >= 0 {
+                trackingSide = trackingSide == .main ? .head : .main
+                result = candidate
+                primary.observeOppositeView(at: top)
+            }
+        } else if let top = track.top {
+            other.observeOppositeView(at: top)
+        }
         let total = combinedLength
-        if m == .reachedHeightLimit || h == .reachedHeightLimit || total >= lengthLimit {
+        if case .appended = result { noteAppend(trackingSide) }
+        if result == .reachedHeightLimit || total >= lengthLimit {
             limitReached = true
             return .reachedHeightLimit
         }
-        if mainAppended || headAppended { return .appended(addedPx: max(0, total - before), totalHeightPx: total) }
-        switch m {
-        case .lostWhileScrollingBack, .mismatchLostOverlap:
-            // 越过开始位置往上滚时正向拼接器跟丢是正常的，反向拼接器认得出就继续；两边都对不上才是滚得太快
-            if let h, h == .unchanged || h == .scrolledBackward { return h }
-            return .mismatchLostOverlap
-        default:
-            return m
-        }
-    }
-
-    private static func isAppend(_ r: StepResult) -> Bool {
-        if case .appended = r { return true }
-        return false
+        if case .appended = result { return .appended(addedPx: max(0, total - before), totalHeightPx: total) }
+        return result == .lostWhileScrollingBack ? .mismatchLostOverlap : result
     }
 
     private func noteAppend(_ side: Side) {
@@ -225,9 +223,8 @@ public final class BidirectionalScrollStitcher: @unchecked Sendable {
         let t = hl.map { min(h - 1, max($0.lockedBottom, ml.lockedTop)) } ?? 0
         let total = prepend + ml.height
 
-        // 当前画面：正向拼接器认得出就用它，否则用反向拼接器的位置（翻正后换算）
-        var viewStart: Int?
-        if let top = ml.viewTop { viewStart = top + prepend } else if let hl, let top = hl.viewTop { viewStart = prepend - top }
+        // 另一边可能停在很久以前的位置，定位框只跟随当前跟踪的一边。
+        var viewStart = trackingSide == .main ? ml.viewTop.map { prepend + $0 } : hl?.viewTop.map { prepend - $0 }
         viewStart = viewStart.map { min(max(0, $0), max(0, total - h)) }
 
         let scale = CGFloat(crossPx) / CGFloat(max(1, width))

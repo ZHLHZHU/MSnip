@@ -590,9 +590,13 @@ final class OCRPillButton: NSView {
         FloatingTooltipHUD.hide(for: self)
     }
 
-    override func mouseDown(with event: NSEvent) {
+    override func mouseDown(with event: NSEvent) { _ = activate() }
+
+    func activate() -> Bool {
+        guard let onClick, !isHiddenOrHasHiddenAncestor else { return false }
         FloatingTooltipHUD.hide(for: self)
-        onClick?()
+        onClick()
+        return true
     }
 
     override func viewDidMoveToWindow() {

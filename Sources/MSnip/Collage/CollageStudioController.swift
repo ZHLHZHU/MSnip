@@ -55,7 +55,8 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
     var showsSpacingSliders: Bool { customSpacingExpanded || Self.presets.firstIndex(where: matchesPreset) == nil }
     /// PDF 的纸张与方向
     var paperLabel, orientationLabel: NSTextField?
-    var paperSeg, orientationSeg: GeekSegmentControl?
+    var paperPill: GeekDropdownPill?
+    var orientationSeg: GeekSegmentControl?
     var resetStyleBtn: GeekButton?
     /// 侧栏设置区放在可滚动的容器里，窗口缩小时滚动，底部的复制 / 保存按钮始终固定
     var inspectorScroll: NSScrollView?
@@ -112,7 +113,7 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         renderSeq &+= 1; isRenderingPreview = false; hasPendingPreviewRender = false; dragTargetIndex = nil
         colorPopover.closeIfShown(); inlineEditor.dismissInline(); quickLook.close()
         resetCollageEdits(); clearDiscardedBackup(); items.removeAll()
-        canvasView?.previewImage = nil; canvasView?.pdfPageItems = []
+        canvasView?.previewImage = nil; canvasView?.pdfPages = []
         stripDocView?.subviews.forEach { $0.removeFromSuperview() }
         onWindowClosed?()
     }
@@ -282,13 +283,14 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
             self?.options.badge = CollageBadgeStyle(rawValue: idx) ?? .none; self?.invalidateCollageEditsAndRender()
         }
         let ppLbl = addLbl(in: iBody, L("纸张"))
-        let ppSeg = addSeg(
-            [L("原图大小"), "A4", "Letter"],
-            tip: L("原图大小：每页跟随图片大小；A4 / Letter：固定纸张，图片等比放入并居中，适合打印和提交")
-        ) { [weak self] idx in
+        let paperPill = GeekDropdownPill(items: CollagePDFPaper.allCases.map(\.title))
+        paperPill.helpText = L("统一页宽会缩放图片。原图大小按 1 像素对应 1 PDF 点分页，另加边距和页码。A4 / Letter 适合打印。")
+        paperPill.setAccessibilityLabel(L("纸张"))
+        iBody.addSubview(paperPill)
+        paperPill.onSelect = { [weak self] idx in
             guard let self else { return }
-            let paper = CollagePDFPaper(rawValue: idx) ?? .original
-            self.options.pdfPaper = paper == .original ? nil : paper
+            let paper = CollagePDFPaper.allCases[idx]
+            self.options.pdfPaper = paper == .uniformWidth ? nil : paper
             self.layoutUI(); self.schedulePreviewRender()
         }
         let orLbl = addLbl(in: iBody, L("方向"))
@@ -345,7 +347,7 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         addClipBtn = cBtn; addRecentBtn = rBtn; clearBtn = clrBtn; inspectorCard = iCard
         layoutSeg = lSeg; colsSeg = cSeg; div1 = d1; presetBar = pBar
         gapRow = gRow; padRow = pRow; radiusRow = rdRow; shadowPill = shPill; div2 = d2; customFillBtn = cFill
-        paperLabel = ppLbl; paperSeg = ppSeg; orientationLabel = orLbl; orientationSeg = orSeg
+        paperLabel = ppLbl; self.paperPill = paperPill; orientationLabel = orLbl; orientationSeg = orSeg
         alignLabel = alLbl; alignSeg = alSeg; aspectLabel = asLbl; aspectSeg = asSeg; div3 = d3
         badgeLabel = bLbl; badgeSeg = bSeg; pdfPageNumSeg = pnSeg; watermarkLabel = wLbl; watermarkSeg = wSeg
         watermarkField = wmField; watermarkBox = wmBox; pdfHintLabel = pdfHint; divExport = dExp
@@ -486,7 +488,7 @@ extension CollageStudioController {
         if let lIdx = CollageLayoutMode.allCases.firstIndex(of: options.layout) { layoutSeg?.selectedIndex = lIdx }
         colsSeg?.selectedIndex = min(2, max(0, options.gridColumns - 2))
         gapRow?.intValue = options.gapPx; padRow?.intValue = options.padPx; radiusRow?.intValue = Int(options.cornerRadiusPx)
-        paperSeg?.selectedIndex = (options.pdfPaper ?? .original).rawValue
+        paperPill?.selectedIndex = CollagePDFPaper.allCases.firstIndex(of: options.pdfPaper ?? .uniformWidth) ?? 0
         orientationSeg?.selectedIndex = (options.pdfOrientation ?? .auto).rawValue
         shadowPill?.isOn = options.cardShadow
         alignSeg?.selectedIndex = options.scaleAlignment.rawValue; aspectSeg?.selectedIndex = options.aspectPreset.rawValue
@@ -678,7 +680,7 @@ extension CollageStudioController {
             let ok = await Task.detached(priority: .userInitiated) {
                 ImageCollageStitcher.exportMultiPagePDF(images: imgs, padPx: opts.padPx, background: bg, customBackgroundColor: opts.customBackgroundColor,
                                                         gradientPreset: opts.gradientPreset, watermark: opts.watermark, watermarkText: opts.watermarkText, pageNumber: opts.pdfPageNumber,
-                                                        paper: opts.pdfPaper ?? .original, orientation: opts.pdfOrientation ?? .auto, to: url)
+                                                        paper: opts.pdfPaper ?? .uniformWidth, orientation: opts.pdfOrientation ?? .auto, to: url)
             }.value
             if ok {
                 ToastHUD.show(message: L("✓ 已合并导出 %@ 页 PDF 文档", imgs.count), subtitle: url.lastPathComponent,
@@ -696,18 +698,20 @@ extension CollageStudioController {
         renderSeq &+= 1; let isPDF = (studioMode == .pdfMerge)
         onOptionsChanged?(options)
         canvasView?.isPDFMode = isPDF
-        canvasView?.pdfPadPx = options.padPx
         canvasView?.pdfBgStyle = options.background == .transparent ? .white : options.background
         canvasView?.pdfCustomBgColor = options.customBackgroundColor; canvasView?.pdfGradientPreset = options.gradientPreset
-        canvasView?.pdfPageItems = items; canvasView?.pdfPageNumStyle = options.pdfPageNumber
+        canvasView?.pdfPageNumStyle = options.pdfPageNumber
         canvasView?.pdfWatermarkStyle = options.watermark; canvasView?.pdfWatermarkText = options.watermarkText
-        canvasView?.pdfPaper = options.pdfPaper ?? .original; canvasView?.pdfOrientation = options.pdfOrientation ?? .auto
         canvasView?.showsCheckerboard = (options.background == .transparent)
         if isPDF {
+            let layouts = CollagePDFPageLayout.pages(for: items.map(\.cgImage), paper: options.pdfPaper ?? .uniformWidth,
+                                                     orientation: options.pdfOrientation ?? .auto, padPx: options.padPx, pageNumber: options.pdfPageNumber)
+            canvasView?.pdfPages = zip(items, layouts).map { ($0.thumbnail, $1) }
             hasPendingPreviewRender = false
             metaPill?.text = items.isEmpty ? "" : L("共 %@ 页 · 原图无损", items.count)
             layoutTopBarMeta(); return
         }
+        canvasView?.pdfPages = []
         if let edited = editedCollageOverride {
             hasPendingPreviewRender = false
             canvasView?.previewImage = edited

@@ -18,16 +18,34 @@ final class OptionSearchGlyph: NSView {
 }
 
 final class OptionPopoverTableView: NSTableView {
-    var onRowClicked: ((Int) -> Void)?
+    var onRowClicked: ((Int) -> Bool)?
     var onMoveHighlight: ((Int) -> Void)?
     var onConfirmHighlight: (() -> Void)?
     var onCancel: (() -> Void)?
+
+    var multiSelect = false
+    var options: [MSnipOptionItem] = [] { didSet { choices = nil } }
+    private var choices: [OptionAXChoice]?
+
+    // NSTableView 的 AXRow 是 AppKit 生成的代理，不会转发行视图的标签与按下动作。
+    // 直接把逻辑选项暴露为单选 / 复选按钮；只在辅助工具请求时生成，无需实例化屏幕外的行视图。
+    override func accessibilityRole() -> NSAccessibility.Role? { multiSelect ? .list : .radioGroup }
+    override func accessibilityChildren() -> [Any]? {
+        if choices == nil { choices = options.indices.map { OptionAXChoice(table: self, row: $0) } }
+        return choices
+    }
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        guard let window else { return self }
+        let row = row(at: convert(window.convertPoint(fromScreen: point), from: nil))
+        guard options.indices.contains(row) else { return self }
+        return accessibilityChildren()?[row]
+    }
 
     override var acceptsFirstResponder: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         let r = row(at: convert(event.locationInWindow, from: nil))
-        if r >= 0 { onRowClicked?(r) }
+        if r >= 0 { _ = onRowClicked?(r) }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -39,6 +57,33 @@ final class OptionPopoverTableView: NSTableView {
         default: super.keyDown(with: event)
         }
     }
+}
+
+private final class OptionAXChoice: NSAccessibilityElement {
+    private weak var table: OptionPopoverTableView?
+    private let row: Int
+    private let id: String
+
+    init(table: OptionPopoverTableView, row: Int) {
+        self.table = table; self.row = row; id = table.options[row].id
+        super.init()
+    }
+    private var item: MSnipOptionItem? {
+        guard let table, table.options.indices.contains(row), table.options[row].id == id else { return nil }
+        return table.options[row]
+    }
+    override func isAccessibilityElement() -> Bool { item != nil }
+    override func accessibilityParent() -> Any? { table }
+    override func accessibilityRole() -> NSAccessibility.Role? { table?.multiSelect == true ? .checkBox : .radioButton }
+    override func accessibilityLabel() -> String? { item?.title }
+    override func accessibilityHelp() -> String? { item?.subtitle }
+    override func isAccessibilityEnabled() -> Bool { item?.isEnabled == true }
+    override func accessibilityValue() -> Any? { NSNumber(value: item?.isSelected == true) }
+    override func accessibilityFrame() -> NSRect {
+        guard item != nil, let table, let window = table.window else { return .zero }
+        return window.convertToScreen(table.convert(table.rect(ofRow: row), to: nil))
+    }
+    override func accessibilityPerformPress() -> Bool { isAccessibilityEnabled() && table?.onRowClicked?(row) == true }
 }
 
 final class OptionRowView: NSView {

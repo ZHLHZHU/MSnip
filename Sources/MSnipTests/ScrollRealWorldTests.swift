@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 import MSnipCore
 
@@ -399,7 +400,40 @@ private func testSparsePageFastStep() {
     check(down == nil, "留白页往下快滚一帧约四分之一屏，不能重复或丢掉内容：\(down ?? "")")
 }
 
+/// 文本编辑里 1× 的编号校验表：行高相同，多数文字相同，唯有编号、颜色和校验码不同。
+private func testNumberedTextSheet() {
+    let page = ScrollTestRaster(width: 284, height: 159 * 17, background: CGColor(gray: 0.12, alpha: 1)) { ctx in
+        let colors = ["Indigo", "Quartz", "Jade", "Cobalt", "Amber"]
+        let attributes: [NSAttributedString.Key: Any] = [
+            .init(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 14, nil),
+            .init(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)
+        ]
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        for i in 1...159 {
+            let text = String(format: "Line %03d - %@ - marker %05d", i, colors[(i - 1) % colors.count], i * 3817 % 10000)
+            ctx.textPosition = CGPoint(x: 2, y: (i - 1) * 17 + 13)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes)), ctx)
+        }
+    }
+    let vp = ScrollTestViewport(page: page, height: 436)
+    let down = [0, 82, 164, 246, 350, 451]
+    let fullPage = down + Array(stride(from: 550, to: vp.maxOffset, by: 99)) + [vp.maxOffset]
+    let result = stitchMismatchRows(vp, offsets: fullPage, bidirectional: true)
+    check(result.body == 0 && result.zone == 0, "编号文档只向下滚时第 001 至 159 行必须逐像素连续：\(describe(result))")
+    let up = down.map { 800 - $0 }
+    let turn = stitchMismatchRows(vp, offsets: up + up.dropLast().reversed() + down.map { 800 + $0 }, bidirectional: true)
+    check(turn.body == 0 && turn.zone == 0, "编号文档折返越过起点时，页首与页尾都只能拼一次：\(describe(turn))")
+    let fastUp = stitchMismatchRows(vp, offsets: [900, 654, 408, 654, 900, 1146], bidirectional: true)
+    check(fastUp.body == 0 && fastUp.zone == 0, "从起点一帧上滚超过半屏的编号文档也要认对方向：\(describe(fastUp))")
+    for step in [200, 260, 300] {
+        let offsets = [0, step, -step, -2 * step, -step, step].map { 1000 + $0 }
+        let jump = stitchMismatchRows(vp, offsets: offsets, bidirectional: true)
+        check(jump.body == 0 && jump.zone == 0, "编号文档快速折返（步长 \(step) px）应在起点换边，回到已截视口不能多拼：\(describe(jump))")
+    }
+}
+
 func testScrollStitcherRealWorldPages() {
+    testNumberedTextSheet()
     testRepeatingSettingsList()
     testSparsePageWithBars()
     testDarkChatUnderLightBar()

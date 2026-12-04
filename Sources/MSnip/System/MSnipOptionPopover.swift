@@ -394,7 +394,11 @@ final class MSnipOptionPopover: NSObject, NSPopoverDelegate, NSTableViewDataSour
         tv.addTableColumn(col)
         tv.dataSource = self
         tv.delegate = self
-        tv.onRowClicked = { [weak self] row in self?.activateRow(at: row) }
+        tv.multiSelect = isMultiSelect
+        tv.onRowClicked = { [weak self, weak tv] row in
+            guard let self, let tv, self.tableView === tv else { return false }
+            return self.activateRow(at: row)
+        }
         tv.onMoveHighlight = { [weak self] delta in self?.moveHighlight(by: delta) }
         tv.onConfirmHighlight = { [weak self] in self?.confirmHighlightedRow() }
         tv.onCancel = { [weak self] in self?.closeIfShown() }
@@ -449,7 +453,9 @@ final class MSnipOptionPopover: NSObject, NSPopoverDelegate, NSTableViewDataSour
             }
         }
         updateHeaderBadge()
+        tableView?.options = filteredIndices.map { allItems[$0] }
         tableView?.reloadData()
+        if let tableView { NSAccessibility.post(element: tableView, notification: .layoutChanged) }
     }
 
     private func updateHeaderBadge() {
@@ -472,12 +478,13 @@ final class MSnipOptionPopover: NSObject, NSPopoverDelegate, NSTableViewDataSour
 
     // MARK: - 交互与键盘导航
 
-    private func activateRow(at row: Int) {
-        guard filteredIndices.indices.contains(row) else { return }
+    @discardableResult
+    private func activateRow(at row: Int) -> Bool {
+        guard !isClosing, filteredIndices.indices.contains(row) else { return false }
         let origIdx = filteredIndices[row]
-        guard allItems.indices.contains(origIdx) else { return }
+        guard allItems.indices.contains(origIdx) else { return false }
         let item = allItems[origIdx]
-        guard item.isEnabled else { return }
+        guard item.isEnabled else { return false }
 
         if isMultiSelect {
             onToggleMulti?(origIdx, item)
@@ -494,6 +501,7 @@ final class MSnipOptionPopover: NSObject, NSPopoverDelegate, NSTableViewDataSour
             closeImmediately()
             callback?(origIdx, item)
         }
+        return true
     }
 
     private func triggerFooterAction() {

@@ -24,7 +24,8 @@ enum ScrollOverlapVerifier {
         width w: Int,
         height h: Int,
         lockedTop: Int,
-        lockedBottom: Int
+        lockedBottom: Int,
+        searchBothWays: Bool
     ) -> MatchResult? {
         let margins = ScrollFrameDigest.refineStaticMargins(
             ScrollFrameDigest.detectStaticMargins(a: anchor.rows, b: curr.rows, height: h), a: anchor, b: curr, height: h
@@ -36,7 +37,7 @@ enum ScrollOverlapVerifier {
 
         let minOverlap = max(20, workH * 12 / 100)
         let maxForwardDy = workH - minOverlap
-        let minBackwardDy = -min(workH / 2, 260)
+        let minBackwardDy = searchBothWays ? -maxForwardDy : -min(workH / 2, 260)
         guard maxForwardDy >= 2 else { return nil }
 
         let activeBands = ScrollFrameDigest.detectActiveBands(
