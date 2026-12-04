@@ -496,5 +496,6 @@ extension TranslationSettingsWindow {
 
     func windowDidResignKey(_ notification: Notification) {
         flushActiveSettingsPage()
+        scheduleAutoCloseIfInactive()
     }
 }

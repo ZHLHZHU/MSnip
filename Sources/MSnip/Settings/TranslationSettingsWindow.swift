@@ -34,14 +34,27 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var window: GeekSettingsWindowPanel?
     var onWindowClosed: (() -> Void)?
     var isWindowVisible: Bool { window?.isVisible ?? false }
-    nonisolated(unsafe) private var appearanceObserver: NSObjectProtocol?
-    deinit { if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) } }
+    nonisolated(unsafe) var appearanceObserver: NSObjectProtocol?
+    nonisolated(unsafe) var activationObserver: NSObjectProtocol?
+    nonisolated(unsafe) var outsideClickMonitor: Any?
+    nonisolated(unsafe) var localOutsideClickMonitor: Any?
+    var pendingAutoCloseWork: DispatchWorkItem?
+    var isSuppressingAutoClose = false
+    var autoCloseGraceToken: UInt64 = 0
+    deinit {
+        if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) }
+        if let obs = activationObserver { NotificationCenter.default.removeObserver(obs) }
+        if let mon = outsideClickMonitor { NSEvent.removeMonitor(mon) }
+        if let mon = localOutsideClickMonitor { NSEvent.removeMonitor(mon) }
+    }
     var activeTab: SettingsTab = .general
     var topBarView: GeekSurfaceView!
     var footerBarView: GeekSurfaceView!
     var footerDirBtn: GeekButton!
     var footerTipLabel: NSTextField!
+    var topPinBtn: GeekButton!
     var topGithubBtn: GeekButton!
+    var isPinned: Bool = UserDefaults.standard.bool(forKey: TranslationSettingsWindow.pinnedDefaultsKey)
     var brandTitleView: GeekBrandTitleView!
     var tabSegment: GeekSegmentControl!
     var generalPage: GeekFlippedView!
@@ -145,11 +158,14 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         if let win = window, win.isVisible || win.isMiniaturized {
             if let tab, activeTab != tab { switchTab(tab) }
             if win.isMiniaturized { win.deminiaturize(nil) }
+            beginShowingAutoCloseGrace()
             NSApp.activate(ignoringOtherApps: true)
             win.makeKeyAndOrderFront(nil)
+            installOutsideClickDismissMonitors()
             return
         }
         prepareToShow(tab: tab ?? .general)
+        beginShowingAutoCloseGrace()
         NSApp.activate(ignoringOtherApps: true)
         if let win = window {
             let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens.first
@@ -162,6 +178,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
             MSnipUITheme.centerOnActiveScreen(win)
         }
         window?.makeKeyAndOrderFront(nil)
+        installOutsideClickDismissMonitors()
         onSettingsOpened?()
     }
 
@@ -185,6 +202,8 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         }
 
         ensureWindowBuilt()
+        isPinned = UserDefaults.standard.bool(forKey: Self.pinnedDefaultsKey)
+        syncPinButtonAndWindowLevel()
         refreshAvailableUpdate(availableUpdateVersionProvider?(), notes: availableUpdateNotesProvider?())
         testBtn?.isEnabled = true; fetchModelsBtn?.isEnabled = true
         ocrLatex.ocrTestBtn?.isEnabled = true; ocrLatex.latexTestBtn?.isEnabled = true
@@ -285,8 +304,14 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         }
         bar.addSubview(tabSegment)
 
+        let pinBtn = GeekButton(title: "", symbol: isPinned ? "pin.fill" : "pin", style: isPinned ? .accent : .subtle)
+        pinBtn.frame = NSRect(x: W - 28 - 30, y: 14, width: 30, height: 30)
+        pinBtn.onClick = { [weak self] in self?.togglePin() }
+        topPinBtn = pinBtn
+        bar.addSubview(pinBtn)
+
         let githubBtn = GeekButton(title: "", style: .subtle)
-        githubBtn.frame = NSRect(x: W - 28 - 30, y: 14, width: 30, height: 30)
+        githubBtn.frame = NSRect(x: pinBtn.frame.minX - 8 - 30, y: 14, width: 30, height: 30)
         githubBtn.toolTip = L("在浏览器打开 GitHub 项目主页")
         githubBtn.setAccessibilityLabel(L("GitHub 项目主页"))
         githubBtn.customIconDrawer = { ctx, rect, tint in
@@ -305,6 +330,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         let topBorder = GeekSurfaceView(frame: NSRect(x: 0, y: 57, width: W, height: 1), fill: GeekTheme.border)
         topBorder.autoresizingMask = [.width]
         bar.addSubview(topBorder)
+        syncPinButtonAndWindowLevel()
         layoutTopBar(width: W)
     }
 
@@ -385,6 +411,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
         refreshPermissionsRows()
         if !(ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()) {
             Task { @MainActor [weak self] in
@@ -405,6 +432,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     }
 
     func windowWillClose(_ notification: Notification) {
+        removeOutsideClickDismissMonitors()
         saveCurrentWindowSize()
         activeTestTask?.cancel(); activeFetchModelsTask?.cancel(); ocrLatex.ocrTestTask?.cancel(); ocrLatex.latexTestTask?.cancel()
         testBtn?.isEnabled = true; fetchModelsBtn?.isEnabled = true; ocrLatex.ocrTestBtn?.isEnabled = true; ocrLatex.latexTestBtn?.isEnabled = true

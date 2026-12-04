@@ -145,6 +145,7 @@ extension TranslationSettingsWindow {
     static let minWindowSize = NSSize(width: 620, height: 460)
     static let tabSymbols = ["slider.horizontal.3", "command", "text.viewfinder", "cpu"]
     private static let savedSizeDefaultsKey = "MSnip.SettingsWindow.size"
+    static let pinnedDefaultsKey = "MSnip.SettingsWindow.pinned"
 
     /// 宽窗保持 28pt 留白，缩窄至 620pt 时平滑收紧到 16pt，为内容腾出 24pt 呼吸空间
     static func adaptiveSidePad(for width: CGFloat) -> CGFloat {
@@ -203,31 +204,38 @@ extension TranslationSettingsWindow {
         guard let themeBtn = modeControls.themeToggleBtn else { return }
         let dark = GeekTheme.isDark
         let label = dark ? L("明亮") : L("暗黑")
-        let compactTheme = width < 750
+        let compactTheme = width < 780
         themeBtn.title = compactTheme ? "" : label
         themeBtn.setAccessibilityLabel(label)
     }
 
     func layoutTopBar(width W: CGFloat) {
-        guard let githubBtn = topGithubBtn,
+        guard let pinBtn = topPinBtn,
+              let githubBtn = topGithubBtn,
               let themeBtn = modeControls.themeToggleBtn,
               let tabSeg = tabSegment,
               let brand = brandTitleView else { return }
 
         let sidePad = Self.adaptiveSidePad(for: W)
-        let compactTheme = W < 750
+        let compactTheme = W < 780
+        let tightRight = W < 700
+        let btnSize: CGFloat = tightRight ? 28 : 30
+        let btnY: CGFloat = round((58 - btnSize) * 0.5)
+        let btnGap: CGFloat = tightRight ? 6 : 8
         syncTopBarThemeButtonTitle(for: W)
 
-        githubBtn.frame = NSRect(x: W - sidePad - 30, y: 14, width: 30, height: 30)
-        let themeW: CGFloat = compactTheme ? 30 : 76
-        themeBtn.frame = NSRect(x: githubBtn.frame.minX - 8 - themeW, y: 14, width: themeW, height: 30)
+        pinBtn.frame = NSRect(x: W - sidePad - btnSize, y: btnY, width: btnSize, height: btnSize)
+        githubBtn.frame = NSRect(x: pinBtn.frame.minX - btnGap - btnSize, y: btnY, width: btnSize, height: btnSize)
+        let themeW: CGFloat = compactTheme ? btnSize : 76
+        themeBtn.frame = NSRect(x: githubBtn.frame.minX - btnGap - themeW, y: btnY, width: themeW, height: btnSize)
 
         brand.isCompactMode = W < 720
         let brandW = ceil(brand.brandContentMaxX) + 8
         brand.frame = NSRect(x: 76, y: 0, width: max(54, brandW), height: 58)
 
-        let minLeft = ceil(brand.frame.minX + brand.brandContentMaxX) + 10
-        let maxRight = themeBtn.frame.minX - 10
+        let sideGap: CGFloat = tightRight ? 8 : 10
+        let minLeft = ceil(brand.frame.minX + brand.brandContentMaxX) + sideGap
+        let maxRight = themeBtn.frame.minX - sideGap
         let avail = max(200, maxRight - minLeft)
         tabSeg.symbols = Self.tabSymbols
         if tabSeg.proportionalFittingWidth > avail {
@@ -509,5 +517,135 @@ extension TranslationSettingsWindow {
                 listCard.frame = NSRect(x: sidePad, y: 32, width: cardW, height: max(140, box.bounds.height - 48))
             }
         }
+    }
+
+    // MARK: - 置顶固定与点击外部自动关闭
+
+    func togglePin() {
+        isPinned.toggle()
+        UserDefaults.standard.set(isPinned, forKey: Self.pinnedDefaultsKey)
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
+        syncPinButtonAndWindowLevel()
+    }
+
+    func syncPinButtonAndWindowLevel() {
+        if let btn = topPinBtn {
+            btn.symbolName = isPinned ? "pin.fill" : "pin"
+            btn.style = isPinned ? .accent : .subtle
+            btn.toolTip = isPinned
+                ? L("当前已固定置顶（点击取消固定，失焦后自动收起）")
+                : L("固定在屏幕上（当前失焦自动收起，点击钉住保持显示）")
+            btn.setAccessibilityLabel(isPinned ? L("取消置顶") : L("置顶窗口"))
+            btn.needsDisplay = true
+        }
+        if let win = window {
+            win.hidesOnDeactivate = false
+            if isPinned {
+                win.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
+                win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            } else {
+                win.level = .normal
+                win.collectionBehavior = [.moveToActiveSpace]
+            }
+        }
+    }
+
+    var hasOpenPopover: Bool {
+        MSnipOptionPopover.shared.isShown
+            || LanguagePickerPopover.shared.isShown
+            || HotKeyConflictPopover.shared.isShown
+            || ProviderAddAndPresetPopover.shared.isShown
+    }
+
+    func beginShowingAutoCloseGrace(duration: TimeInterval = 0.18) {
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
+        isSuppressingAutoClose = true
+        autoCloseGraceToken &+= 1
+        let token = autoCloseGraceToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, self.autoCloseGraceToken == token else { return }
+            self.isSuppressingAutoClose = false
+        }
+    }
+
+    func withAutoCloseSuppressed<T>(_ body: () -> T) -> T {
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
+        autoCloseGraceToken &+= 1
+        isSuppressingAutoClose = true
+        let result = body()
+        if let win = window, win.isVisible, !win.isMiniaturized {
+            NSApp.activate(ignoringOtherApps: true)
+            win.makeKeyAndOrderFront(nil)
+        }
+        beginShowingAutoCloseGrace(duration: 0.18)
+        return result
+    }
+
+    func installOutsideClickDismissMonitors() {
+        if activationObserver == nil {
+            activationObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.scheduleAutoCloseIfInactive() }
+            }
+        }
+        if outsideClickMonitor == nil {
+            outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.isPinned, let win = self.window, win.isVisible, !win.isMiniaturized,
+                          !self.isSuppressingAutoClose, win.attachedSheet == nil, NSApp.modalWindow == nil,
+                          !win.frame.contains(NSEvent.mouseLocation) else { return }
+                    if self.hasOpenPopover {
+                        self.scheduleAutoCloseIfInactive(delay: 0.06)
+                    } else {
+                        win.close()
+                    }
+                }
+            }
+        }
+        if localOutsideClickMonitor == nil {
+            localOutsideClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self, !self.isPinned, let win = self.window, win.isVisible, !win.isMiniaturized,
+                      !self.isSuppressingAutoClose, win.attachedSheet == nil, NSApp.modalWindow == nil,
+                      !self.hasOpenPopover,
+                      let targetWin = event.window,
+                      targetWin !== win,
+                      targetWin.parent !== win,
+                      targetWin.sheetParent !== win,
+                      targetWin.level.rawValue < NSWindow.Level.popUpMenu.rawValue else {
+                    return event
+                }
+                win.close()
+                return event
+            }
+        }
+    }
+
+    func removeOutsideClickDismissMonitors() {
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
+        if let obs = activationObserver { NotificationCenter.default.removeObserver(obs); activationObserver = nil }
+        if let mon = outsideClickMonitor { NSEvent.removeMonitor(mon); outsideClickMonitor = nil }
+        if let mon = localOutsideClickMonitor { NSEvent.removeMonitor(mon); localOutsideClickMonitor = nil }
+    }
+
+    func scheduleAutoCloseIfInactive(delay: TimeInterval = 0.08) {
+        guard !isPinned, !isSuppressingAutoClose,
+              let win = window, win.isVisible, !win.isMiniaturized else { return }
+        pendingAutoCloseWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isPinned, !self.isSuppressingAutoClose,
+                      let win = self.window, win.isVisible, !win.isMiniaturized, !win.isKeyWindow,
+                      win.attachedSheet == nil,
+                      NSApp.modalWindow == nil,
+                      !self.hasOpenPopover,
+                      NSApp.keyWindow == nil else { return }
+                win.close()
+            }
+        }
+        pendingAutoCloseWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 }

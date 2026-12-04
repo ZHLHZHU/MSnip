@@ -9,6 +9,7 @@ final class HotKeyConflictPopover: NSObject, NSPopoverDelegate, NSTextFieldDeleg
     static let shared = HotKeyConflictPopover()
 
     private let popover = NSPopover()
+    var isShown: Bool { popover.isShown }
 
     #if DEBUG
     /// 仅 Debug 离屏渲染：已构建好的弹窗内容视图

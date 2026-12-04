@@ -218,11 +218,14 @@ extension TranslationSettingsWindow {
     }
 
     func chooseQuickSaveDirectory() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false; panel.prompt = L("设为保存目录")
-        panel.directoryURL = ClipboardAndSave.resolveQuickSaveDirectory(preferred: appConfigProvider?().lastSaveDirectory)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let pickedURL: URL? = withAutoCloseSuppressed {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+            panel.allowsMultipleSelection = false; panel.prompt = L("设为保存目录")
+            panel.directoryURL = ClipboardAndSave.resolveQuickSaveDirectory(preferred: appConfigProvider?().lastSaveDirectory)
+            return panel.runModal() == .OK ? panel.url : nil
+        }
+        guard let url = pickedURL else { return }
         onAppConfigMutated? { $0.lastSaveDirectory = url.path }
         refreshGeneralAndPermissionsUI()
     }
@@ -623,7 +626,9 @@ extension TranslationSettingsWindow {
         importBtn.frame = NSRect(x: cardW - insetX - importW, y: segY, width: importW, height: segH)
         importBtn.autoresizingMask = [.minXMargin]
         importBtn.onClick = { [weak self] in
-            guard let self, let imported = AppConfigPortability.importConfigInteractive() else { return }
+            guard let self else { return }
+            let imported = self.withAutoCloseSuppressed { AppConfigPortability.importConfigInteractive() }
+            guard let imported else { return }
             self.onAppConfigMutated? { $0 = imported }
             self.refreshGeneralAndPermissionsUI()
         }
@@ -634,7 +639,9 @@ extension TranslationSettingsWindow {
         exportBtn.frame = NSRect(x: importBtn.frame.minX - 8 - exportW, y: segY, width: exportW, height: segH)
         exportBtn.autoresizingMask = [.minXMargin]
         exportBtn.onClick = { [weak self] in
-            AppConfigPortability.exportConfigInteractive(self?.appConfigProvider?() ?? AppConfig())
+            guard let self else { return }
+            let cfg = self.appConfigProvider?() ?? AppConfig()
+            self.withAutoCloseSuppressed { AppConfigPortability.exportConfigInteractive(cfg) }
         }
         bakCard.addSubview(exportBtn)
 
