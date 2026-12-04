@@ -467,7 +467,8 @@ extension GeekTheme {
         // 单独拷贝为紧凑 8-bit alphaOnly 遮罩（省 4× 内存，并规避 CGImage.cropping 子图在 clip(to:mask:) 偶发右下角 1px 残留）
         guard let maskCtx = CGContext(
             data: nil, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: 0,
-            space: nil, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.alphaOnly.rawValue)
+            // 显式灰度色彩空间 + UInt32 bitmapInfo：CI 上较旧的 SDK 不接受 nil 色彩空间与 CGBitmapInfo 重载，裁剪结果与 nil 逐像素一致
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
         ), let dstPtr = maskCtx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
         let dstStride = maskCtx.bytesPerRow
         for y in 0..<ch {
