@@ -21,8 +21,9 @@ Recorded on a Mac in MSnip 1.1.4 using Apple offline translation. In Chrome or T
 | 操作 / Workflow | 中文界面 · English → 中文 | English UI · 中文 → English |
 | --- | --- | --- |
 | 在文本编辑中划词，点击译标 / Translate selected text in TextEdit | [划词翻译](selection-translate.webp) | [Selection translation](selection-translate-en.webp) |
-| 截图框选后按 **Y**，按住选区看原文，松开看译文 / Translate in place, hold to compare, then release | [原位翻译](translate-in-place.webp) | [In-place translation](translate-in-place-en.webp) |
-| 截图框选后按 **⌥Y**，核对左边的原图与右边的原文、译文 / Compare the screenshot, recognized text and translation | [双栏对照](translate-side-by-side.webp) | [Side-by-side translation](translate-side-by-side-en.webp) |
+| 截图框选后按 **Y**，原位覆盖离线译文并按住对比原文 / Translate in place with **Y**, hold to compare | [原位翻译](translate-in-place.gif) | [In-place translation](translate-in-place-en.gif) |
+| 截图框选后按 **⌥Y**，核对左边的原图与右边的原文、译文 / Compare the screenshot, recognized text and translation | [双栏对照](translate-side-by-side.gif) | [Side-by-side translation](translate-side-by-side-en.gif) |
+| 截完按 **P** 钉在桌面，切换页面常驻并滚轮缩放 / Pin captures above all windows with **P** and zoom via scroll | [桌面贴图](pin-window.gif) | [Pin to desktop](pin-window-en.gif) |
 
 [下载 7 段独立 MP4 素材 / Download all 7 clips as individual MP4s (ZIP)](outputs/translation-clips.zip?raw=true)
 
@@ -90,9 +91,9 @@ One click masks the demo API key, email address and phone number while keeping t
 
 ## 更多操作 · More workflows
 
-![截取三站巡检表，复制表格，再粘贴进 Markdown 笔记 / Copy a three-station survey into a Markdown note](table-ocr.webp)
+![框选表格按 T 离线识字并一键复制 Markdown 表格 / Select a table and press T for offline OCR with one-click Copy Table](table-ocr.gif)
 
-[English UI · Copy Table and paste into a note](table-ocr-en.webp) · [粘贴后的表格](outputs/field-notes.md) · [English Markdown result](outputs/field-notes-en.md)
+[English UI · Copy Table](table-ocr-en.gif) · [粘贴后的表格](outputs/field-notes.md) · [English Markdown result](outputs/field-notes-en.md)
 
 ![滚过 18 个站点，右侧预览逐步变长，最后显示导出的长图 / Live stitching through 18 stations and the exported PNG](scrolling-capture.webp)
 

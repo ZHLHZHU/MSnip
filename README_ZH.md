@@ -78,29 +78,43 @@ bash scripts/install.sh --rebuild
 
 ## 操作实录
 
-以下动图均为 MSnip 实录，使用虚构的文档、图册、色卡与配置。[完整双语实录](docs/showcase/README.md) · [翻译素材包（7 段 MP4）](docs/showcase/outputs/translation-clips.zip?raw=true)
+以下动图均为 MSnip 本机实录（主演示统一取景自 [msnip.online](https://msnip.online/) 与虚构代码/配置）。[完整双语实录](docs/showcase/README.md) · [翻译素材包（7 段 MP4）](docs/showcase/outputs/translation-clips.zip?raw=true)
 
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <a id="原位翻译"></a>
+      <b>原位翻译</b><br/>
+      <sub>框住英文网页按 <code>Y</code>，Apple 离线译文直接按原底色覆盖在原位，按住选区对比原文。<br/></sub><br/>
+      <a href="docs/showcase/translate-in-place.gif"><img src="docs/showcase/translate-in-place.gif" width="100%" alt="框选英文官网 FAQ 按 Y，中文译文直接覆盖在原位且自动匹配底色"/></a>
+    </td>
+    <td width="50%" valign="top">
+      <a id="截图双栏翻译"></a>
+      <b>截图双栏对照</b><br/>
+      <sub>框选后按 <code>⌥Y</code> 打开双栏窗口，左侧保留原图可划选，右侧实时核对原文与离线译文。</sub><br/><br/>
+      <a href="docs/showcase/translate-side-by-side.gif"><img src="docs/showcase/translate-side-by-side.gif" width="100%" alt="双栏识字与翻译窗口左侧保留原图，右侧显示英文原文与 Apple 离线中文译文"/></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a id="桌面贴图"></a>
+      <b>桌面悬浮贴图</b><br/>
+      <sub>截完按 <code>P</code> 钉在所有窗口之上，切换页面依然常驻对照，支持滚轮缩放、透明与鼠标穿透。</sub><br/><br/>
+      <a href="docs/showcase/pin-window.gif"><img src="docs/showcase/pin-window.gif" width="100%" alt="截取深色指标卡按 P 钉在桌面，切到浅色页面仍浮在最前并支持滚轮缩放"/></a>
+    </td>
+    <td width="50%" valign="top">
+      <a id="表格识字"></a>
+      <b>表格识字转 Markdown</b><br/>
+      <sub>框住表格按 <code>T</code> 离线识别，点左下角「复制表格」按原行列结构直接粘贴为 Markdown 表格。</sub><br/><br/>
+      <a href="docs/showcase/table-ocr.gif"><img src="docs/showcase/table-ocr.gif" width="100%" alt="框选快捷键表格按 T 离线识字，结果窗左下角提供一键复制 Markdown 表格按钮"/></a>
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <a id="划词翻译"></a>
       <b>网页划词翻译</b><br/>
       <sub>在 Chrome 网页上拖选一句话，点击光标旁的译标，即可在小窗里读译文。<a href="#selection-button-help">选了字却没看到译标？</a></sub><br/><br/>
       <a href="docs/showcase/selection-translate-browser.webp"><img src="docs/showcase/selection-translate-browser.webp" width="100%" alt="在网页选中 The trail opens at sunrise.，点击悬浮译标，小窗显示「这条小路在日出时开放。」"/></a>
-    </td>
-    <td width="50%" valign="top">
-      <a id="截图双栏翻译"></a>
-      <b>截图双栏对照</b><br/>
-      <sub>默认设置下，用 <code>⌥A</code> 框选步道指南，按 <code>⌥Y</code>。左侧保留原图，右侧可核对识别出的原文和译文。</sub><br/><br/>
-      <a href="docs/showcase/translate-side-by-side.webp"><img src="docs/showcase/translate-side-by-side.webp" width="100%" alt="截图翻译双栏窗左侧是步道指南，右侧上方是英文原文，下方是中文译文"/></a>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a id="原位翻译"></a>
-      <b>原位翻译</b><br/>
-      <sub>截图框住英文后按 <code>Y</code>，译文显示在原来的位置。按住选区看原文，松开继续读译文。</sub><br/><br/>
-      <a href="docs/showcase/translate-in-place.webp"><img src="docs/showcase/translate-in-place.webp" width="100%" alt="在步道截图上按 Y 显示中文，按住鼠标看英文原文，松开恢复中文"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="公式识别"></a>
@@ -140,35 +154,35 @@ bash scripts/install.sh --rebuild
 </table>
 
 <details>
-<summary><b>展开更多操作实录（表格识字 · 边录边画 · 顶部暂存架 · 菜单栏速览）</b></summary>
+<summary><b>展开更多操作实录（边录边画 · 顶部暂存架 · 菜单栏速览 · 文档划词）</b></summary>
 <br/>
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <a id="表格识字"></a>
-      <b>表格识字转 Markdown</b><br/>
-      <sub>框住表格按 <code>⌘O</code> 点「复制表格」，按原行列结构直接粘贴为 Markdown 表格。</sub><br/><br/>
-      <img src="docs/showcase/table-ocr.webp" width="100%" alt="框选三站巡检表，在识字窗口点「复制表格」，把三列数据粘贴到 Markdown 笔记"/>
-    </td>
     <td width="50%" valign="top">
       <a id="边录边画"></a>
       <b>录屏实时标注（边录边画）</b><br/>
       <sub>录制中开启标注工具圈出重点色值，支持常驻与 2.6s 激光渐隐，实时合成进导出视频。</sub><br/><br/>
       <img src="docs/showcase/recording-ink.webp" width="100%" alt="用麦截画笔圈住靛蓝的色值，接着回放导出的视频，同一笔画保留在画面中"/>
     </td>
-  </tr>
-  <tr>
     <td width="50%" valign="top">
       <a id="顶部暂存架"></a><a id="从菜单栏打开暂存架"></a>
       <b>顶部暂存架按序多选</b><br/>
       <sub>鼠标移至屏幕顶边滑出暂存架，按住 <code>⌘</code> 依次点选卡片生成 1、2、3 拼接顺序。</sub><br/><br/>
       <img src="docs/showcase/top-shelf.webp" width="100%" alt="鼠标碰顶呼出暂存架，依次选中三张地图，右侧出现「拼图 (3)」按钮"/>
     </td>
+  </tr>
+  <tr>
     <td width="50%" valign="top">
       <a id="从菜单栏找回最近截图"></a><a id="菜单栏入口"></a>
       <b>从菜单栏找回最近截图</b><br/>
       <sub>悬停菜单栏「最近截图」即可查看缩略图、时间与像素尺寸，单击直接复制回剪贴板。</sub><br/><br/>
       <img src="docs/showcase/menu-bar.webp" width="100%" alt="菜单中指针从「划词 / 文本翻译」移到「最近截图」，子菜单列出三张地图的缩略图、时间和尺寸"/>
+    </td>
+    <td width="50%" valign="top">
+      <a id="文档划词"></a>
+      <b>文档划词小窗翻译</b><br/>
+      <sub>在系统文档或编辑器里划选文字，点击光标旁小译标弹出小窗，支持词典查词与回填。</sub><br/><br/>
+      <img src="docs/showcase/selection-translate.webp" width="100%" alt="在文本编辑里选中英文句子并点击悬浮译标查看译文"/>
     </td>
   </tr>
 </table>

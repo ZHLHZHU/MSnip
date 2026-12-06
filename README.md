@@ -76,29 +76,43 @@ If you rebuild often, run `bash scripts/setup-cert.sh` once to create a persiste
 
 ## See it in action
 
-Recorded in MSnip using sample field notes, maps, a color test card, code and config files. [Full bilingual gallery](docs/showcase/README.md) · [Download the 7 translation clips (MP4s in a ZIP)](docs/showcase/outputs/translation-clips.zip?raw=true)
+Recorded live on macOS using [msnip.online](https://msnip.online/?lang=en) plus sample code and config files. [Full bilingual gallery](docs/showcase/README.md) · [Download the 7 translation clips (MP4s in a ZIP)](docs/showcase/outputs/translation-clips.zip?raw=true)
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a id="selection-translation"></a>
-      <b>Translate selected text</b><br/>
-      <sub>Drag across a sentence in TextEdit and click the floating button to read the translation. <a href="#selection-button-help">What if the button doesn’t appear?</a></sub><br/><br/>
-      <a href="docs/showcase/selection-translate-en.webp"><img src="docs/showcase/selection-translate-en.webp" width="100%" alt="Selecting 步道在日出时开放。 in TextEdit and clicking the floating button opens a popup reading The trail is open at sunrise."/></a>
+      <a id="translate-in-place"></a>
+      <b>Translate in place</b><br/>
+      <sub>Select Chinese text and press <code>Y</code> to paint Apple offline English translation right over the original background; hold to compare.</sub><br/><br/>
+      <a href="docs/showcase/translate-in-place-en.gif"><img src="docs/showcase/translate-in-place-en.gif" width="100%" alt="Selecting the Chinese FAQ on msnip.online and pressing Y translates it cleanly into English right in place"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="side-by-side-translation"></a>
       <b>Translate a screenshot side by side</b><br/>
-      <sub>With the default settings, press <code>⌥A</code>, drag around the guide, then press <code>⌥Y</code>. Compare the image on the left with the recognized text and translation on the right.</sub><br/><br/>
-      <a href="docs/showcase/translate-side-by-side-en.webp"><img src="docs/showcase/translate-side-by-side-en.webp" width="100%" alt="The screenshot window shows the trail guide on the left and its Chinese source text above the English translation on the right"/></a>
+      <sub>Press <code>⌥Y</code> after selecting to open the dual-pane window: original image with Live Text on the left, source and translation on the right.</sub><br/><br/>
+      <a href="docs/showcase/translate-side-by-side-en.gif"><img src="docs/showcase/translate-side-by-side-en.gif" width="100%" alt="MSnip dual-pane Text and Translation window showing the original image on the left and Apple offline English translation on the right"/></a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a id="translate-in-place"></a>
-      <b>Translate in place</b><br/>
-      <sub>Capture the Chinese trail guide and press <code>Y</code> to read it in English. Hold the mouse button inside the selection to see the original, then release to see the translation again.</sub><br/><br/>
-      <a href="docs/showcase/translate-in-place-en.webp"><img src="docs/showcase/translate-in-place-en.webp" width="100%" alt="The trail guide switches from Chinese to English, back to Chinese while the mouse is held, and to English on release"/></a>
+      <a id="pin-to-desktop"></a>
+      <b>Pin to desktop</b><br/>
+      <sub>Press <code>P</code> to float any capture above all windows — stays visible as you switch pages, with smooth scroll-to-zoom, opacity and click-through.</sub><br/><br/>
+      <a href="docs/showcase/pin-window-en.gif"><img src="docs/showcase/pin-window-en.gif" width="100%" alt="Capturing dark metric cards and pressing P pins them floating above the light FAQ page with scroll-wheel zoom"/></a>
+    </td>
+    <td width="50%" valign="top">
+      <a id="table-ocr"></a>
+      <b>Table OCR to Markdown</b><br/>
+      <sub>Select a table, press <code>T</code> for offline Apple Vision OCR, then click <b>Copy Table</b> to paste clean Markdown rows and columns.</sub><br/><br/>
+      <a href="docs/showcase/table-ocr-en.gif"><img src="docs/showcase/table-ocr-en.gif" width="100%" alt="Selecting a shortcuts table and pressing T extracts all rows offline with a one-click Copy Table button"/></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a id="selection-translation"></a>
+      <b>Translate selected text</b><br/>
+      <sub>Drag across a sentence in TextEdit or Chrome and click the floating button to read the translation. <a href="#selection-button-help">What if the button doesn’t appear?</a></sub><br/><br/>
+      <a href="docs/showcase/selection-translate-en.webp"><img src="docs/showcase/selection-translate-en.webp" width="100%" alt="Selecting a sentence in TextEdit and clicking the floating button opens the offline translation popup"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="math-to-latex"></a>
@@ -138,35 +152,35 @@ Recorded in MSnip using sample field notes, maps, a color test card, code and co
 </table>
 
 <details>
-<summary><b>More workflows (Table OCR · Draw while recording · Top Shelf · Menu bar)</b></summary>
+<summary><b>More workflows (Draw while recording · Top Shelf · Menu bar · Browser selection)</b></summary>
 <br/>
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <a id="table-ocr"></a>
-      <b>Table OCR to Markdown</b><br/>
-      <sub>Select a table, press <code>⌘O</code>, click <b>Copy Table</b> and paste clean Markdown rows and columns with <code>⌘V</code>.</sub><br/><br/>
-      <img src="docs/showcase/table-ocr-en.webp" width="100%" alt="Selecting the field log, clicking Copy Table and pasting all three columns into a Markdown note"/>
-    </td>
     <td width="50%" valign="top">
       <a id="draw-while-recording"></a>
       <b>Draw while recording</b><br/>
       <sub>Annotate live on screen (persistent or 2.6 s laser auto-fade) and bake strokes directly into the exported video.</sub><br/><br/>
       <img src="docs/showcase/recording-ink-en.webp" width="100%" alt="The recording pen circles the Indigo hex code, then the exported MP4 plays back the same stroke"/>
     </td>
-  </tr>
-  <tr>
     <td width="50%" valign="top">
       <a id="top-shelf"></a><a id="open-the-shelf-from-the-menu-bar"></a>
       <b>Top Shelf ordered selection</b><br/>
       <sub>Rest the pointer at the top screen edge to slide down the Shelf, then <code>⌘-click</code> cards in order for collage or PDF.</sub><br/><br/>
       <img src="docs/showcase/top-shelf-en.webp" width="100%" alt="The Shelf slides down and the three maps receive numbered badges in the order they are selected"/>
     </td>
+  </tr>
+  <tr>
     <td width="50%" valign="top">
       <a id="find-recent-screenshots-in-the-menu-bar"></a><a id="menu-bar"></a>
       <b>Find recent screenshots in the menu bar</b><br/>
       <sub>Hover over <b>Recent Screenshots</b> to preview thumbnails, timestamps and pixel dimensions; click one to copy it.</sub><br/><br/>
       <img src="docs/showcase/menu-bar-en.webp" width="100%" alt="The pointer moves from Translate Text / Selection to Recent Screenshots, revealing three map thumbnails, timestamps and dimensions"/>
+    </td>
+    <td width="50%" valign="top">
+      <a id="browser-selection"></a>
+      <b>Browser selection translation</b><br/>
+      <sub>Highlight text in Chrome and click the floating button beside the cursor to read the translation immediately.</sub><br/><br/>
+      <img src="docs/showcase/selection-translate-browser.webp" width="100%" alt="Selecting a sentence in Chrome and clicking the floating button to translate"/>
     </td>
   </tr>
 </table>
