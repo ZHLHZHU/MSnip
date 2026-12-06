@@ -8,6 +8,8 @@ import QuartzCore
 final class RecordingControlBarView: NSView {
     enum Action {
         case selectFormat(RecordingFormat)
+        case toggleMicrophone
+        case pauseToAdjust
         case toggleInteractionHUD
         case toggleDrawing
         case clearDrawings
@@ -29,6 +31,7 @@ final class RecordingControlBarView: NSView {
 
     var onAction: ((Action) -> Void)?
     var format: RecordingFormat = .gif { didSet { refreshLayout() } }
+    var microphoneEnabled: Bool = false { didSet { refreshLayout() } }
     var interactionHUDEnabled: Bool = true { didSet { refreshLayout() } }
     var isDrawingActive: Bool = false { didSet { refreshLayout() } }
     var countdownNumber: Int? { didSet { refreshLayout() } }
@@ -58,6 +61,12 @@ final class RecordingControlBarView: NSView {
     required convenience init?(coder: NSCoder) { fatalError() }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard bounds.insetBy(dx: Self.shadowPad, dy: Self.shadowPad).contains(local) else { return nil }
+        return super.hitTest(point)
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -133,12 +142,14 @@ final class RecordingControlBarView: NSView {
             let divX = round(pad + 12 + 22 + 8 + lblW + 7 + tagW + 10)
             dividerX = divX
             x = divX + 11
-            let nowRect = CGRect(x: x, y: y, width: 94, height: h)
+            list.append(iconSlot(x: &x, y: y, symbol: "crop", tip: L("暂停倒计时并微调选区 / 切换格式 / 麦克风"), tint: MSnipUITheme.inkPrimary, action: .pauseToAdjust))
+            let nowW = max(94, ceil(GeekTheme.measureTextWidth(L("立即开始"), font: NSFont.systemFont(ofSize: 12.0, weight: .semibold)) + 28))
+            let nowRect = CGRect(x: x, y: y, width: nowW, height: h)
             list.append(HitSlot(rect: nowRect, tip: L("跳过倒计时立即开始录制 (↩)"), action: .startRecording) { ctx, rect, hov in
                 MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: rect, radius: Self.btnRadius, color: MSnipUITheme.danger, hovered: hov)
                 Self.drawIconAndLabel(symbol: "play.fill", symPt: 9.5, text: L("立即开始"), in: rect, color: .white)
             })
-            x += 94 + 6
+            x += nowW + 6
             list.append(iconSlot(x: &x, y: y, symbol: "xmark", tip: L("取消录制 (Esc)"), tint: MSnipUITheme.inkSecondary, filledBg: true, action: .cancel))
         } else if !isRecording {
             for fmt in RecordingFormat.allCases {
@@ -150,14 +161,22 @@ final class RecordingControlBarView: NSView {
                 })
                 x += 48
             }
+            let micOn = (format == .mp4 && microphoneEnabled)
+            let micTip: String = {
+                if format == .gif { return L("开启麦克风旁白收音（将自动切换为 MP4）") }
+                return micOn ? L("已开启麦克风旁白收音（点击关闭）") : L("点击开启麦克风旁白收音 (MP4)")
+            }()
+            let micTint = micOn ? MSnipUITheme.accent : (format == .mp4 ? MSnipUITheme.inkPrimary : MSnipUITheme.inkSecondary)
+            list.append(iconSlot(x: &x, y: y, symbol: micOn ? "mic.fill" : "mic.slash", tip: micTip, tint: micTint, active: micOn, action: .toggleMicrophone))
             list.append(iconSlot(x: &x, y: y, symbol: "cursorarrow.click.2", tip: hudTip, tint: interactionHUDEnabled ? MSnipUITheme.accent : MSnipUITheme.inkPrimary, active: interactionHUDEnabled, action: .toggleInteractionHUD))
             x += 4
-            let recRect = CGRect(x: x, y: y, width: 96, height: h)
+            let recW = max(96, ceil(GeekTheme.measureTextWidth(L("开始录制"), font: NSFont.systemFont(ofSize: 12.0, weight: .semibold)) + 28))
+            let recRect = CGRect(x: x, y: y, width: recW, height: h)
             list.append(HitSlot(rect: recRect, tip: L("开始录制选区画面 (↩)"), action: .startRecording) { ctx, rect, hov in
                 MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: rect, radius: Self.btnRadius, color: MSnipUITheme.danger, hovered: hov)
                 Self.drawDotAndLabel(text: L("开始录制"), in: rect, color: .white)
             })
-            x += 96 + 6
+            x += recW + 6
             list.append(iconSlot(x: &x, y: y, symbol: "xmark", tip: L("取消 (Esc)"), tint: MSnipUITheme.inkSecondary, filledBg: true, action: .cancel))
         } else {
             let timerW = ceil(("00:00" as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)]).width)
@@ -170,18 +189,20 @@ final class RecordingControlBarView: NSView {
             let pauseSym = isPaused ? "play.fill" : "pause.fill"
             let pauseTip = isPaused ? L("继续录制 (Space)") : L("暂停录制 (Space)")
             list.append(iconSlot(x: &x, y: y, symbol: pauseSym, tip: pauseTip, tint: isPaused ? MSnipUITheme.warning : MSnipUITheme.inkPrimary, action: .togglePause))
-            if format == .mp4 {
-                list.append(iconSlot(x: &x, y: y, symbol: "scissors", tip: L("结束录制并打开首尾裁剪预览 (MP4)"), tint: MSnipUITheme.inkPrimary, action: .finishTrim))
-            }
+            let editTip = format == .mp4
+                ? L("结束录制并打开剪辑窗口（裁切 / 删片段 / 倍速 / 转 GIF）")
+                : L("结束录制并打开剪辑窗口（裁切 / 删片段 / 倍速 / 抽帧）")
+            list.append(iconSlot(x: &x, y: y, symbol: "scissors", tip: editTip, tint: MSnipUITheme.inkPrimary, action: .finishTrim))
             list.append(iconSlot(x: &x, y: y, symbol: "square.and.arrow.down", tip: L("结束并保存 %@ 到默认目录（按住 ⌥ 点击另存为）", format.badgeTitle), tint: MSnipUITheme.inkPrimary, action: .finishSave))
             list.append(iconSlot(x: &x, y: y, symbol: "xmark", tip: L("放弃录制 (Esc)"), tint: MSnipUITheme.danger, action: .cancel))
             x += 2
-            let okRect = CGRect(x: x, y: y, width: 68, height: h)
+            let okW = max(68, ceil(GeekTheme.measureTextWidth(L("完成"), font: NSFont.systemFont(ofSize: 12.0, weight: .semibold)) + 28))
+            let okRect = CGRect(x: x, y: y, width: okW, height: h)
             list.append(HitSlot(rect: okRect, tip: L("完成并复制 %@ 到剪贴板 (↩)", format.badgeTitle), action: .finishCopy) { ctx, rect, hov in
                 MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: rect, radius: Self.btnRadius, hovered: hov)
                 Self.drawIconAndLabel(symbol: "checkmark", symPt: 10.5, text: L("完成"), in: rect, color: .white)
             })
-            x += 68
+            x += okW
         }
 
         slots = list

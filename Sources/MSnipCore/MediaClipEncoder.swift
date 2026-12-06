@@ -52,11 +52,13 @@ public final class MediaClipEncoder: @unchecked Sendable {
     private var assetWriter: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
     private var audioInput: AVAssetWriterInput?
+    private var micAudioInput: AVAssetWriterInput?
     private var adaptor: AVAssetWriterInputPixelBufferAdaptor?
     private var mp4Size: (w: Int, h: Int) = (0, 0)
     private var startTime: TimeInterval?
     private var lastPTSTicks: Int64 = -1
     private var lastAudioPTS: CMTime = .invalid
+    private var lastMicAudioPTS: CMTime = .invalid
     private var lastCGFrame: CGImage?
     private var gifFrameCount = 0
     private var forceNextGIF = false
@@ -132,18 +134,37 @@ public final class MediaClipEncoder: @unchecked Sendable {
     public func appendAudioSampleBuffer(_ sampleBuffer: CMSampleBuffer, at timestamp: TimeInterval) {
         lock.lock(); defer { lock.unlock() }
         guard format == .mp4, options.captureSystemAudio, !isCancelled, !isFinished,
-              let start = startTime, let aInput = audioInput, aInput.isReadyForMoreMediaData else { return }
+              let start = startTime, let aInput = audioInput else { return }
+        appendAudioSampleLocked(sampleBuffer, to: aInput, start: start, lastPTS: &lastAudioPTS, at: timestamp)
+    }
+
+    /// 追加实时麦克风音频采样缓冲（与系统内录分轨或独立成轨，同步录制时间基准）
+    public func appendMicrophoneSampleBuffer(_ sampleBuffer: CMSampleBuffer, at timestamp: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        guard format == .mp4, options.captureMicrophone, !isCancelled, !isFinished,
+              let start = startTime, let mInput = micAudioInput else { return }
+        appendAudioSampleLocked(sampleBuffer, to: mInput, start: start, lastPTS: &lastMicAudioPTS, at: timestamp)
+    }
+
+    private func appendAudioSampleLocked(
+        _ sampleBuffer: CMSampleBuffer,
+        to input: AVAssetWriterInput,
+        start: TimeInterval,
+        lastPTS: inout CMTime,
+        at timestamp: TimeInterval
+    ) {
+        guard input.isReadyForMoreMediaData else { return }
         var origTiming = CMSampleTimingInfo()
         guard CMSampleBufferGetSampleTimingInfo(sampleBuffer, at: 0, timingInfoOut: &origTiming) == noErr else { return }
         let wallPTS = CMTime(seconds: max(0.0, timestamp - start), preferredTimescale: 48_000)
-        let targetPTS: CMTime = (lastAudioPTS.isValid && abs(CMTimeGetSeconds(wallPTS) - CMTimeGetSeconds(lastAudioPTS)) < 0.18)
-            ? lastAudioPTS : (lastAudioPTS.isValid ? max(wallPTS, lastAudioPTS) : wallPTS)
+        let targetPTS: CMTime = (lastPTS.isValid && abs(CMTimeGetSeconds(wallPTS) - CMTimeGetSeconds(lastPTS)) < 0.18)
+            ? lastPTS : (lastPTS.isValid ? max(wallPTS, lastPTS) : wallPTS)
         var timing = CMSampleTimingInfo(duration: origTiming.duration, presentationTimeStamp: targetPTS, decodeTimeStamp: .invalid)
         var retimed: CMSampleBuffer?
         let st = CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sampleBuffer, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &retimed)
-        if st == noErr, let buf = retimed, aInput.append(buf) {
+        if st == noErr, let buf = retimed, input.append(buf) {
             let sr = (origTiming.duration.isValid && origTiming.duration.value > 0) ? origTiming.duration.timescale : 48_000
-            lastAudioPTS = CMTimeAdd(targetPTS, CMTime(value: CMTimeValue(max(1, CMSampleBufferGetNumSamples(sampleBuffer))), timescale: sr))
+            lastPTS = CMTimeAdd(targetPTS, CMTime(value: CMTimeValue(max(1, CMSampleBufferGetNumSamples(sampleBuffer))), timescale: sr))
         }
     }
 
@@ -211,7 +232,7 @@ public final class MediaClipEncoder: @unchecked Sendable {
         lock.lock()
         isCancelled = true
         let writer = assetWriter
-        assetWriter = nil; videoInput = nil; audioInput = nil; adaptor = nil; lastCGFrame = nil
+        assetWriter = nil; videoInput = nil; audioInput = nil; micAudioInput = nil; adaptor = nil; lastCGFrame = nil
         gifSpooler.cleanup()
         lock.unlock()
 
@@ -257,8 +278,7 @@ public final class MediaClipEncoder: @unchecked Sendable {
         }
         writer.add(input)
 
-        var aInput: AVAssetWriterInput?
-        if options.captureSystemAudio {
+        let makeAACInput: () -> AVAssetWriterInput? = {
             let audioSettings: [String: Any] = [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
                 AVSampleRateKey: 48_000,
@@ -267,21 +287,29 @@ public final class MediaClipEncoder: @unchecked Sendable {
             ]
             let ai = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
             ai.expectsMediaDataInRealTime = true
-            if writer.canAdd(ai) {
-                writer.add(ai); aInput = ai
-            } else {
-                MSnipLog.warning(.recording, "AVAssetWriter rejected AAC input; recording video only")
-            }
+            guard writer.canAdd(ai) else { return nil }
+            writer.add(ai)
+            return ai
+        }
+        var aInput: AVAssetWriterInput?
+        if options.captureSystemAudio {
+            aInput = makeAACInput()
+            if aInput == nil { MSnipLog.warning(.recording, "AVAssetWriter rejected system AAC input; skipping system audio") }
+        }
+        var mInput: AVAssetWriterInput?
+        if options.captureMicrophone {
+            mInput = makeAACInput()
+            if mInput == nil { MSnipLog.warning(.recording, "AVAssetWriter rejected mic AAC input; skipping microphone audio") }
         }
 
         guard writer.startWriting() else {
             MSnipLog.error(.recording, "AVAssetWriter startWriting failed \(outW)×\(outH)", error: writer.error)
             return false
         }
-        MSnipLog.info(.recording, "MP4 writer ready \(outW)×\(outH)@\(targetMP4FPS)fps bitrate=\(bitrate) audio=\(aInput != nil)")
+        MSnipLog.info(.recording, "MP4 writer ready \(outW)×\(outH)@\(targetMP4FPS)fps bitrate=\(bitrate) audio=\(aInput != nil) mic=\(mInput != nil)")
         writer.startSession(atSourceTime: .zero)
         self.mp4Size = (outW, outH); self.assetWriter = writer
-        self.videoInput = input; self.audioInput = aInput; self.adaptor = adp
+        self.videoInput = input; self.audioInput = aInput; self.micAudioInput = mInput; self.adaptor = adp
         return true
     }
 
@@ -304,7 +332,7 @@ public final class MediaClipEncoder: @unchecked Sendable {
     }
 
     private func finalizeMP4(finalTimestamp: TimeInterval) async -> URL? {
-        let pack: (AVAssetWriter, AVAssetWriterInput, AVAssetWriterInput?, CMTime?)? = {
+        let pack: (AVAssetWriter, AVAssetWriterInput, AVAssetWriterInput?, AVAssetWriterInput?, CMTime?)? = {
             lock.lock()
             defer { lock.unlock() }
             guard let writer = assetWriter, let input = videoInput else { return nil }
@@ -319,10 +347,11 @@ public final class MediaClipEncoder: @unchecked Sendable {
                 }
             }
             let aIn = audioInput
-            lastCGFrame = nil; assetWriter = nil; videoInput = nil; audioInput = nil; adaptor = nil
-            return (writer, input, aIn, endSessionTime)
+            let mIn = micAudioInput
+            lastCGFrame = nil; assetWriter = nil; videoInput = nil; audioInput = nil; micAudioInput = nil; adaptor = nil
+            return (writer, input, aIn, mIn, endSessionTime)
         }()
-        guard let (writer, input, aInput, endTime) = pack else { return nil }
+        guard let (writer, input, aInput, mInput, endTime) = pack else { return nil }
         guard writer.status == .writing else {
             MSnipLog.error(.recording, "MP4 writer not writing at finish (status=\(writer.status.rawValue))", error: writer.error)
             writer.cancelWriting()
@@ -331,6 +360,7 @@ public final class MediaClipEncoder: @unchecked Sendable {
         }
         input.markAsFinished()
         aInput?.markAsFinished()
+        mInput?.markAsFinished()
         if let endTime { writer.endSession(atSourceTime: endTime) }
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             writer.finishWriting { cont.resume() }
@@ -615,6 +645,7 @@ public struct RecordingOptions: Equatable, Codable, Sendable {
     public var mp4Resolution: MP4ResolutionPreset = .high
     public var showsCursor: Bool = true
     public var captureSystemAudio: Bool = false
+    public var captureMicrophone: Bool = false
 
     public init(
         gifFPS: Int = 12,
@@ -623,7 +654,8 @@ public struct RecordingOptions: Equatable, Codable, Sendable {
         mp4FPSMode: MP4FrameRateMode = .fps30,
         mp4Resolution: MP4ResolutionPreset = .high,
         showsCursor: Bool = true,
-        captureSystemAudio: Bool = false
+        captureSystemAudio: Bool = false,
+        captureMicrophone: Bool = false
     ) {
         self.gifFPS = gifFPS
         self.gifMaxLongSide = gifMaxLongSide
@@ -632,10 +664,11 @@ public struct RecordingOptions: Equatable, Codable, Sendable {
         self.mp4Resolution = mp4Resolution
         self.showsCursor = showsCursor
         self.captureSystemAudio = captureSystemAudio
+        self.captureMicrophone = captureMicrophone
     }
 
     private enum CodingKeys: String, CodingKey {
-        case gifFPS, gifMaxLongSide, mp4FPS, mp4FPSMode, mp4Resolution, showsCursor, captureSystemAudio
+        case gifFPS, gifMaxLongSide, mp4FPS, mp4FPSMode, mp4Resolution, showsCursor, captureSystemAudio, captureMicrophone
     }
 
     public init(from decoder: Decoder) throws {
@@ -649,6 +682,7 @@ public struct RecordingOptions: Equatable, Codable, Sendable {
         mp4Resolution = try c.decodeIfPresent(MP4ResolutionPreset.self, forKey: .mp4Resolution) ?? .high
         showsCursor = try c.decodeIfPresent(Bool.self, forKey: .showsCursor) ?? true
         captureSystemAudio = try c.decodeIfPresent(Bool.self, forKey: .captureSystemAudio) ?? false
+        captureMicrophone = try c.decodeIfPresent(Bool.self, forKey: .captureMicrophone) ?? false
     }
 
     public var clampedGifFPS: Int { min(20, max(6, gifFPS)) }

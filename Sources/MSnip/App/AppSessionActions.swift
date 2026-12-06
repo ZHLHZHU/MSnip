@@ -409,7 +409,7 @@ extension AppController {
         }
         if let rec = activeRecording {
             if rec.focusTrimWindowIfNeeded() {
-                ToastHUD.show(message: L("请先完成或关闭当前 MP4 裁剪窗口"))
+                ToastHUD.show(message: L("请先完成或关闭当前录屏剪辑窗口"))
             } else {
                 ToastHUD.show(message: L("正在录屏中 · 可在菜单栏结束或按 Esc 取消"))
             }
@@ -556,6 +556,26 @@ extension AppController {
             guard let self else { return }
             self.config.recordInteractionHUD = enabled
             self.config.save()
+        }
+        rec.onMicPrefChanged = { [weak self] enabled in
+            guard let self else { return }
+            self.config.recordingOptions.captureMicrophone = enabled
+            self.config.save()
+        }
+        rec.onSnapshotCopy = { [weak self] cgImage, scale in
+            guard let self else { return }
+            ClipboardAndSave.copyToClipboard(cgImage: cgImage, scaleFactor: scale)
+            ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
+            _ = self.recordHistoryAndRefresh(img: cgImage, scale: scale)
+        }
+        rec.onSnapshotPin = { [weak self] cgImage, scale, scr in
+            guard let self else { return }
+            _ = self.recordHistoryAndRefresh(img: cgImage, scale: scale)
+            let target = scr ?? NSScreen.main ?? NSScreen.screens.first
+            let origin = CGPoint(x: 80, y: 80)
+            if let target {
+                _ = self.pinManager.pin(cgImage: cgImage, scaleFactor: scale, topLeftOnScreen: origin, screen: target)
+            }
         }
         rec.onComplete = { [weak self] outcome in
             guard let self else { return }

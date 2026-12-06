@@ -189,6 +189,8 @@ cat > "$CONTENTS/Info.plist" << EOF
     </array>
     <key>NSScreenCaptureUsageDescription</key>
     <string>MSnip 需要屏幕录制权限以捕捉并冻结当前屏幕区域供你圈记和贴图。</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>MSnip 仅在你主动开启「麦克风旁白」录屏时使用麦克风录制人声。</string>
 </dict>
 </plist>
 EOF

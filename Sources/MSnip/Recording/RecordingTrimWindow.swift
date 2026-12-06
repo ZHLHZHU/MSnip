@@ -2,335 +2,604 @@ import AppKit
 import AVFoundation
 import CoreMedia
 import Foundation
+import ImageIO
 import MSnipCore
 
-/// MP4 录后轻量首尾裁剪浮窗（原生 AVPlayer 实时追帧预览 + 胶片缩略图时间轴 + 起止双滑块 + AVAssetExportPresetPassthrough 毫秒级无损裁切）
+/// MP4 与 GIF 统一录后剪映式轻量剪辑浮窗：
+/// - 磁吸单轨片段卡片（`⌘B`/`S` 分割、`⌫` 删除自动拼紧、拖拽选中块左右白边无损微调）
+/// - 全链路 `⌘Z` / `⇧⌘Z` 撤销重做栈（覆盖分割、删段、边沿裁切、画面裁剪、倍速与静音）
+/// - 剪映式画面空间裁剪（14pt 安全边距 + 四角粗白 L 手柄 + 自由/16:9/4:3/1:1 + 裁后净图所见即所得预览）
+/// - `←/→` 逐帧步进、倍速、静音、MP4→GIF 互转、GIF 画质挡位与当前帧抽帧/贴图
 @MainActor
 final class RecordingTrimWindowController: NSObject, NSWindowDelegate {
     enum Result {
-        case copy(URL)
-        case quickSave(URL)
-        case saveAs(URL)
+        case copy(URL, RecordingFormat)
+        case quickSave(URL, RecordingFormat)
+        case saveAs(URL, RecordingFormat)
         case cancel
     }
 
-    private var window: NSPanel?
-    private var player: AVPlayer?
-    private var playerLayer: AVPlayerLayer?
-    private var timeObserver: Any?
-    private var imageGenerator: AVAssetImageGenerator?
-    private var appearanceObserver: NSObjectProtocol?
-    private var sliderView: TrimRangeBarView?
-    private var timeLabel: NSTextField?
-    private var playBtn: NSButton?
-    private var saveBtn: NSButton?
-    private var copyBtn: NSButton?
-    private var sourceURL: URL!
-    private var totalSeconds: Double = 1.0
-    private var onComplete: ((Result) -> Void)?
-    private var activeExport: AVAssetExportSession?
-    private var isExporting = false
-    private var completed = false
+    var onCopySnapshotFrame: ((CGImage) -> Void)?
+    var onPinSnapshotFrame: ((CGImage, NSScreen?) -> Void)?
 
-    // 平滑追帧定位状态：始终最多保留 1 个在途解码请求，避免连续拖拽滑块时把 AVPlayer 管线打满导致画面冻结
-    private var isSeekInProgress = false
-    private var pendingSeekSeconds: Double?
-    private var playAfterSeek = false
+    var window: NSPanel?
+    var sourceURL: URL?
+    var sourceFormat: RecordingFormat = .mp4
+    private var gifOptions = RecordingOptions()
+    var targetScreen: NSScreen?
+    var history = MediaClipEditHistory(initial: MediaClipEditPlan(totalDuration: 1.0, sourceFormat: .mp4))
+    var plan: MediaClipEditPlan {
+        get { history.current }
+        set { history.current = newValue }
+    }
+    var hasAudioTrack = false
+    var mediaPixelSize = CGSize.zero
+    var selectedClipIndex: Int = 0
+    var playheadTimelineSec: Double = 0
+    var activePlaybackClipIndex: Int = 0
+
+    // 画面裁剪编辑态草稿（点「取消」或 Esc 时回退，点「确定裁剪」才压入撤销栈）
+    var isEditingCrop = false
+    var cropDraftRect: CGRect?
+    var cropBeforeEdit: CGRect?
+
+    // MP4 播放资源
+    var player: AVPlayer?
+    var playerLayer: AVPlayerLayer?
+    var timeObserver: Any?
+    var imageGenerator: AVAssetImageGenerator?
+    var isSeekInProgress = false
+    var pendingSeekSeconds: Double?
+    var playAfterSeek = false
+
+    // GIF 播放资源
+    var gifImageView: NSImageView?
+    var gifSource: CGImageSource?
+    var gifTrack: GIFFrameTrack?
+    var gifTimer: Timer?
+    var gifLastTickAt: TimeInterval = 0
+    var gifDisplayedFrameIndex: Int = -1
+    var gifDisplayedCropRect: CGRect?
+    var isPlaying = false
+
+    // 预览舞台与裁剪覆盖层
+    var stageView: EditorPreviewStageView?
+    var previewViewport: NSView?
+    var cropOverlay: EditorCropOverlayView?
+    var metaPill: EditorStageMetaPill?
+
+    // 时间轴与常规编辑条
+    var appearanceObserver: NSObjectProtocol?
+    var timelineView: RecordingTimelineView?
+    var undoBtn: GeekButton?
+    var redoBtn: GeekButton?
+    var splitBtn: GeekButton?
+    var deleteClipBtn: GeekButton?
+    var cropBtn: GeekButton?
+    var snapshotBtn: GeekButton?
+    var speedSeg: GeekSegmentControl?
+    var muteBtn: GeekButton?
+    var gifQualitySeg: GeekSegmentControl?
+    var formatSeg: GeekSegmentControl?
+
+    // 裁剪态专属浮条（替换常规编辑条，闭环清晰）
+    var cropRatioSeg: GeekSegmentControl?
+    var resetCropBtn: GeekButton?
+    var cancelCropBtn: GeekButton?
+    var confirmCropBtn: GeekButton?
+
+    // 底部播放与导出栏
+    var playBtn: GeekButton?
+    var stepBackBtn: GeekButton?
+    var stepFwdBtn: GeekButton?
+    var timeLabel: NSTextField?
+    var resetAllBtn: GeekButton?
+    var saveBtn: GeekButton?
+    var copyBtn: GeekButton?
+
+    var onComplete: ((Result) -> Void)?
+    var exportTask: Task<Void, Never>?
+    var thumbTask: Task<Void, Never>?
+    var isExporting = false
+    var completed = false
+
+    static let winW: CGFloat = 840
+    static let winH: CGFloat = 536
 
     deinit {
         if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) }
     }
 
-    func present(videoURL: URL, on screen: NSScreen?, completion: @escaping (Result) -> Void) {
-        self.sourceURL = videoURL
+    func present(
+        mediaURL: URL,
+        format: RecordingFormat,
+        gifOptions: RecordingOptions = RecordingOptions(),
+        on screen: NSScreen?,
+        completion: @escaping (Result) -> Void
+    ) {
+        self.sourceURL = mediaURL
+        self.sourceFormat = format
+        self.gifOptions = gifOptions
+        self.targetScreen = screen
         self.onComplete = completion
-        let asset = AVURLAsset(url: videoURL)
-        // 时长要异步读取（同步的 `asset.duration` 已废弃且会阻塞主线程），读到后再建窗
-        Task { @MainActor in
-            let seconds = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 1.0
-            self.showTrimWindow(asset: asset, durationSeconds: seconds, on: screen)
+
+        let defaultQuality: GIFExportQuality = gifOptions.gifMaxLongSide <= 760 ? .compact
+            : (gifOptions.gifMaxLongSide >= 1080 ? .crisp : .balanced)
+
+        switch format {
+        case .mp4:
+            let asset = AVURLAsset(url: mediaURL)
+            Task { @MainActor [weak self] in
+                guard let self, !self.completed else { return }
+                let dur = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 1.0
+                let audio = await MediaClipExporter.hasAudioTrack(url: mediaURL)
+                let size = await MediaClipExporter.videoPixelSize(url: mediaURL) ?? .zero
+                self.hasAudioTrack = audio
+                self.mediaPixelSize = size
+                self.history = MediaClipEditHistory(initial: MediaClipEditPlan(totalDuration: dur, sourceFormat: .mp4, gifQuality: defaultQuality))
+                self.buildEditorWindow(mp4Asset: asset, on: screen)
+            }
+        case .gif:
+            Task { @MainActor [weak self] in
+                guard let self, !self.completed else { return }
+                let loaded = await Task.detached(priority: .userInitiated) {
+                    (MediaClipExporter.loadGIFTrack(from: mediaURL), CGImageSourceCreateWithURL(mediaURL as CFURL, nil))
+                }.value
+                guard !self.completed, let track = loaded.0, let src = loaded.1 else {
+                    self.finishWith(.cancel)
+                    return
+                }
+                self.gifTrack = track
+                self.gifSource = src
+                self.mediaPixelSize = track.pixelSize
+                self.hasAudioTrack = false
+                self.history = MediaClipEditHistory(initial: MediaClipEditPlan(totalDuration: track.totalDuration, sourceFormat: .gif, gifQuality: defaultQuality))
+                self.buildEditorWindow(mp4Asset: nil, on: screen)
+            }
         }
     }
 
-    private func showTrimWindow(asset: AVURLAsset, durationSeconds: Double, on screen: NSScreen?) {
-        self.totalSeconds = max(0.2, durationSeconds.isFinite ? durationSeconds : 1.0)
-
-        let W: CGFloat = 580, H: CGFloat = 446
+    private func buildEditorWindow(mp4Asset: AVURLAsset?, on screen: NSScreen?) {
+        let W = Self.winW, H = Self.winH
         let vf = (screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let frame = NSRect(x: round(vf.midX - W * 0.5), y: round(vf.midY - H * 0.5), width: W, height: H)
         let win = TrimPanel(contentRect: frame, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        win.title = L("裁剪录屏 MP4")
+        win.title = sourceFormat == .mp4 ? L("编辑录屏 MP4") : L("编辑动图 GIF")
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
         win.hidesOnDeactivate = false
         win.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         win.appearance = GeekTheme.windowAppearance
+        win.backgroundColor = GeekTheme.windowBg
         win.level = .floating
         win.delegate = self
+        win.onEscapePressed = { [weak self] in self?.handleEscapePriority() ?? false }
+        win.onSpacePressed = { [weak self] in self?.togglePlay() }
+        win.onSplitPressed = { [weak self] in self?.splitAtPlayhead() }
+        win.onDeletePressed = { [weak self] in self?.deleteSelectedClip() }
+        win.onUndoPressed = { [weak self] in self?.performUndo() }
+        win.onRedoPressed = { [weak self] in self?.performRedo() }
+        win.onReturnPressed = { [weak self] in self?.handleReturnKey() }
+        win.onStepFrame = { [weak self] dir, large in self?.stepPlayhead(direction: dir, largeStep: large) }
 
-        // 不手工覆盖 layer 背景色，由 NSPanel 随 win.appearance 自动渲染浅/深色背景
         let root = NSView(frame: NSRect(origin: .zero, size: frame.size))
         root.wantsLayer = true
         win.contentView = root
 
-        let videoBox = NSView(frame: NSRect(x: 16, y: 128, width: W - 32, height: H - 166))
-        videoBox.wantsLayer = true
-        videoBox.layer?.backgroundColor = NSColor.black.cgColor
-        videoBox.layer?.cornerRadius = 8
-        videoBox.layer?.cornerCurve = .continuous
-        videoBox.layer?.masksToBounds = true
-        let avPlayer = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-        let layer = AVPlayerLayer(player: avPlayer)
-        layer.frame = videoBox.bounds
-        layer.videoGravity = .resizeAspect
-        videoBox.layer?.addSublayer(layer)
-        root.addSubview(videoBox)
+        // 1) 预览舞台 + 所见即所得裁切视口 + 剪映式 L 型手柄裁剪覆盖层
+        let stageFrame = NSRect(x: 16, y: 178, width: W - 32, height: H - 214)
+        let stage = EditorPreviewStageView(frame: stageFrame)
+        stage.onClickTogglePlay = { [weak self] in self?.togglePlay() }
+        root.addSubview(stage)
+        self.stageView = stage
 
-        let bar = TrimRangeBarView(frame: NSRect(x: 16, y: 60, width: W - 32, height: 58))
-        bar.totalSeconds = totalSeconds
-        bar.onRangeChanged = { [weak self] s, e, seekFrac in
-            self?.handleRangeChanged(startFrac: s, endFrac: e, seekFrac: seekFrac)
+        let viewport = NSView(frame: stage.bounds)
+        viewport.wantsLayer = true
+        viewport.layer?.masksToBounds = true
+        stage.addSubview(viewport)
+        self.previewViewport = viewport
+
+        if let asset = mp4Asset {
+            let avPlayer = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            avPlayer.actionAtItemEnd = .pause
+            let layer = AVPlayerLayer(player: avPlayer)
+            layer.frame = viewport.bounds
+            layer.videoGravity = .resizeAspect
+            viewport.layer?.addSublayer(layer)
+            self.player = avPlayer
+            self.playerLayer = layer
+        } else {
+            let iv = NSImageView(frame: viewport.bounds)
+            iv.imageScaling = .scaleProportionallyUpOrDown
+            iv.imageAlignment = .alignCenter
+            viewport.addSubview(iv)
+            self.gifImageView = iv
         }
-        bar.onScrubPlayhead = { [weak self] frac in
-            self?.handleScrubPlayhead(frac: frac)
+
+        let cropView = EditorCropOverlayView(frame: stage.bounds)
+        cropView.mediaPixelSize = mediaPixelSize
+        cropView.isEditingCrop = false
+        cropView.onCropChanged = { [weak self] norm in
+            guard let self else { return }
+            self.cropDraftRect = norm
+            self.syncMetaBadge()
+        }
+        stage.addSubview(cropView)
+        self.cropOverlay = cropView
+
+        let pill = EditorStageMetaPill(frame: NSRect(x: stage.bounds.width - 180, y: stage.bounds.height - 30, width: 170, height: 22))
+        stage.addSubview(pill)
+        self.metaPill = pill
+
+        // 2) 剪映式时间轴顶部操作条（紧贴时间轴上方 y = 138）
+        let undo = GeekButton(title: "", symbol: "arrow.uturn.backward", style: .ghost)
+        undo.setAccessibilityLabel(L("撤销"))
+        undo.toolTip = L("撤销上一步编辑 (⌘Z)")
+        undo.onClick = { [weak self] in self?.performUndo() }
+        root.addSubview(undo)
+
+        let redo = GeekButton(title: "", symbol: "arrow.uturn.forward", style: .ghost)
+        redo.setAccessibilityLabel(L("重做"))
+        redo.toolTip = L("重做上一步撤销 (⇧⌘Z)")
+        redo.onClick = { [weak self] in self?.performRedo() }
+        root.addSubview(redo)
+
+        let split = GeekButton(title: L("分割"), symbol: "scissors", style: .subtle)
+        split.toolTip = L("在当前指针处将片段切开，随后可点选任意块按 ⌫ 删除 (⌘B / S)")
+        split.onClick = { [weak self] in self?.splitAtPlayhead() }
+        root.addSubview(split)
+
+        let del = GeekButton(title: "", symbol: "trash", style: .subtle)
+        del.setAccessibilityLabel(L("删除片段"))
+        del.toolTip = L("删除当前选中的片段，前后片段自动磁吸拼接 (⌫)")
+        del.onClick = { [weak self] in self?.deleteSelectedClip() }
+        root.addSubview(del)
+
+        let crop = GeekButton(title: L("裁剪画面"), symbol: "crop", style: .subtle)
+        crop.toolTip = L("裁切画面多余边缘，支持比例锁定与裁后所见即所得预览")
+        crop.onClick = { [weak self] in self?.enterCropMode() }
+        root.addSubview(crop)
+
+        let snap = GeekButton(title: L("截当前帧"), symbol: "camera", style: .subtle)
+        snap.toolTip = L("复制当前画面为 PNG 静图（按住 ⌥ 点击直接贴图到桌面）")
+        snap.onClick = { [weak self] in self?.captureCurrentFrameSnapshot() }
+        root.addSubview(snap)
+
+        let speed = GeekSegmentControl(items: MediaEditSpeed.allCases.map(\.label), selectedIndex: 1, mono: true)
+        speed.setAccessibilityLabel(L("播放倍速"))
+        speed.toolTip = L("调整预览与导出倍速")
+        speed.onSelect = { [weak self] idx in self?.handleSpeedSelected(index: idx) }
+        root.addSubview(speed)
+
+        let qIdx = GIFExportQuality.allCases.firstIndex(of: plan.gifQuality) ?? 1
+        let gifQ = GeekSegmentControl(items: GIFExportQuality.allCases.map(\.title), selectedIndex: qIdx)
+        gifQ.setAccessibilityLabel(L("GIF 清晰度"))
+        gifQ.toolTip = L("控制导出 GIF 的尺寸与帧率（轻巧 ≤640px · 标准 ≤960px · 清晰 ≤1280px）")
+        gifQ.onSelect = { [weak self] idx in self?.handleGIFQualitySelected(index: idx) }
+        root.addSubview(gifQ)
+
+        var mute: GeekButton?
+        var fmtSeg: GeekSegmentControl?
+        if sourceFormat == .mp4 {
+            let m = GeekButton(title: L("静音"), symbol: "speaker.wave.2", style: .subtle)
+            m.onClick = { [weak self] in self?.toggleMute() }
+            root.addSubview(m)
+            mute = m
+
+            let fs = GeekSegmentControl(items: ["MP4", "GIF"], selectedIndex: 0, mono: true)
+            fs.setAccessibilityLabel(L("导出格式"))
+            fs.toolTip = L("切换导出格式：保留 MP4 或直接转换为动图 GIF")
+            fs.onSelect = { [weak self] idx in self?.handleOutputFormatSelected(index: idx) }
+            root.addSubview(fs)
+            fmtSeg = fs
+        }
+
+        // 裁剪模式专属条（进入裁剪模式时替换常规编辑条）
+        let ratioSeg = GeekSegmentControl(items: CropAspectPreset.allCases.map(\.title), selectedIndex: 0)
+        ratioSeg.setAccessibilityLabel(L("裁剪比例"))
+        ratioSeg.toolTip = L("切换自由裁剪或常用画面比例")
+        ratioSeg.onSelect = { [weak self] idx in self?.handleCropAspectSelected(index: idx) }
+        root.addSubview(ratioSeg)
+
+        let resetCrop = GeekButton(title: L("还原全画面"), symbol: "arrow.counterclockwise", style: .subtle)
+        resetCrop.onClick = { [weak self] in self?.resetDraftCrop() }
+        root.addSubview(resetCrop)
+
+        let cancelCrop = GeekButton(title: L("取消"), style: .subtle)
+        cancelCrop.toolTip = L("放弃本次画面裁切修改 (Esc)")
+        cancelCrop.onClick = { [weak self] in self?.exitCropMode(commit: false) }
+        root.addSubview(cancelCrop)
+
+        let confirmCrop = GeekButton(title: L("确定裁剪"), symbol: "checkmark", style: .accent)
+        confirmCrop.toolTip = L("确认裁剪并直接预览裁后画面 (↩)")
+        confirmCrop.onClick = { [weak self] in self?.exitCropMode(commit: true) }
+        root.addSubview(confirmCrop)
+
+        // 3) 剪映式磁吸片段时间轴（y = 62, h = 68）
+        let bar = RecordingTimelineView(frame: NSRect(x: 16, y: 62, width: W - 32, height: 68))
+        bar.totalSourceDuration = plan.totalDuration
+        bar.onSelectClip = { [weak self] idx in
+            guard let self else { return }
+            self.selectedClipIndex = idx
+            self.syncEditingControlsState()
+        }
+        bar.onScrubTimeline = { [weak self] tlSec, clipIdx in
+            self?.handleScrubTimeline(seconds: tlSec, clipIndex: clipIdx)
+        }
+        bar.onBeginEdgeTrim = { [weak self] in
+            self?.pausePlayback()
+            self?.history.beginTransaction()
+        }
+        bar.onEdgeTrimChanged = { [weak self] idx, isStart, rawSourceSec in
+            self?.handleClipEdgeTrim(clipIndex: idx, isStart: isStart, rawSourceSec: rawSourceSec)
+        }
+        bar.onEndEdgeTrim = { [weak self] in
+            guard let self else { return }
+            self.history.commitTransaction()
+            self.syncTimelineAndReadouts()
+            self.syncEditingControlsState()
         }
         root.addSubview(bar)
+        self.timelineView = bar
 
-        let play = NSButton(title: L("播放 / 暂停"), target: self, action: #selector(togglePlay))
-        play.bezelStyle = .rounded
-        play.keyEquivalent = " "
-        // 按钮宽度取设计宽度与标题所需宽度的较大者（英文标题更长）
-        let fit = { (b: NSButton, w: CGFloat) -> CGFloat in max(w, ceil(b.fittingSize.width)) }
-        let playW = fit(play, 96)
-        play.frame = NSRect(x: 16, y: 18, width: playW, height: 30)
+        // 4) 底部播放、逐帧微调、重置与导出行（y = 16, h = 30）
+        let play = GeekButton(title: L("暂停"), symbol: "pause.fill", style: .subtle)
+        play.toolTip = L("播放 / 暂停 (Space)")
+        play.onClick = { [weak self] in self?.togglePlay() }
         root.addSubview(play)
+
+        let back = GeekButton(title: "", symbol: "chevron.left", style: .ghost)
+        back.setAccessibilityLabel(L("后退一帧"))
+        back.toolTip = L("后退一帧 / 0.1s（← 键，按住 ⇧ 步进 1s）")
+        back.onClick = { [weak self] in self?.stepPlayhead(direction: -1, largeStep: NSEvent.modifierFlags.contains(.shift)) }
+        root.addSubview(back)
+
+        let fwd = GeekButton(title: "", symbol: "chevron.right", style: .ghost)
+        fwd.setAccessibilityLabel(L("前进一帧"))
+        fwd.toolTip = L("前进一帧 / 0.1s（→ 键，按住 ⇧ 步进 1s）")
+        fwd.onClick = { [weak self] in self?.stepPlayhead(direction: 1, largeStep: NSEvent.modifierFlags.contains(.shift)) }
+        root.addSubview(fwd)
 
         let lbl = NSTextField(labelWithString: "")
         lbl.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         lbl.textColor = .secondaryLabelColor
-        ResultWindowChrome.placeCenteredNonFlipped(lbl, x: 24 + playW, width: 220, centerY: play.frame.midY)
+        lbl.lineBreakMode = .byTruncatingTail
         root.addSubview(lbl)
 
-        let saveBtn = NSButton(title: L("保存"), target: self, action: #selector(exportSave))
-        saveBtn.bezelStyle = .rounded
-        saveBtn.toolTip = L("保存裁剪版到默认目录（按住 ⌥ 点击另存为）")
-        root.addSubview(saveBtn)
+        let resetAll = GeekButton(title: L("重置"), style: .ghost)
+        resetAll.toolTip = L("恢复为原始未剪辑状态（可 ⌘Z 撤回）")
+        resetAll.onClick = { [weak self] in self?.performResetAll() }
+        root.addSubview(resetAll)
 
-        let copyBtn = NSButton(title: L("复制裁剪版"), target: self, action: #selector(exportCopy))
-        copyBtn.bezelStyle = .rounded
-        copyBtn.keyEquivalent = "\r"
-        let copyW = fit(copyBtn, 88), saveW = fit(saveBtn, 74)
-        copyBtn.frame = NSRect(x: W - 16 - copyW, y: 18, width: copyW, height: 30)
-        saveBtn.frame = NSRect(x: copyBtn.frame.minX - 6 - saveW, y: 18, width: saveW, height: 30)
-        root.addSubview(copyBtn)
+        let save = GeekButton(title: L("保存"), symbol: "square.and.arrow.down", style: .subtle)
+        save.toolTip = L("保存成品到默认目录（按住 ⌥ 点击另存为）")
+        save.onClick = { [weak self] in self?.exportSave() }
+        root.addSubview(save)
 
-        self.window = win; self.player = avPlayer; self.playerLayer = layer
-        self.sliderView = bar; self.timeLabel = lbl; self.playBtn = play
-        self.saveBtn = saveBtn; self.copyBtn = copyBtn
-        updateTimeLabel(start: 0, end: totalSeconds)
+        let copy = GeekButton(title: L("复制成品"), symbol: "checkmark", style: .accent)
+        copy.toolTip = L("导出并复制到剪贴板 (↩)")
+        copy.onClick = { [weak self] in self?.exportCopy() }
+        root.addSubview(copy)
 
-        if appearanceObserver == nil {
-            appearanceObserver = NotificationCenter.default.addObserver(forName: .msnipAppearanceDidChange, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.window?.appearance = GeekTheme.windowAppearance
-                    self?.sliderView?.needsDisplay = true
-                }
-            }
-        }
+        self.window = win
+        self.undoBtn = undo; self.redoBtn = redo; self.splitBtn = split; self.deleteClipBtn = del
+        self.cropBtn = crop; self.snapshotBtn = snap
+        self.speedSeg = speed; self.muteBtn = mute; self.gifQualitySeg = gifQ; self.formatSeg = fmtSeg
+        self.cropRatioSeg = ratioSeg; self.resetCropBtn = resetCrop; self.cancelCropBtn = cancelCrop; self.confirmCropBtn = confirmCrop
+        self.playBtn = play; self.stepBackBtn = back; self.stepFwdBtn = fwd
+        self.timeLabel = lbl; self.resetAllBtn = resetAll; self.saveBtn = save; self.copyBtn = copy
 
-        // 实时同步播放指针，到达裁剪终点自动暂停归位
-        let interval = CMTime(seconds: 1.0 / 30.0, preferredTimescale: 600)
-        timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] t in
-            MainActor.assumeIsolated {
-                guard let self, !self.isSeekInProgress, let bar = self.sliderView else { return }
-                let sec = CMTimeGetSeconds(t)
-                guard sec.isFinite else { return }
-                let frac = min(1.0, max(0.0, sec / self.totalSeconds))
-                bar.playheadFrac = frac
-                if (self.player?.rate ?? 0) > 0.01 && frac >= bar.endFrac {
-                    self.player?.pause()
-                    bar.playheadFrac = bar.endFrac
-                }
-            }
-        }
+        layoutControlRows()
+        updatePreviewViewportLayout()
+        syncTimelineAndReadouts()
+        syncEditingControlsState()
+        installAppearanceObserver()
 
-        loadFilmstripThumbnails(from: asset, count: 10)
-
-        NSApp.activate(ignoringOtherApps: true)
-        win.makeKeyAndOrderFront(nil)
-        avPlayer.play()
-    }
-
-    private func loadFilmstripThumbnails(from asset: AVAsset, count: Int) {
-        let gen = AVAssetImageGenerator(asset: asset)
-        gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: 140, height: 90)
-        gen.requestedTimeToleranceBefore = CMTime(seconds: 0.15, preferredTimescale: 600)
-        gen.requestedTimeToleranceAfter = CMTime(seconds: 0.15, preferredTimescale: 600)
-        self.imageGenerator = gen
-
-        let n = max(2, count)
-        let dur = totalSeconds
-        let times: [NSValue] = (0..<n).map { i in
-            let sec = dur * (Double(i) + 0.5) / Double(n)
-            return NSValue(time: CMTime(seconds: min(dur, max(0, sec)), preferredTimescale: 600))
-        }
-        var slots = Array<CGImage?>(repeating: nil, count: n)
-        var finishedCount = 0
-        let lock = NSLock()
-        self.sliderView?.thumbnails = slots
-
-        gen.generateCGImagesAsynchronously(forTimes: times) { [weak self] reqTime, cgImage, _, _, _ in
-            let reqSec = CMTimeGetSeconds(reqTime)
-            let idx = min(n - 1, max(0, Int((reqSec / max(0.001, dur)) * Double(n))))
-            lock.lock()
-            if let cg = cgImage { slots[idx] = cg }
-            finishedCount += 1
-            let shouldPush = (finishedCount == n) || (finishedCount % 3 == 0)
-            let snapshot = shouldPush ? slots : nil
-            lock.unlock()
-            if let snapshot {
-                Task { @MainActor [weak self] in
-                    guard let self, !self.completed else { return }
-                    self.sliderView?.thumbnails = snapshot
-                }
-            }
-        }
-    }
-
-    private func handleRangeChanged(startFrac: Double, endFrac: Double, seekFrac: Double) {
-        guard !isExporting else { return }
-        let s = startFrac * totalSeconds, e = endFrac * totalSeconds
-        updateTimeLabel(start: s, end: e)
-        sliderView?.playheadFrac = seekFrac
-        playAfterSeek = false
-        player?.pause()
-        seekSmoothly(to: seekFrac * totalSeconds)
-    }
-
-    private func handleScrubPlayhead(frac: Double) {
-        guard !isExporting else { return }
-        sliderView?.playheadFrac = frac
-        playAfterSeek = false
-        player?.pause()
-        seekSmoothly(to: frac * totalSeconds)
-    }
-
-    private func seekSmoothly(to seconds: Double, playWhenDone: Bool = false) {
-        let clamped = min(totalSeconds, max(0, seconds))
-        if playWhenDone { playAfterSeek = true }
-        if isSeekInProgress {
-            pendingSeekSeconds = clamped
-            return
-        }
-        performSeek(to: clamped)
-    }
-
-    private func performSeek(to seconds: Double) {
-        guard let p = player else { isSeekInProgress = false; pendingSeekSeconds = nil; playAfterSeek = false; return }
-        isSeekInProgress = true
-        pendingSeekSeconds = nil
-        let target = CMTime(seconds: seconds, preferredTimescale: 600)
-        p.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, !self.completed else { return }
-                if let next = self.pendingSeekSeconds {
-                    self.performSeek(to: next)
-                } else {
-                    self.isSeekInProgress = false
-                    if self.playAfterSeek && !self.isExporting {
-                        self.playAfterSeek = false
-                        self.player?.play()
-                    }
-                }
-            }
-        }
-    }
-
-    private func updateTimeLabel(start: Double, end: Double) {
-        let dur = max(0.1, end - start)
-        let sec = { (v: Double) in String(format: "%.1fs", v) }
-        timeLabel?.stringValue = L("%@ → %@（共 %@）", sec(start), sec(end), sec(dur))
-    }
-
-    @objc private func togglePlay() {
-        guard !isExporting, let p = player else { return }
-        if p.rate > 0.01 {
-            playAfterSeek = false
-            p.pause()
+        if let asset = mp4Asset {
+            installMP4TimeObserver()
+            loadMP4Filmstrip(from: asset, count: 16)
         } else {
-            let sFrac = sliderView?.startFrac ?? 0
-            let eFrac = sliderView?.endFrac ?? 1
-            let s = sFrac * totalSeconds
-            let cur = isSeekInProgress
-                ? ((sliderView?.playheadFrac ?? sFrac) * totalSeconds)
-                : CMTimeGetSeconds(p.currentTime())
-            let e = eFrac * totalSeconds
-            if !cur.isFinite || cur < s || cur >= e - 0.05 {
-                sliderView?.playheadFrac = sFrac
-                seekSmoothly(to: s, playWhenDone: true)
-            } else if isSeekInProgress {
-                playAfterSeek = true
-            } else {
-                p.play()
+            renderGIFFrame(atSourceSeconds: 0, force: true)
+            loadGIFFilmstrip(count: 16)
+        }
+
+        if sourceURL != nil {
+            NSApp.activate(ignoringOtherApps: true)
+            win.makeKeyAndOrderFront(nil)
+            startPlayback()
+        }
+    }
+
+    func layoutControlRows() {
+        let W = Self.winW, pad: CGFloat = 16, gap: CGFloat = 6, rowH: CGFloat = 30
+        let barY: CGFloat = 138
+        let cropMode = isEditingCrop
+
+        // 常规编辑条与裁剪专属条按当前模式切换可见性
+        let normalLeft: [NSView?] = [undoBtn, redoBtn, splitBtn, deleteClipBtn, cropBtn, snapshotBtn]
+        normalLeft.forEach { $0?.isHidden = cropMode }
+        speedSeg?.isHidden = cropMode
+        formatSeg?.isHidden = cropMode || sourceFormat != .mp4
+        let showGIFQuality = !cropMode && (plan.outputFormat == .gif)
+        gifQualitySeg?.isHidden = !showGIFQuality
+        muteBtn?.isHidden = cropMode || showGIFQuality || sourceFormat != .mp4
+
+        [cropRatioSeg, resetCropBtn, cancelCropBtn, confirmCropBtn].forEach { $0?.isHidden = !cropMode }
+
+        if cropMode {
+            var lx = pad
+            if let r = cropRatioSeg {
+                let w = max(172, r.proportionalFittingWidth)
+                r.frame = NSRect(x: lx, y: barY, width: w, height: rowH)
+                lx += w + 8
+            }
+            if let rc = resetCropBtn {
+                let w = rc.widthFitting(atLeast: 96)
+                rc.frame = NSRect(x: lx, y: barY, width: w, height: rowH)
+            }
+            var rx = W - pad
+            if let ok = confirmCropBtn {
+                let w = ok.widthFitting(atLeast: 94)
+                rx -= w
+                ok.frame = NSRect(x: rx, y: barY, width: w, height: rowH)
+                rx -= gap
+            }
+            if let cc = cancelCropBtn {
+                let w = cc.widthFitting(atLeast: 68)
+                rx -= w
+                cc.frame = NSRect(x: rx, y: barY, width: w, height: rowH)
+            }
+        } else {
+            var lx = pad
+            if let u = undoBtn { u.frame = NSRect(x: lx, y: barY, width: 28, height: rowH); lx += 30 }
+            if let r = redoBtn { r.frame = NSRect(x: lx, y: barY, width: 28, height: rowH); lx += 36 }
+            if let s = splitBtn {
+                let w = s.widthFitting(atLeast: 68)
+                s.frame = NSRect(x: lx, y: barY, width: w, height: rowH)
+                lx += w + gap
+            }
+            if let d = deleteClipBtn { d.frame = NSRect(x: lx, y: barY, width: 30, height: rowH); lx += 30 + 10 }
+            if let c = cropBtn {
+                let w = c.widthFitting(atLeast: 80)
+                c.frame = NSRect(x: lx, y: barY, width: w, height: rowH)
+                lx += w + gap
+            }
+            if let sn = snapshotBtn {
+                let w = sn.widthFitting(atLeast: 80)
+                sn.frame = NSRect(x: lx, y: barY, width: w, height: rowH)
+            }
+
+            var rx = W - pad
+            if let fs = formatSeg {
+                let w = max(84, fs.fittingWidth)
+                rx -= w
+                fs.frame = NSRect(x: rx, y: barY, width: w, height: rowH)
+                rx -= gap
+            }
+            if showGIFQuality, let gq = gifQualitySeg {
+                let w = max(124, gq.proportionalFittingWidth)
+                rx -= w
+                gq.frame = NSRect(x: rx, y: barY, width: w, height: rowH)
+                rx -= gap
+            } else if let m = muteBtn {
+                let w = m.widthFitting(atLeast: 66)
+                rx -= w
+                m.frame = NSRect(x: rx, y: barY, width: w, height: rowH)
+                rx -= gap
+            }
+            if let sp = speedSeg {
+                let w = max(148, sp.proportionalFittingWidth)
+                rx -= w
+                sp.frame = NSRect(x: rx, y: barY, width: w, height: rowH)
             }
         }
+
+        // 底部播放与导出行
+        let footY: CGFloat = 16
+        var flx = pad
+        if let p = playBtn {
+            let orig = p.title
+            p.title = L("播放"); let w1 = p.fittingWidth
+            p.title = L("暂停"); let w2 = p.fittingWidth
+            p.title = orig
+            let playW = max(74, max(w1, w2))
+            p.frame = NSRect(x: flx, y: footY, width: playW, height: rowH)
+            flx += playW + 4
+        }
+        if let back = stepBackBtn { back.frame = NSRect(x: flx, y: footY, width: 26, height: rowH); flx += 28 }
+        if let fwd = stepFwdBtn { fwd.frame = NSRect(x: flx, y: footY, width: 26, height: rowH); flx += 34 }
+
+        var rightX = W - pad
+        if let c = copyBtn {
+            let orig = c.title
+            c.title = L("复制成品"); let w1 = c.fittingWidth
+            c.title = L("转 GIF 并复制"); let w2 = c.fittingWidth
+            c.title = orig
+            let w = max(100, sourceFormat == .mp4 ? max(w1, w2) : w1)
+            rightX -= w
+            c.frame = NSRect(x: rightX, y: footY, width: w, height: rowH)
+            rightX -= gap
+        }
+        if let s = saveBtn {
+            let w = s.widthFitting(atLeast: 76)
+            rightX -= w
+            s.frame = NSRect(x: rightX, y: footY, width: w, height: rowH)
+            rightX -= gap
+        }
+        if let ra = resetAllBtn {
+            let w = ra.widthFitting(atLeast: 54)
+            rightX -= w
+            ra.frame = NSRect(x: rightX, y: footY, width: w, height: rowH)
+            rightX -= 10
+        }
+        if let lbl = timeLabel {
+            ResultWindowChrome.placeCenteredNonFlipped(lbl, x: flx, width: max(120, rightX - flx), centerY: footY + rowH * 0.5)
+        }
     }
 
-    @objc private func exportCopy() { runExport(mode: .copy) }
-    @objc private func exportSave() {
-        let saveAs = NSEvent.modifierFlags.contains(.option)
-        runExport(mode: saveAs ? .saveAs : .quickSave)
+    /// 预览视口布局：裁剪编辑态按 14pt 留白展示原画面；普通态按裁剪框所见即所得放大居中显示净图
+    func updatePreviewViewportLayout() {
+        guard let stage = stageView, let viewport = previewViewport else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        if isEditingCrop {
+            let mr = cropOverlay?.fittedMediaRect ?? stage.bounds.insetBy(dx: EditorCropOverlayView.editStageInset, dy: EditorCropOverlayView.editStageInset)
+            // stage 是非翻转视图（原点左下），cropOverlay 是翻转视图（原点左上），需做 y 翻转对齐
+            let nonFlippedY = stage.bounds.height - mr.maxY
+            viewport.frame = CGRect(x: mr.minX, y: nonFlippedY, width: mr.width, height: mr.height)
+            if let layer = playerLayer {
+                layer.videoGravity = .resize
+                layer.frame = viewport.bounds
+            }
+            gifImageView?.frame = viewport.bounds
+        } else if let crop = MediaClipEditPlan.sanitizedCropRect(plan.normalizedCropRect),
+                  mediaPixelSize.width >= 2, mediaPixelSize.height >= 2 {
+            let croppedSize = CGSize(width: crop.width * mediaPixelSize.width, height: crop.height * mediaPixelSize.height)
+            let unit = Geometry.aspectFitUnitRect(content: croppedSize, container: stage.bounds.size)
+            let vp = CGRect(
+                x: round(unit.minX * stage.bounds.width),
+                y: round(unit.minY * stage.bounds.height),
+                width: round(unit.width * stage.bounds.width),
+                height: round(unit.height * stage.bounds.height)
+            )
+            viewport.frame = vp
+            if let layer = playerLayer {
+                let fullW = vp.width / crop.width
+                let fullH = vp.height / crop.height
+                let lx = -crop.minX * fullW
+                let ly = -(1.0 - crop.maxY) * fullH
+                layer.videoGravity = .resize
+                layer.frame = CGRect(x: lx, y: ly, width: fullW, height: fullH)
+            }
+            gifImageView?.frame = viewport.bounds
+        } else {
+            viewport.frame = stage.bounds
+            if let layer = playerLayer {
+                layer.videoGravity = .resizeAspect
+                layer.frame = viewport.bounds
+            }
+            gifImageView?.frame = viewport.bounds
+        }
+
+        if sourceFormat == .gif {
+            let pos = plan.sourcePosition(forTimelineSeconds: playheadTimelineSec)
+            renderGIFFrame(atSourceSeconds: pos.sourceTime, force: true)
+        }
     }
 
-    private enum ExportTarget { case copy, quickSave, saveAs }
-
-    private func runExport(mode: ExportTarget) {
-        guard !isExporting else { return }
-        let sFrac = sliderView?.startFrac ?? 0.0, eFrac = sliderView?.endFrac ?? 1.0
-        if sFrac <= 0.005 && eFrac >= 0.995 {
-            finishWith(mode == .copy ? .copy(sourceURL) : (mode == .saveAs ? .saveAs(sourceURL) : .quickSave(sourceURL)))
-            return
-        }
-        isExporting = true
-        playAfterSeek = false
-        sliderView?.isInteractive = false
-        playBtn?.isEnabled = false
-        saveBtn?.isEnabled = false
-        copyBtn?.isEnabled = false
-        player?.pause()
-        timeLabel?.stringValue = L("正在无损裁切…")
-        let startSec = sFrac * totalSeconds, endSec = max(startSec + 0.15, eFrac * totalSeconds)
-        let outURL = sourceURL.deletingLastPathComponent().appendingPathComponent("MSnip-trim-\(Int(Date().timeIntervalSince1970 * 1000)).mp4")
-        try? FileManager.default.removeItem(at: outURL)
-
-        let asset = AVURLAsset(url: sourceURL)
-        let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough)
-            ?? AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality)
-        guard let exp = session else {
-            finishWith(mode == .copy ? .copy(sourceURL) : (mode == .saveAs ? .saveAs(sourceURL) : .quickSave(sourceURL)))
-            return
-        }
-        exp.outputURL = outURL
-        exp.outputFileType = .mp4
-        exp.timeRange = CMTimeRange(
-            start: CMTime(seconds: startSec, preferredTimescale: 600),
-            end: CMTime(seconds: endSec, preferredTimescale: 600)
-        )
-        self.activeExport = exp
-        exp.exportAsynchronously { [weak self] in
+    private func installAppearanceObserver() {
+        guard appearanceObserver == nil else { return }
+        appearanceObserver = NotificationCenter.default.addObserver(forName: .msnipAppearanceDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, !self.completed else {
-                    try? FileManager.default.removeItem(at: outURL)
-                    return
-                }
-                let completedOK = (self.activeExport?.status == .completed)
-                self.activeExport = nil
-                let hasOut = completedOK && FileManager.default.fileExists(atPath: outURL.path)
-                if !hasOut { try? FileManager.default.removeItem(at: outURL) }
-                let finalURL = hasOut ? outURL : self.sourceURL!
-                if finalURL != self.sourceURL { try? FileManager.default.removeItem(at: self.sourceURL) }
-                self.finishWith(mode == .copy ? .copy(finalURL) : (mode == .saveAs ? .saveAs(finalURL) : .quickSave(finalURL)))
+                guard let self else { return }
+                self.window?.appearance = GeekTheme.windowAppearance
+                self.window?.backgroundColor = GeekTheme.windowBg
+                self.window?.contentView?.needsDisplay = true
+                self.timelineView?.needsDisplay = true
+                self.cropOverlay?.needsDisplay = true
+                self.metaPill?.needsDisplay = true
             }
         }
     }
@@ -341,222 +610,42 @@ final class RecordingTrimWindowController: NSObject, NSWindowDelegate {
         win.makeKeyAndOrderFront(nil)
     }
 
-    func cancelAndClose() {
-        finishWith(.cancel)
-    }
+    func cancelAndClose() { finishWith(.cancel) }
 
     func windowWillClose(_ notification: Notification) {
         if !completed { finishWith(.cancel) }
     }
 
-    private func finishWith(_ result: Result) {
-        guard !completed else { return }
-        completed = true
-        if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs); appearanceObserver = nil }
-        imageGenerator?.cancelAllCGImageGeneration(); imageGenerator = nil
-        if let obs = timeObserver { player?.removeTimeObserver(obs); timeObserver = nil }
-        sliderView?.thumbnails = []
-        activeExport?.cancelExport(); activeExport = nil
-        player?.pause(); player = nil; playerLayer = nil
-        let cb = onComplete; onComplete = nil
-        window?.delegate = nil; window?.orderOut(nil); window = nil
-        cb?(result)
-    }
-}
-
-/// 支持 `Esc` 与 `⌘W` 关闭的 MP4 裁剪浮窗面板
-private final class TrimPanel: NSPanel {
-    override func cancelOperation(_ sender: Any?) {
-        performClose(sender)
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
-            performClose(nil)
+    #if DEBUG
+    func debugPrepareForAudit(format: RecordingFormat, sampleImage: CGImage, enterCrop: Bool = false) {
+        self.sourceURL = nil
+        self.sourceFormat = format
+        self.hasAudioTrack = (format == .mp4)
+        self.mediaPixelSize = CGSize(width: sampleImage.width, height: sampleImage.height)
+        self.history = MediaClipEditHistory(initial: MediaClipEditPlan(totalDuration: 6.4, sourceFormat: format))
+        _ = self.history.commit { p in
+            p.setOuterTrim(start: 0.4, end: 5.8)
+            _ = p.split(atTimelineSeconds: 2.2)
+            _ = p.split(atTimelineSeconds: 3.4)
+            _ = p.deleteClip(at: 1)
+            if format == .gif {
+                p.speed = .fast15
+                p.normalizedCropRect = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+            }
             return true
         }
-        return super.performKeyEquivalent(with: event)
+        self.selectedClipIndex = 1
+        self.playheadTimelineSec = 1.6
+        self.buildEditorWindow(mp4Asset: nil, on: nil)
+        self.gifImageView?.image = NSImage(cgImage: sampleImage, size: NSSize(width: sampleImage.width, height: sampleImage.height))
+        self.timelineView?.sourceThumbnails = Array(repeating: sampleImage, count: 16)
+        self.speedSeg?.selectedIndex = MediaEditSpeed.allCases.firstIndex(of: plan.speed) ?? 1
+        if enterCrop { self.enterCropMode() }
+        self.layoutControlRows()
+        self.updatePreviewViewportLayout()
+        self.syncPlayButton()
+        self.syncTimelineAndReadouts()
+        self.syncEditingControlsState()
     }
-}
-
-/// 带视频胶片帧预览、左右裁剪手柄、实时播放指针与拖拽时间气泡的时间轴控件
-private final class TrimRangeBarView: NSView {
-    var totalSeconds: Double = 1.0
-    var startFrac: Double = 0.0 { didSet { needsDisplay = true } }
-    var endFrac: Double = 1.0 { didSet { needsDisplay = true } }
-    var playheadFrac: Double = 0.0 { didSet { needsDisplay = true } }
-    var thumbnails: [CGImage?] = [] { didSet { needsDisplay = true } }
-    var isInteractive: Bool = true { didSet { if !isInteractive { dragging = nil } } }
-
-    var onRangeChanged: ((Double, Double, Double) -> Void)?
-    var onScrubPlayhead: ((Double) -> Void)?
-
-    private enum DragTarget { case start, end, playhead }
-    private var dragging: DragTarget? { didSet { needsDisplay = true } }
-    private var hoveredTarget: DragTarget?
-
-    override var isFlipped: Bool { true }
-    // 关键：禁止点击/拖拽时间轴时触发 isMovableByWindowBackground 带着整个窗口一起移动
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    private var trackRect: CGRect { CGRect(x: 12, y: 20, width: max(24, bounds.width - 24), height: 32) }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach { removeTrackingArea($0) }
-        addTrackingArea(NSTrackingArea(
-            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self, userInfo: nil
-        ))
-    }
-
-    private func hitTarget(at p: CGPoint) -> DragTarget {
-        let tr = trackRect
-        let sx = tr.minX + CGFloat(startFrac) * tr.width
-        let ex = tr.minX + CGFloat(endFrac) * tr.width
-        let ds = abs(p.x - sx), de = abs(p.x - ex)
-        let handleHitRadius: CGFloat = 14
-        if ds <= handleHitRadius || de <= handleHitRadius {
-            return ds <= de ? .start : .end
-        }
-        return .playhead
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        guard isInteractive else { hoveredTarget = nil; NSCursor.arrow.set(); return }
-        let p = convert(event.locationInWindow, from: nil)
-        guard trackRect.insetBy(dx: -12, dy: -4).contains(p) else {
-            hoveredTarget = nil; NSCursor.arrow.set(); return
-        }
-        let target = hitTarget(at: p)
-        hoveredTarget = target
-        if target == .start || target == .end { NSCursor.resizeLeftRight.set() }
-        else { NSCursor.pointingHand.set() }
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hoveredTarget = nil
-        if dragging == nil { NSCursor.arrow.set() }
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard isInteractive else { return }
-        let p = convert(event.locationInWindow, from: nil)
-        dragging = hitTarget(at: p)
-        if dragging == .start || dragging == .end { NSCursor.resizeLeftRight.set() }
-        updateDrag(at: p.x)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard isInteractive else { return }
-        updateDrag(at: convert(event.locationInWindow, from: nil).x)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        dragging = nil
-        NSCursor.arrow.set()
-    }
-
-    private func updateDrag(at x: CGFloat) {
-        guard let target = dragging else { return }
-        let tr = trackRect
-        let f = Double(min(1, max(0, (x - tr.minX) / tr.width)))
-        let minSpan = min(0.08, max(0.02, 0.25 / max(1.0, totalSeconds)))
-        switch target {
-        case .start:
-            startFrac = min(f, endFrac - minSpan)
-            onRangeChanged?(startFrac, endFrac, startFrac)
-        case .end:
-            endFrac = max(f, startFrac + minSpan)
-            onRangeChanged?(startFrac, endFrac, endFrac)
-        case .playhead:
-            let clamped = min(endFrac, max(startFrac, f))
-            playheadFrac = clamped
-            onScrubPlayhead?(clamped)
-        }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let tr = trackRect
-        let trackPath = CGPath(roundedRect: tr, cornerWidth: 6, cornerHeight: 6, transform: nil)
-
-        // 1) 视频胶片帧缩略图底带（所见即所得定位首尾画面）
-        ctx.saveGState()
-        ctx.addPath(trackPath); ctx.clip()
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.35).cgColor)
-        ctx.fill(tr)
-        if !thumbnails.isEmpty {
-            let tileW = tr.width / CGFloat(thumbnails.count)
-            for (i, cgOpt) in thumbnails.enumerated() {
-                guard let cg = cgOpt else { continue }
-                let tile = CGRect(x: tr.minX + CGFloat(i) * tileW, y: tr.minY, width: ceil(tileW) + 0.5, height: tr.height)
-                ctx.saveGState()
-                ctx.clip(to: tile)
-                let iw = max(1, CGFloat(cg.width)), ih = max(1, CGFloat(cg.height))
-                let sc = max(tile.width / iw, tile.height / ih)
-                let dw = iw * sc, dh = ih * sc
-                let dst = CGRect(x: tile.midX - dw * 0.5, y: tile.midY - dh * 0.5, width: dw, height: dh)
-                ctx.translateBy(x: 0, y: dst.minY + dst.maxY); ctx.scaleBy(x: 1, y: -1)
-                ctx.interpolationQuality = .medium
-                ctx.draw(cg, in: dst)
-                ctx.restoreGState()
-            }
-        }
-
-        // 2) 被裁掉的首尾暗化遮罩
-        let sx = tr.minX + CGFloat(startFrac) * tr.width
-        let ex = tr.minX + CGFloat(endFrac) * tr.width
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.62).cgColor)
-        if sx > tr.minX { ctx.fill(CGRect(x: tr.minX, y: tr.minY, width: sx - tr.minX, height: tr.height)) }
-        if ex < tr.maxX { ctx.fill(CGRect(x: ex, y: tr.minY, width: tr.maxX - ex, height: tr.height)) }
-        ctx.restoreGState()
-
-        // 3) 保留区间蓝色高亮边框
-        let sel = CGRect(x: sx, y: tr.minY, width: max(4, ex - sx), height: tr.height)
-        ctx.setStrokeColor(MSnipUITheme.accent.cgColor)
-        ctx.setLineWidth(2.4)
-        ctx.stroke(sel)
-
-        // 4) 当前播放 / 预览时间指针
-        let px = tr.minX + CGFloat(min(1, max(0, playheadFrac))) * tr.width
-        let needle = CGRect(x: round(px) - 1.25, y: tr.minY - 2, width: 2.5, height: tr.height + 4)
-        ctx.saveGState()
-        ctx.setShadow(offset: .zero, blur: 3, color: NSColor.black.withAlphaComponent(0.65).cgColor)
-        ctx.setFillColor(NSColor.white.cgColor)
-        ctx.addPath(CGPath(roundedRect: needle, cornerWidth: 1.25, cornerHeight: 1.25, transform: nil))
-        ctx.fillPath()
-        ctx.restoreGState()
-
-        // 5) 左右双裁剪手柄（带白色细竖纹抓取提示）
-        for hx in [sx, ex] {
-            let hr = CGRect(x: round(hx - 6), y: tr.minY - 2, width: 12, height: tr.height + 4)
-            ctx.setFillColor(MSnipUITheme.accent.cgColor)
-            ctx.addPath(CGPath(roundedRect: hr, cornerWidth: 4, cornerHeight: 4, transform: nil))
-            ctx.fillPath()
-            ctx.setFillColor(NSColor.white.withAlphaComponent(0.88).cgColor)
-            ctx.fill(CGRect(x: hr.midX - 1, y: hr.midY - 6, width: 2, height: 12))
-        }
-
-        // 6) 拖拽时在手柄/指针上方实时显示当前精确时间（如 2.4s）
-        if let active = dragging {
-            let frac: Double = (active == .start) ? startFrac : (active == .end ? endFrac : playheadFrac)
-            let bx = tr.minX + CGFloat(frac) * tr.width
-            let text = String(format: "%.1fs", frac * totalSeconds)
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold),
-                .foregroundColor: NSColor.white
-            ]
-            let sz = (text as NSString).size(withAttributes: attrs)
-            let pw = ceil(sz.width) + 10, ph: CGFloat = 16
-            let pillX = min(max(tr.minX, round(bx - pw * 0.5)), tr.maxX - pw)
-            let pillR = CGRect(x: pillX, y: 1, width: pw, height: ph)
-            ctx.setFillColor(MSnipUITheme.accent.cgColor)
-            ctx.addPath(CGPath(roundedRect: pillR, cornerWidth: 5, cornerHeight: 5, transform: nil))
-            ctx.fillPath()
-            (text as NSString).draw(at: NSPoint(x: round(pillR.midX - sz.width * 0.5), y: round(pillR.midY - sz.height * 0.5)), withAttributes: attrs)
-        }
-    }
+    #endif
 }

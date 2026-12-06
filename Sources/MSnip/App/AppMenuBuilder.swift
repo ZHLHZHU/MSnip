@@ -40,10 +40,10 @@ extension AppController {
             )
         }
 
-        // 若存在进行中的录屏或 MP4 裁剪窗口，在顶部提供直达操作，绝不卡死在红点态
+        // 若存在进行中的录屏或剪辑窗口，在顶部提供直达操作，绝不卡死在红点态
         if let rec = activeRecording {
             if rec.isShowingTrimWindow {
-                addItem(title: L("回到 MP4 裁剪窗口"), symbol: "scissors", action: #selector(finishActiveRecordingFromMenu))
+                addItem(title: L("回到录屏剪辑窗口"), symbol: "scissors", action: #selector(finishActiveRecordingFromMenu))
             } else {
                 addItem(title: L("完成并复制当前录屏"), symbol: "stop.circle", action: #selector(finishActiveRecordingFromMenu))
                 addItem(title: L("放弃当前录屏"), symbol: "xmark.circle", action: #selector(cancelActiveRecordingFromMenu))

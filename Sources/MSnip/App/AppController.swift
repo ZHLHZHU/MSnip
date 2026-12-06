@@ -234,7 +234,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if hasDelayedCapture { delayedCapture.cancel() }
         if let rec = activeRecording {
             if rec.focusTrimWindowIfNeeded() {
-                ToastHUD.show(message: L("请先完成或关闭当前 MP4 裁剪窗口"))
+                ToastHUD.show(message: L("请先完成或关闭当前录屏剪辑窗口"))
             } else {
                 ToastHUD.show(message: L("正在录屏中 · 可在菜单栏结束或按 Esc 取消"))
             }
@@ -417,7 +417,7 @@ extension AppController {
         if hasDelayedCapture { delayedCapture.cancel() }
         if let rec = activeRecording {
             if rec.focusTrimWindowIfNeeded() {
-                ToastHUD.show(message: L("请先完成或关闭当前 MP4 裁剪窗口"))
+                ToastHUD.show(message: L("请先完成或关闭当前录屏剪辑窗口"))
             } else {
                 ToastHUD.show(message: L("正在录屏中 · 可在菜单栏结束或按 Esc 取消"))
             }

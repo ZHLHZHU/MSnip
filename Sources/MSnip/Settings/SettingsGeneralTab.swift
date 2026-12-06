@@ -19,6 +19,7 @@ final class GeneralModeControls {
     var mp4FpsSegment: GeekSegmentControl?
     var recordCursorSwitch: GeekToggleSwitch?
     var recordAudioSwitch: GeekToggleSwitch?
+    var recordMicSwitch: GeekToggleSwitch?
     var extra = GeneralExtraControls()
 }
 
@@ -495,8 +496,8 @@ extension TranslationSettingsWindow {
         let afterCaptureModesY = appendCaptureModesCard(in: content, startY: startY, cardX: cardX, cardW: cardW)
         let recStartY = afterCaptureModesY + sectionGap
 
-        // 1) 录屏参数（5 行）
-        let recCard = makeSettingsCard(title: L("录屏参数"), rows: 5, y: recStartY, cardX: cardX, cardW: cardW, in: content)
+        // 1) 录屏参数（6 行）
+        let recCard = makeSettingsCard(title: L("录屏参数"), rows: 6, y: recStartY, cardX: cardX, cardW: cardW, in: content)
 
         modeControls.gifPresetSegment = addSegmentRow(
             L("GIF 清晰度与帧率"), row: 0, width: 312,
@@ -536,6 +537,35 @@ extension TranslationSettingsWindow {
             L("MP4 录制系统音频"), row: 4,
             tip: L("仅对 MP4 生效（ScreenCaptureKit 原生内录系统声音，自动排除 MSnip 自身提示音）"), in: recCard
         ) { [weak self] on in self?.onAppConfigMutated? { $0.recordingOptions.captureSystemAudio = on } }
+        modeControls.recordMicSwitch = addSwitchRow(
+            L("MP4 录制麦克风旁白"), row: 5,
+            tip: L("仅对 MP4 生效（开启时按需申请系统麦克风权限，可与系统内录同时录制，录完自动释放设备）"), in: recCard
+        ) { [weak self] on in
+            guard let self else { return }
+            if !on {
+                self.onAppConfigMutated? { $0.recordingOptions.captureMicrophone = false }
+                return
+            }
+            Task { @MainActor [weak self] in
+                let granted = await MicrophoneCapture.requestPermissionIfNeeded()
+                guard let self else { return }
+                if granted {
+                    self.onAppConfigMutated? { $0.recordingOptions.captureMicrophone = true }
+                } else {
+                    self.modeControls.recordMicSwitch?.isOn = false
+                    ToastHUD.show(
+                        message: L("未获得麦克风权限"),
+                        subtitle: L("请在「系统设置 › 隐私与安全性 › 麦克风」中允许 MSnip"),
+                        actionTitle: L("打开设置 ›"),
+                        onAction: {
+                            if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                                NSWorkspace.shared.open(u)
+                            }
+                        }
+                    )
+                }
+            }
+        }
 
         // 2) 命名、贴图与反馈（5 行，右侧 224pt 统一圆角控件列对齐 + 文件名实时预览）
         let yMid = recCard.frame.maxY + sectionGap
@@ -678,6 +708,7 @@ extension TranslationSettingsWindow {
         if let fIdx = MP4FrameRateMode.allCases.firstIndex(of: ro.mp4FPSMode) { modeControls.mp4FpsSegment?.selectedIndex = fIdx }
         modeControls.recordCursorSwitch?.isOn = ro.showsCursor
         modeControls.recordAudioSwitch?.isOn = ro.captureSystemAudio
+        modeControls.recordMicSwitch?.isOn = ro.captureMicrophone
         modeControls.extra.filenameField?.stringValue = cfg.filenameTemplate
         updateFilenamePreview()
         modeControls.extra.pinGlowSlider?.value = cfg.pinGlowStrength

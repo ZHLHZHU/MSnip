@@ -6,7 +6,7 @@
 "查看冲突 ›" = "View Conflicts ›";
 "MSnip（麦截）· 点击展开菜单 · ⌥+左键切换暂存架" = "MSnip · Click to open the menu · ⌥-click to toggle the Shelf";
 "MSnip（麦截）" = "MSnip";
-"请先完成或关闭当前 MP4 裁剪窗口" = "Finish or close the MP4 trim window first";
+"请先完成或关闭当前录屏剪辑窗口" = "Finish or close the recording editor first";
 "正在录屏中 · 可在菜单栏结束或按 Esc 取消" = "Recording · Stop it from the menu bar or press Esc to cancel";
 "已复制(含路径)" = "Copied (with path)";
 "已复制截图与临时 PNG 路径" = "Copied the screenshot and a temporary PNG path";
@@ -22,7 +22,7 @@
 "✓ 已复制当前全屏（保存文件失败）" = "✓ Copied the current screen (saving the file failed)";
 
 /* App/AppMenuBuilder.swift */
-"回到 MP4 裁剪窗口" = "Back to MP4 Trim Window";
+"回到录屏剪辑窗口" = "Back to Recording Editor";
 "完成并复制当前录屏" = "Finish and Copy Recording";
 "放弃当前录屏" = "Discard Recording";
 "开启屏幕录制权限…" = "Enable Screen Recording Permission…";
@@ -245,6 +245,8 @@
 "录屏显示鼠标光标" = "Show pointer in recordings";
 "仅对 MP4 生效（ScreenCaptureKit 原生内录系统声音，自动排除 MSnip 自身提示音）" = "MP4 only (records system audio with ScreenCaptureKit, excluding MSnip's own sounds)";
 "MP4 录制系统音频" = "Record system audio (MP4)";
+"MP4 录制麦克风旁白" = "Record microphone narration (MP4)";
+"仅对 MP4 生效（开启时按需申请系统麦克风权限，可与系统内录同时录制，录完自动释放设备）" = "MP4 only (requests mic access when enabled; works with system audio and releases mic after recording)";
 "命名、贴图与反馈" = "Naming, Pins & Feedback";
 "支持占位符：{date} {time} {yyyy} {MM} {dd} {HH} {mm} {ss} {w} {h}（留空自动恢复默认）" = "Placeholders: {date} {time} {yyyy} {MM} {dd} {HH} {mm} {ss} {w} {h} (leave empty for the default)";
 "保存文件名模板" = "File name template";
@@ -954,20 +956,82 @@
 "聚光灯高亮 (%@ · 框选聚焦区域)" = "Spotlight (%@ · drag to highlight focus area)";
 "继续录制 (Space)" = "Resume (Space)";
 "暂停录制 (Space)" = "Pause (Space)";
-"结束录制并打开首尾裁剪预览 (MP4)" = "Stop and trim the start and end (MP4)";
+"暂停倒计时并微调选区 / 切换格式 / 麦克风" = "Pause countdown to adjust area, format, or mic";
+"开启麦克风旁白收音（将自动切换为 MP4）" = "Enable microphone narration (switches format to MP4)";
+"已开启麦克风旁白收音（点击关闭）" = "Microphone narration on (click to turn off)";
+"点击开启麦克风旁白收音 (MP4)" = "Click to record microphone narration (MP4)";
+"结束录制并打开剪辑窗口（裁切 / 删片段 / 倍速 / 转 GIF）" = "Stop and open editor (trim, cut, speed, convert to GIF)";
+"结束录制并打开剪辑窗口（裁切 / 删片段 / 倍速 / 抽帧）" = "Stop and open editor (trim, cut, speed, snapshot)";
 "结束并保存 %@ 到默认目录（按住 ⌥ 点击另存为）" = "Stop and save the %@ to the default folder (⌥-click to Save As)";
 "放弃录制 (Esc)" = "Discard recording (Esc)";
 "完成并复制 %@ 到剪贴板 (↩)" = "Stop and copy the %@ to the clipboard (↩)";
 "正在封装 %@…" = "Finishing %@…";
 
 /* Recording/RecordingTrimWindow.swift */
-"裁剪录屏 MP4" = "Trim MP4 Recording";
-"播放 / 暂停" = "Play / Pause";
+"编辑录屏 MP4" = "Edit MP4 Recording";
+"编辑动图 GIF" = "Edit GIF Recording";
+"自由" = "Free";
+"入点 %@" = "In %@";
+"出点 %@" = "Out %@";
+"撤销上一步编辑 (⌘Z)" = "Undo last edit (⌘Z)";
+"重做上一步撤销 (⇧⌘Z)" = "Redo last undone edit (⇧⌘Z)";
+"分割" = "Split";
+"在当前指针处将片段切开，随后可点选任意块按 ⌫ 删除 (⌘B / S)" = "Split the clip at the playhead, then select any piece and press ⌫ to delete (⌘B / S)";
+"删除片段" = "Delete clip";
+"删除当前选中的片段，前后片段自动磁吸拼接 (⌫)" = "Delete the selected clip and close the gap automatically (⌫)";
+"指针离片段边缘过近，无法分割" = "Playhead is too close to a clip edge to split";
+"至少保留 1 个片段；先用「分割」切开再删除不要的部分" = "At least 1 clip must remain; use Split first, then delete the unwanted piece";
+"裁剪画面" = "Crop";
+"裁切画面多余边缘，支持比例锁定与裁后所见即所得预览" = "Crop unwanted edges with aspect ratio presets and zoomed WYSIWYG preview";
+"裁剪比例" = "Crop ratio";
+"切换自由裁剪或常用画面比例" = "Switch between freeform crop and common aspect ratios";
+"还原全画面" = "Reset Crop";
+"放弃本次画面裁切修改 (Esc)" = "Discard crop changes (Esc)";
+"确定裁剪" = "Apply Crop";
+"确认裁剪并直接预览裁后画面 (↩)" = "Apply crop and preview the cropped video directly (↩)";
+"重置" = "Reset";
+"恢复为原始未剪辑状态（可 ⌘Z 撤回）" = "Reset all edits back to original (undoable with ⌘Z)";
+"截当前帧" = "Frame";
+"复制当前画面为 PNG 静图（按住 ⌥ 点击直接贴图到桌面）" = "Copy the current frame as PNG (⌥-click to pin to screen)";
+"播放倍速" = "Playback speed";
+"调整预览与导出倍速" = "Adjust preview and export speed";
+"GIF 清晰度" = "GIF quality";
+"控制导出 GIF 的尺寸与帧率（轻巧 ≤640px · 标准 ≤960px · 清晰 ≤1280px）" = "Control GIF size & fps (Light ≤640px · Standard ≤960px · Crisp ≤1280px)";
+"轻巧" = "Light";
+"清晰" = "Crisp";
+"静音" = "Mute";
+"导出格式" = "Export format";
+"切换导出格式：保留 MP4 或直接转换为动图 GIF" = "Export as MP4 or convert directly to animated GIF";
+"播放 / 暂停 (Space)" = "Play / Pause (Space)";
+"播放" = "Play";
+"暂停" = "Pause";
+"后退一帧" = "Step backward";
+"后退一帧 / 0.1s（← 键，按住 ⇧ 步进 1s）" = "Step back 1 frame / 0.1 s (← · hold ⇧ for 1 s)";
+"前进一帧" = "Step forward";
+"前进一帧 / 0.1s（→ 键，按住 ⇧ 步进 1s）" = "Step forward 1 frame / 0.1 s (→ · hold ⇧ for 1 s)";
 "保存" = "Save";
-"保存裁剪版到默认目录（按住 ⌥ 点击另存为）" = "Save the trimmed video to the default folder (⌥-click to Save As)";
-"复制裁剪版" = "Copy Trimmed";
-"%@ → %@（共 %@）" = "%@ → %@ (%@ total)";
-"正在无损裁切…" = "Trimming…";
+"保存成品到默认目录（按住 ⌥ 点击另存为）" = "Save the edited clip to the default folder (⌥-click to Save As)";
+"复制成品" = "Copy Clip";
+"转 GIF 并复制" = "Copy as GIF";
+"导出并复制到剪贴板 (↩)" = "Export and copy to clipboard (↩)";
+"抓取当前帧失败" = "Failed to extract current frame";
+"已将当前帧贴图到桌面 (%@×%@)" = "Pinned current frame (%@×%@)";
+"已复制当前帧 PNG (%@×%@)" = "Copied current frame as PNG (%@×%@)";
+"已静音：导出将移除音轨（点击恢复声音）" = "Muted: audio track will be removed (click to unmute)";
+"点击一键静音并移除导出音轨" = "Mute preview and strip audio on export";
+"当前视频不含音轨" = "This video has no audio track";
+"%@ / %@ · %@ 段" = "%@ / %@ · %@ clip(s)";
+"%@ 帧" = "%@ frame(s)";
+"正在转换为 GIF…" = "Converting to GIF…";
+"正在导出 %@…" = "Exporting %@…";
+"导出失败，请调整剪辑区间后重试" = "Export failed; adjust the edit range and try again";
+
+/* Recording/RecordingSessionSupport.swift */
+"拖动选区或 8 向手柄微调范围 · 按 ↩ 开始录制" = "Drag frame or handles to adjust · Press ↩ to record";
+"未获得麦克风权限" = "Microphone access denied";
+"请在「系统设置 › 隐私与安全性 › 麦克风」中允许 MSnip" = "Allow MSnip in System Settings › Privacy & Security › Microphone";
+"打开设置 ›" = "Open Settings ›";
+"已切换为 MP4 并开启麦克风旁白收音" = "Switched to MP4 with microphone narration on";
 
 /* Recording/RegionRecordingSession.swift */
 "选区录屏就绪 · 选择 GIF/MP4 后点击开始录制" = "Ready to record · Pick GIF or MP4, then click Record";

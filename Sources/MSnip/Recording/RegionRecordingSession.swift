@@ -19,19 +19,27 @@ final class RegionRecordingSession {
 
     var onFormatChanged: ((RecordingFormat) -> Void)?
     var onHUDPrefChanged: ((Bool) -> Void)?
+    var onMicPrefChanged: ((Bool) -> Void)?
+    var onSnapshotCopy: ((CGImage, CGFloat) -> Void)?
+    var onSnapshotPin: ((CGImage, CGFloat, NSScreen?) -> Void)?
     var onCaptureStopped: (() -> Void)?
     var onComplete: ((Outcome) -> Void)?
 
     var borderWindow: NSPanel?
+    var adjustPanel: RecordingDrawPanel?
     var drawWindow: RecordingDrawPanel?
     var controlWindow: NSPanel?
     var annotationBarWindow: NSPanel?
     var trimController: RecordingTrimWindowController?
+    var frameAdjustView: RecordingFrameAdjustView?
+    var isAdjustingFrame = false
+    var adjustStartLocalRect: CGRect = .zero
     let borderView = LongShotBorderView()
     let drawOverlayView = RecordingDrawOverlayView()
     let controlBar = RecordingControlBarView()
     let annotationBar = RecordingAnnotationBarView()
     let streamSampler = RegionStreamSampler()
+    let microphoneCapture = MicrophoneCapture()
     let overlayCompositor = RecordingOverlayCompositor(isEnabled: true)
     var recordingOptions = RecordingOptions()
 
@@ -72,6 +80,7 @@ final class RegionRecordingSession {
         self.saveDirHint = initialSaveDirectory
 
         controlBar.format = defaultFormat
+        controlBar.microphoneEnabled = recordingOptions.captureMicrophone
         controlBar.interactionHUDEnabled = interactionHUD
         overlayCompositor.isEnabled = interactionHUD
         overlayCompositor.setLogicalSize(selectionLocalTopLeft.size)
@@ -96,6 +105,7 @@ final class RegionRecordingSession {
         controlBar.onAction = { [weak self] act in self?.handleBarAction(act) }
         installKeyMonitors()
         if autoStartCountdown { startCountdownThenRecord() }
+        else { enterPreRecordAdjustMode() }
         bWin.orderFrontRegardless(); dWin.orderFrontRegardless(); cWin.orderFrontRegardless()
     }
 
@@ -108,6 +118,8 @@ final class RegionRecordingSession {
             if let scr = targetScreen {
                 repositionControlWindow(around: Self.toAppKitScreenRect(localTopLeft: localCaptureRect, on: scr), on: scr)
             }
+        case .toggleMicrophone: toggleMicrophonePref()
+        case .pauseToAdjust:    enterPreRecordAdjustMode()
         case .toggleInteractionHUD:
             let next = !controlBar.interactionHUDEnabled
             controlBar.interactionHUDEnabled = next; overlayCompositor.isEnabled = next; onHUDPrefChanged?(next)
@@ -126,10 +138,14 @@ final class RegionRecordingSession {
 
     func beginStreamRecording() {
         guard !controlBar.isRecording, let screen = targetScreen else { return }
+        exitPreRecordAdjustMode()
         countdownTimer?.invalidate(); countdownTimer = nil
         borderView.countdownNumber = nil
         controlBar.countdownNumber = nil
         let fmt = controlBar.format
+        var activeOptions = recordingOptions
+        let wantMic = (fmt == .mp4 && recordingOptions.captureMicrophone && MicrophoneCapture.isAuthorized)
+        activeOptions.captureMicrophone = wantMic
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MSnipClips", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         Self.pruneStaleTempClips(in: dir)
@@ -137,21 +153,21 @@ final class RegionRecordingSession {
         let outURL = dir.appendingPathComponent("MSnip-\(stamp).\(fmt.rawValue)")
 
         let scale = max(1.0, screen.backingScaleFactor)
-        let mp4Size = recordingOptions.mp4Resolution.scaledEvenSize(
+        let mp4Size = activeOptions.mp4Resolution.scaledEvenSize(
             width: max(64, Int((localCaptureRect.width * scale).rounded())),
             height: max(64, Int((localCaptureRect.height * scale).rounded()))
         )
-        let resolvedMP4FPS = recordingOptions.mp4FPSMode.resolveFPS(
+        let resolvedMP4FPS = activeOptions.mp4FPSMode.resolveFPS(
             displayMaxFPS: screen.maximumFramesPerSecond, outputWidth: mp4Size.width, outputHeight: mp4Size.height
         )
-        let enc = MediaClipEncoder(format: fmt, outputURL: outURL, options: recordingOptions, targetMP4FPS: resolvedMP4FPS)
-        MSnipLog.info(.recording, "Recording start \(fmt.rawValue) \(Int(localCaptureRect.width))×\(Int(localCaptureRect.height))pt @\(Int(scale))x fps=\(fmt == .mp4 ? resolvedMP4FPS : recordingOptions.clampedGifFPS) audio=\(fmt == .mp4 && recordingOptions.captureSystemAudio)")
+        let enc = MediaClipEncoder(format: fmt, outputURL: outURL, options: activeOptions, targetMP4FPS: resolvedMP4FPS)
+        MSnipLog.info(.recording, "Recording start \(fmt.rawValue) \(Int(localCaptureRect.width))×\(Int(localCaptureRect.height))pt @\(Int(scale))x fps=\(fmt == .mp4 ? resolvedMP4FPS : activeOptions.clampedGifFPS) audio=\(fmt == .mp4 && activeOptions.captureSystemAudio) mic=\(wantMic)")
         self.encoder = enc; self.accumulatedActiveTime = 0; self.paused = false
         let now = CACurrentMediaTime(); self.segmentStartMediaTime = now
 
         controlBar.isRecording = true; controlBar.isPaused = false; controlBar.elapsedSeconds = 0
         borderView.statusStyle = .recording
-        let fpsTag = fmt == .mp4 ? " \(resolvedMP4FPS)fps" : " \(recordingOptions.clampedGifFPS)fps"
+        let fpsTag = fmt == .mp4 ? " \(resolvedMP4FPS)fps" : " \(activeOptions.clampedGifFPS)fps"
         borderView.statusText = L("正在录制 %@%@ · 框内可直接点击操作", fmt.badgeTitle, fpsTag)
         repositionControlWindow(around: Self.toAppKitScreenRect(localTopLeft: localCaptureRect, on: screen), on: screen)
 
@@ -166,7 +182,7 @@ final class RegionRecordingSession {
                 enc.appendCapturedPixelBuffer(pb, at: virtualTime, compositor: compositor)
             }
         }
-        let wantAudio = (fmt == .mp4 && recordingOptions.captureSystemAudio)
+        let wantAudio = (fmt == .mp4 && activeOptions.captureSystemAudio)
         var audioCB: (@Sendable (CMSampleBuffer) -> Void)?
         if wantAudio {
             audioCB = { sb in
@@ -174,12 +190,18 @@ final class RegionRecordingSession {
                 enc.appendAudioSampleBuffer(sb, at: virtualTime)
             }
         }
+        if wantMic {
+            _ = microphoneCapture.start { sb in
+                guard let virtualTime = clock.sampleTimeIfActive(marksVideoFrame: false) else { return }
+                enc.appendMicrophoneSampleBuffer(sb, at: virtualTime)
+            }
+        }
         streamSampler.start(
             screen: screen,
             localTopLeftRect: localCaptureRect,
-            fps: fmt == .gif ? recordingOptions.clampedGifFPS : resolvedMP4FPS,
-            showsCursor: recordingOptions.showsCursor,
-            maxLongSide: fmt == .mp4 ? recordingOptions.mp4Resolution.maxLongSide : nil,
+            fps: fmt == .gif ? activeOptions.clampedGifFPS : resolvedMP4FPS,
+            showsCursor: activeOptions.showsCursor,
+            maxLongSide: fmt == .mp4 ? activeOptions.mp4Resolution.maxLongSide : nil,
             capturesAudio: wantAudio,
             onFrameBackground: { frame in
                 guard let virtualTime = clock.sampleTimeIfActive(marksVideoFrame: true) else { return }
@@ -266,6 +288,7 @@ final class RegionRecordingSession {
 
         let fallback = initialFrame
         let fmt = controlBar.format
+        microphoneCapture.stop()
         streamSampler.stop(replayLastFrame: flushOverlay) { [weak self] in
             Task { @MainActor [weak self] in
                 if enc.capturedFrameCount == 0, let fallback {
@@ -325,6 +348,7 @@ final class RegionRecordingSession {
 extension RegionRecordingSession {
     func startCountdownThenRecord() {
         guard !controlBar.isRecording, countdownTimer == nil, let screen = targetScreen else { return }
+        exitPreRecordAdjustMode()
         countdownRemaining = 3
         countdownStartedAt = CACurrentMediaTime()
         borderView.countdownFormatBadge = controlBar.format.badgeTitle
@@ -371,6 +395,8 @@ extension RegionRecordingSession {
         closed = true
         countdownTimer?.invalidate(); countdownTimer = nil
         tickTimer?.invalidate(); tickTimer = nil
+        exitPreRecordAdjustMode()
+        microphoneCapture.stop()
         streamSampler.stop()
         if let m = localKeyMonitor { NSEvent.removeMonitor(m); localKeyMonitor = nil }
         if let g = globalKeyMonitor { NSEvent.removeMonitor(g); globalKeyMonitor = nil }
@@ -474,43 +500,6 @@ extension RegionRecordingSession {
             if next {
                 repositionAnnotationBarWindow(around: sr, on: scr)
                 annotationBarWindow?.orderFrontRegardless()
-            }
-        }
-    }
-
-    func presentTrimSheet(videoURL: URL, format: RecordingFormat) {
-        FloatingTooltipHUD.hideAll()
-        borderWindow?.orderOut(nil); drawWindow?.orderOut(nil); controlWindow?.orderOut(nil); annotationBarWindow?.orderOut(nil)
-        if let m = localKeyMonitor { NSEvent.removeMonitor(m); localKeyMonitor = nil }
-        if let g = globalKeyMonitor { NSEvent.removeMonitor(g); globalKeyMonitor = nil }
-        if let gm = globalMouseMonitor { NSEvent.removeMonitor(gm); globalMouseMonitor = nil }
-        let trimmer = RecordingTrimWindowController()
-        self.trimController = trimmer
-        onCaptureStopped?()
-        trimmer.present(videoURL: videoURL, on: targetScreen) { [weak self] res in
-            guard let self else { return }
-            self.trimController = nil
-            switch res {
-            case .copy(let u):
-                ClipboardAndSave.copyMediaFileToClipboard(fileURL: u)
-                self.finishSession(.copiedFile(u, format))
-            case .quickSave(let u):
-                if let saved = self.quickSaveMedia(tempURL: u, format: format) {
-                    self.finishSession(.savedFile(saved.url, format, saved.dir))
-                } else {
-                    ClipboardAndSave.copyMediaFileToClipboard(fileURL: u)
-                    self.finishSession(.copiedFile(u, format))
-                }
-            case .saveAs(let u):
-                if let saved = self.promptSaveMedia(tempURL: u, format: format) {
-                    self.finishSession(.savedFile(saved.url, format, saved.dir))
-                } else {
-                    ClipboardAndSave.copyMediaFileToClipboard(fileURL: u)
-                    self.finishSession(.copiedFile(u, format))
-                }
-            case .cancel:
-                try? FileManager.default.removeItem(at: videoURL)
-                self.finishSession(.cancelled)
             }
         }
     }
@@ -704,7 +693,8 @@ extension RegionRecordingSession {
         let barH = sz.height - pad * 2
         let vis = screen.visibleFrame
         let barX = min(max(vis.minX + 8, screenRect.maxX - barW), vis.maxX - barW - 8)
-        let belowY = screenRect.minY - barH - 10
+        let gap: CGFloat = isAdjustingFrame ? 18 : 10
+        let belowY = screenRect.minY - barH - gap
         let barY = belowY >= vis.minY + 6 ? belowY : min(screenRect.maxY + 36, vis.maxY - barH - 6)
         cWin.setFrame(NSRect(origin: NSPoint(x: round(barX - pad), y: round(barY - pad)), size: sz), display: true)
         if controlBar.isDrawingActive {

@@ -39,6 +39,9 @@ enum DebugSettingsSnapshot {
         weak var latexProbe: LatexResultController?
         weak var previewProbe: HistoryPreviewController?
         weak var textTranslateProbe: TextTranslateWindowController?
+        weak var trimMP4Probe: RecordingTrimWindowController?
+        weak var trimCropProbe: RecordingTrimWindowController?
+        weak var trimGIFProbe: RecordingTrimWindowController?
         var formFailures: [String] = []
         var accessibilityFailures: [String] = []
         autoreleasepool {
@@ -84,6 +87,40 @@ enum DebugSettingsSnapshot {
                 writePNG(root, named: "\(suffix)-text-translate-parallel-dark", to: outDir, background: ResultTheme.canvasBg)
             }
             textTrans.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+            if let stageSample = sampleImage(width: 640, height: 360) {
+                let trimMP4 = RecordingTrimWindowController(); trimMP4Probe = trimMP4
+                trimMP4.debugPrepareForAudit(format: .mp4, sampleImage: stageSample)
+                if let root = trimMP4.window?.contentView {
+                    trimMP4.window?.appearance = NSAppearance(named: .darkAqua)
+                    writePNG(root, named: "\(suffix)-recording-editor-mp4-dark", to: outDir, background: NSColor(srgbRed: 0.10, green: 0.11, blue: 0.14, alpha: 1))
+                    accessibilityFailures += GeekAccessibility.audit(in: root).map { "RecordEditorMP4: " + $0 }
+                    trimMP4.window?.appearance = NSAppearance(named: .aqua)
+                    writePNG(root, named: "\(suffix)-recording-editor-mp4-light", to: outDir, background: NSColor(srgbRed: 0.96, green: 0.965, blue: 0.975, alpha: 1))
+                    trimMP4.handleOutputFormatSelected(index: 1)
+                    writePNG(root, named: "\(suffix)-recording-editor-mp4-gif-light", to: outDir, background: NSColor(srgbRed: 0.96, green: 0.965, blue: 0.975, alpha: 1))
+                }
+                trimMP4.cancelAndClose()
+
+                let trimCrop = RecordingTrimWindowController(); trimCropProbe = trimCrop
+                trimCrop.debugPrepareForAudit(format: .mp4, sampleImage: stageSample, enterCrop: true)
+                if let root = trimCrop.window?.contentView {
+                    trimCrop.window?.appearance = NSAppearance(named: .darkAqua)
+                    writePNG(root, named: "\(suffix)-recording-editor-crop-dark", to: outDir, background: NSColor(srgbRed: 0.10, green: 0.11, blue: 0.14, alpha: 1))
+                    accessibilityFailures += GeekAccessibility.audit(in: root).map { "RecordEditorCrop: " + $0 }
+                    trimCrop.window?.appearance = NSAppearance(named: .aqua)
+                    writePNG(root, named: "\(suffix)-recording-editor-crop-light", to: outDir, background: NSColor(srgbRed: 0.96, green: 0.965, blue: 0.975, alpha: 1))
+                }
+                trimCrop.cancelAndClose()
+
+                let trimGIF = RecordingTrimWindowController(); trimGIFProbe = trimGIF
+                trimGIF.debugPrepareForAudit(format: .gif, sampleImage: stageSample)
+                if let root = trimGIF.window?.contentView {
+                    trimGIF.window?.appearance = NSAppearance(named: .darkAqua)
+                    writePNG(root, named: "\(suffix)-recording-editor-gif-dark", to: outDir, background: .windowBackgroundColor)
+                    accessibilityFailures += GeekAccessibility.audit(in: root).map { "RecordEditorGIF: " + $0 }
+                }
+                trimGIF.cancelAndClose()
+            }
         }
         formFailures += auditLongShotDelivery()
         formFailures += auditQuickSaveDelivery()
@@ -98,7 +135,10 @@ enum DebugSettingsSnapshot {
         let leaked = [("TranslationSettingsWindow", settingsProbe != nil), ("PermissionGuideController", guideProbe != nil),
                       ("CollageStudioController", collageProbe != nil), ("OCRResultController", ocrProbe != nil),
                       ("LatexResultController", latexProbe != nil), ("HistoryPreviewController", previewProbe != nil),
-                      ("TextTranslateWindowController", textTranslateProbe != nil)].filter(\.1).map(\.0)
+                      ("TextTranslateWindowController", textTranslateProbe != nil),
+                      ("RecordingTrimWindowController(MP4)", trimMP4Probe != nil),
+                      ("RecordingTrimWindowController(Crop)", trimCropProbe != nil),
+                      ("RecordingTrimWindowController(GIF)", trimGIFProbe != nil)].filter(\.1).map(\.0)
         let report = leaked.isEmpty ? "All window controllers were released.\n"
             : leaked.map { "NOT RELEASED: \($0) is still alive after its window was dropped (retain cycle?)" }.joined(separator: "\n") + "\n"
         try? report.write(to: outDir.appendingPathComponent("release-report-\(suffix).txt"), atomically: true, encoding: .utf8)
