@@ -24,7 +24,7 @@ All in one menu bar app. Captures stay on your Mac by default; source-available 
   <a href="https://linux.do/"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX_DO-Community-1677FF?style=flat-square"></a>
 </p>
 
-[**⬇️ Download**](https://github.com/xy-tuoren/MSnip/releases/latest) · [Install](#install) · [In action](#see-it-in-action) · [Features](#features) · [Comparison](#how-it-compares) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq) · [简体中文](README_ZH.md)
+[**🌐 Website**](https://msnip.online/?lang=en) · [**⬇️ Download**](https://github.com/xy-tuoren/MSnip/releases/latest) · [Install](#install) · [In action](#see-it-in-action) · [Features](#features) · [Comparison](#how-it-compares) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq) · [简体中文](README_ZH.md)
 
 </div>
 
