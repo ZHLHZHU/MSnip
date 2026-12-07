@@ -1391,6 +1391,11 @@
 "截图翻译：原位替换译文 (%@ · ⌥+点击打开双栏流式面板)" = "Translate: replace the text in place (%@ · ⌥-click for side by side)";
 "贴到桌面 (%@ / 双击选区空白处)" = "Pin to desktop (%@ / double-click empty space in the selection)";
 "贴到桌面 (%@ / %@ / 双击选区空白处)" = "Pin to desktop (%@ / %@ / double-click empty space in the selection)";
+"贴到桌面 (%@)" = "Pin to desktop (%@)";
+"贴到桌面 (%@ / %@)" = "Pin to desktop (%@ / %@)";
+"选区双击操作" = "Selection double-click";
+"双击已选截图区域的空白处时，复制并退出（默认）或贴到桌面；双击文字标注仍可编辑，录屏模式仍开始录制" = "Double-click empty space in a selected capture to copy and finish (default) or pin to the desktop. Double-clicking text annotations still edits them; in recording mode it starts recording";
+"复制到剪贴板 (%@ / ↩ / 双击选区空白处)" = "Copy to the clipboard (%@ / ↩ / double-click empty space in the selection)";
 "一键保存到默认目录 (%@ · ⌘S 另存为)" = "Save to the default folder (%@ · ⌘S to Save As)";
 "选择其他保存目录 / 另存为 (⌘S)" = "Choose another folder / Save As (⌘S)";
 "退出截图 (%@ / Esc / 右键)" = "Exit (%@ / Esc / right-click)";

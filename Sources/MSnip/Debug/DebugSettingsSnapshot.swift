@@ -124,6 +124,7 @@ enum DebugSettingsSnapshot {
         }
         formFailures += auditLongShotDelivery()
         formFailures += auditQuickSaveDelivery()
+        formFailures += DebugCaptureDoubleClickAudit.run()
         renderCustomBars(to: outDir, suffix: suffix)
         autoreleasepool {
             let studio = renderCollageStudio(to: outDir, suffix: suffix); collageProbe = studio

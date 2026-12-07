@@ -147,7 +147,7 @@ extension OverlayView {
             return
         }
 
-        // 双击正式选区内部：录屏模式下直接开始倒计时录屏；双击文字重编辑；落在已有标注或控制柄上绝不误退出；仅双击空白处一键贴图退出
+        // 双击正式选区内部：录屏模式下直接开始倒计时录屏；双击文字重编辑；落在已有标注或控制柄上绝不误退出；空白处按设置复制或贴图退出
         if event.clickCount == 2, let sel = selection, sel.contains(p) {
             if isRecordingMode {
                 confirmBeginRegionRecording()
@@ -168,7 +168,7 @@ extension OverlayView {
                 tolerance: 7.0
             ) != nil
             if !onSelectedHandle && !onAnnotation && activeTool != .text && activeTool != .step && activeTool != .eraser {
-                exportAndFinish(mode: .pin)
+                exportAndFinish(mode: captureDoubleClickAction == .pin ? .pin : .copy)
                 return
             }
         }

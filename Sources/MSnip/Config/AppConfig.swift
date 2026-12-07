@@ -4,6 +4,18 @@ import MSnipCore
 import ServiceManagement
 import UniformTypeIdentifiers
 
+/// 截图选区空白处的双击操作；复制为兼容旧版本的默认值。
+enum CaptureDoubleClickAction: String, CaseIterable, Codable {
+    case copy, pin
+
+    var title: String {
+        switch self {
+        case .copy: return L("复制")
+        case .pin: return L("贴到桌面")
+        }
+    }
+}
+
 /// 应用持久化配置（存储于 ~/Library/Application Support/MSnip/config.json）
 struct AppConfig: Codable {
     var hotKeyPreset: HotKeyPreset = .optASD
@@ -18,6 +30,7 @@ struct AppConfig: Codable {
     var colorCopyFormat: ColorCopyFormat = .hex
     var showShortcutTips: Bool = true
     var autoSnapEnabled: Bool = true
+    var captureDoubleClickAction: CaptureDoubleClickAction = .copy
     var preferredRecordingFormat: RecordingFormat = .gif
     var recordInteractionHUD: Bool = true
     var recordingOptions: RecordingOptions = RecordingOptions()
@@ -48,6 +61,7 @@ struct AppConfig: Codable {
         case customCaptureCombo, customPinCombo, customOCRCombo
         case defaultColorIndex, defaultLineWidth, lastSaveDirectory, recentSaveDirectories
         case colorCopyFormat, showShortcutTips, autoSnapEnabled, preferredRecordingFormat, recordInteractionHUD, recordingOptions, defaultTextCapsule
+        case captureDoubleClickAction
         case ocrAutoOpenDualPane, ocrPresentation, ocrPresentationRevision, ocrAutoPolicy, translateAutoOpenDualPane
         case selectionBubbleEnabled, textTranslateShowDictionary
         case exportImageFormat, exportAt1xScale, appearanceMode, terminalPasteAdaptEnabled
@@ -86,6 +100,7 @@ struct AppConfig: Codable {
         colorCopyFormat = value(ColorCopyFormat.self, .colorCopyFormat) ?? .hex
         showShortcutTips = value(Bool.self, .showShortcutTips) ?? true
         autoSnapEnabled = value(Bool.self, .autoSnapEnabled) ?? true
+        captureDoubleClickAction = value(CaptureDoubleClickAction.self, .captureDoubleClickAction) ?? .copy
         preferredRecordingFormat = value(RecordingFormat.self, .preferredRecordingFormat) ?? .gif
         recordInteractionHUD = value(Bool.self, .recordInteractionHUD) ?? true
         recordingOptions = value(RecordingOptions.self, .recordingOptions) ?? RecordingOptions()
@@ -135,6 +150,7 @@ struct AppConfig: Codable {
         try c.encode(colorCopyFormat, forKey: .colorCopyFormat)
         try c.encode(showShortcutTips, forKey: .showShortcutTips)
         try c.encode(autoSnapEnabled, forKey: .autoSnapEnabled)
+        try c.encode(captureDoubleClickAction, forKey: .captureDoubleClickAction)
         try c.encode(preferredRecordingFormat, forKey: .preferredRecordingFormat)
         try c.encode(recordInteractionHUD, forKey: .recordInteractionHUD)
         try c.encode(recordingOptions, forKey: .recordingOptions)

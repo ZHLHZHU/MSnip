@@ -90,6 +90,9 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var showShortcutTips: Bool { didSet { syncShortcutTipsView() } }
     /// 悬停时自动高亮窗口与控件；关闭后只能拖拽框选，单击不会选中（设置里的默认值，截图中可按键临时切换）
     var autoSnapEnabled = true
+    var captureDoubleClickAction: CaptureDoubleClickAction = .copy {
+        didSet { toolbar.captureDoubleClickAction = captureDoubleClickAction }
+    }
     var lastHistorySelection: CGRect?
     var activeSideSlider: OverlaySideSliderMode?
     var isSaveMenuVisible = false

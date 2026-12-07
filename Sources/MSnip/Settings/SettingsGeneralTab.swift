@@ -13,6 +13,7 @@ struct GeneralModeControls {
     var terminalAdaptSwitch: GeekToggleSwitch?
     var appearanceSegment: GeekSegmentControl?
     var languageSegment: GeekSegmentControl?
+    var captureDoubleClickSegment: GeekSegmentControl?
     var themeToggleBtn: GeekButton?
     var gifPresetSegment: GeekSegmentControl?
     var mp4ResSegment: GeekSegmentControl?
@@ -60,9 +61,9 @@ extension TranslationSettingsWindow {
         axPermBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.accessibility) }
         permCard.addSubview(axPermBtn)
 
-        // 2) 基础（6 行：外观模式、界面语言、开机自启、快捷键提示、自动识别、保存位置）
+        // 2) 基础（7 行：外观模式、界面语言、开机自启、快捷键提示、自动识别、双击操作、保存位置）
         y = permCard.frame.maxY + sectionGap
-        let baseCard = makeSettingsCard(title: L("基础"), rows: 6, y: y, cardX: cardX, cardW: cardW, in: content)
+        let baseCard = makeSettingsCard(title: L("基础"), rows: 7, y: y, cardX: cardX, cardW: cardW, in: content)
 
         modeControls.appearanceSegment = addSegmentRow(
             L("外观模式"), row: 0, width: 276, items: AppAppearanceMode.allCases.map(\.title),
@@ -91,8 +92,16 @@ extension TranslationSettingsWindow {
             in: baseCard
         ) { [weak self] on in self?.onAppConfigMutated? { $0.autoSnapEnabled = on } }
 
-        baseCard.addHairline(atY: rowH * 5)
-        addRowLabel(L("截图保存位置"), y: rowH * 5, height: rowH, in: baseCard)
+        modeControls.captureDoubleClickSegment = addSegmentRow(
+            L("选区双击操作"), row: 5, width: 276, items: CaptureDoubleClickAction.allCases.map(\.title),
+            tip: L("双击已选截图区域的空白处时，复制并退出（默认）或贴到桌面；双击文字标注仍可编辑，录屏模式仍开始录制"), in: baseCard
+        ) { [weak self] idx in
+            guard CaptureDoubleClickAction.allCases.indices.contains(idx) else { return }
+            self?.onAppConfigMutated? { $0.captureDoubleClickAction = CaptureDoubleClickAction.allCases[idx] }
+        }
+
+        baseCard.addHairline(atY: rowH * 6)
+        addRowLabel(L("截图保存位置"), y: rowH * 6, height: rowH, in: baseCard)
         let chooseBtn = GeekButton(title: L("更改"), style: .subtle)
         let openDirBtn = GeekButton(title: L("打开"), style: .subtle)
         let openW = openDirBtn.widthFitting(atLeast: 56), chooseW = chooseBtn.widthFitting(atLeast: 56)
@@ -103,16 +112,16 @@ extension TranslationSettingsWindow {
         saveDirPathLabel.textColor = GeekTheme.inkSecondary
         saveDirPathLabel.lineBreakMode = .byTruncatingMiddle
         saveDirPathLabel.alignment = .right
-        GeekTheme.placeCentered(saveDirPathLabel, x: 156, width: chooseX - 156 - 12, centerY: rowH * 5 + rowH * 0.5)
+        GeekTheme.placeCentered(saveDirPathLabel, x: 156, width: chooseX - 156 - 12, centerY: rowH * 6 + rowH * 0.5)
         saveDirPathLabel.autoresizingMask = [.width]
         baseCard.addSubview(saveDirPathLabel)
 
-        chooseBtn.frame = NSRect(x: chooseX, y: rowH * 5 + segY, width: chooseW, height: segH)
+        chooseBtn.frame = NSRect(x: chooseX, y: rowH * 6 + segY, width: chooseW, height: segH)
         chooseBtn.autoresizingMask = [.minXMargin]
         chooseBtn.onClick = { [weak self] in self?.chooseQuickSaveDirectory() }
         baseCard.addSubview(chooseBtn)
 
-        openDirBtn.frame = NSRect(x: openX, y: rowH * 5 + segY, width: openW, height: segH)
+        openDirBtn.frame = NSRect(x: openX, y: rowH * 6 + segY, width: openW, height: segH)
         openDirBtn.autoresizingMask = [.minXMargin]
         openDirBtn.onClick = { [weak self] in
             NSWorkspace.shared.open(ClipboardAndSave.resolveQuickSaveDirectory(preferred: self?.appConfigProvider?().lastSaveDirectory))
@@ -175,6 +184,7 @@ extension TranslationSettingsWindow {
         loginSwitch.isOn = LaunchAtLoginManager.isEnabled
         tipsSwitch.isOn = cfg.showShortcutTips
         autoSnapSwitch.isOn = cfg.autoSnapEnabled
+        modeControls.captureDoubleClickSegment?.selectedIndex = CaptureDoubleClickAction.allCases.firstIndex(of: cfg.captureDoubleClickAction) ?? 0
         modeControls.languageSegment?.selectedIndex = MSnipInterfaceLanguage.allCases.firstIndex(of: .current()) ?? 0
         keychainSwitch?.isOn = draft.preferKeychainStorage
         if let oIdx = OCRDefaultPresentation.allCases.firstIndex(of: cfg.ocrPresentation) { modeControls.ocrModeSegment?.selectedIndex = oIdx }

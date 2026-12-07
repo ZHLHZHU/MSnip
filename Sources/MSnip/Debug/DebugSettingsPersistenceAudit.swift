@@ -50,6 +50,31 @@ enum DebugSettingsPersistenceAudit {
         expectEvents([], 0, "Browsing, losing focus and closing must not save")
         expect(translation.profiles == [profile], "Browsing must preserve disabled services and their original fields")
 
+        // 旧版、损坏或新版本的未知选项只回退双击操作，不重置其他偏好。
+        expect(AppConfig().captureDoubleClickAction == .copy, "New installs must keep double-click copy as the default")
+        for field in ["", ",\"captureDoubleClickAction\":null", ",\"captureDoubleClickAction\":false", ",\"captureDoubleClickAction\":\"future\""] {
+            let data = Data("{\"hotKeysEnabled\":false,\"defaultColorIndex\":5\(field)}".utf8)
+            let decoded = try? JSONDecoder().decode(AppConfig.self, from: data)
+            expect(decoded?.captureDoubleClickAction == .copy && decoded?.hotKeysEnabled == false && decoded?.defaultColorIndex == 5,
+                   "Missing or invalid double-click settings must preserve existing preferences")
+        }
+        settings.prepareToShow(tab: .general)
+        expect(settings.modeControls.captureDoubleClickSegment?.selectedIndex == 0, "General settings must initially show Copy")
+        for (index, action) in CaptureDoubleClickAction.allCases.enumerated().reversed() {
+            let segment = settings.modeControls.captureDoubleClickSegment
+            let item = segment?.accessibilityChildren()?[index] as? GeekSegmentAXItem
+            expect(item?.accessibilityPerformPress() == true, "Double-click options must support accessibility actions")
+            expectEvents(["app"], 0, "Changing the double-click action must save app settings exactly once")
+            let encoded = try? JSONEncoder().encode(appConfig)
+            let restored = encoded.flatMap { try? JSONDecoder().decode(AppConfig.self, from: $0) }
+            expect(restored?.captureDoubleClickAction == action, "Both double-click choices must survive a config round trip")
+            if let restored { appConfig = restored }
+            settings.switchTab(.translation); settings.switchTab(.general)
+            expect(settings.modeControls.captureDoubleClickSegment?.selectedIndex == index,
+                   "Reopening General must display the saved double-click action")
+            expectEvents([], 0, "Loading the saved double-click option must not save again")
+        }
+
         settings.prepareToShow(tab: .translation)
         settings.nameField.stringValue = "Renamed fixture"
         settings.controlTextDidEndEditing(Notification(name: NSText.didEndEditingNotification, object: settings.nameField))

@@ -303,6 +303,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 colorCopyFormat: self.config.colorCopyFormat,
                 showShortcutTips: self.config.showShortcutTips,
                 autoSnapEnabled: self.config.autoSnapEnabled,
+                captureDoubleClickAction: self.config.captureDoubleClickAction,
                 textCapsule: self.config.defaultTextCapsule,
                 pinHint: pinCombo?.displayString ?? "",
                 saveFolderOptions: ClipboardAndSave.quickSaveFolders(

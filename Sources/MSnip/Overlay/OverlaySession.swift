@@ -59,6 +59,7 @@ final class OverlaySession {
         colorCopyFormat: ColorCopyFormat,
         showShortcutTips: Bool,
         autoSnapEnabled: Bool = true,
+        captureDoubleClickAction: CaptureDoubleClickAction = .copy,
         textCapsule: Bool = false,
         pinHint: String,
         saveFolderOptions: [QuickSaveFolder] = [],
@@ -91,6 +92,7 @@ final class OverlaySession {
                 pinHint: pinHint
             )
             view.autoSnapEnabled = autoSnapEnabled
+            view.captureDoubleClickAction = captureDoubleClickAction
             view.style.textCapsule = textCapsule
             view.toolbar.textCapsule = textCapsule
             view.toolbar.recordingFormat = recordingFormat

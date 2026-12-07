@@ -222,7 +222,7 @@ Recorded live on macOS using [msnip.online](https://msnip.online/?lang=en) plus 
 MSnip lives in the menu bar and stays out of the Dock, with zero third-party dependencies, 0% idle CPU, and immediate cleanup of full-screen bitmaps and temporary buffers after each session.
 
 - **Context-aware paste for AI terminals**: copy a capture and press `⌘V` in a supported terminal (including IDE terminals) to paste a temporary PNG path for Claude Code or Codex; in chat apps, browsers and Finder, `⌘V` pastes the image or file as expected.
-- **Smart snapping & capture modes** (`⌥A` to select, click to lock, double-click empty space in the selection to pin):
+- **Smart snapping & capture modes** (`⌥A` to select, click to lock, double-click empty space in the selection to copy by default; choose Pin in Settings › General › Selection double-click):
   - **Smart snapping**: detects the Dock, menu bar, windows, UI controls and visually closed cards while ignoring invisible web / Electron wrapper layers. While the pointer stays inside the highlighted box, it does not jump to a larger box around it. Scroll or press `[` `]` to switch between control, region, window and full screen, or press `F` to align to the window underneath. You can turn snapping off in Settings › General, or press `U` while capturing to turn it off for that capture;
   - **Single window / delayed / full screen**: `⇧↩` exports a window with its native transparent macOS shadow; `⌥W` (1–60 s countdown ring, click to snap immediately) captures context menus and hover states; `⌥S` captures the current display (copy, save or both);
   - **Styling & export**: top-right knobs adjust corner radius and outer glow (`B` / `G`); exports PNG / JPG / HEIC / AVIF / BMP / TIFF with optional 1× Retina downscaling, filename templates (`MSnip-{date}-{time}-{w}x{h}`), and a bottom-right quick preview card on save or recording finish.
@@ -291,7 +291,8 @@ Four built-in global presets or custom bindings; Settings › Shortcuts can scan
 | `U` | Turn smart snapping off / on for this capture (drag to select while it is off) |
 | `Enter` / `C` | Copy to the clipboard and finish (`⇧⌘C` / `⌥↩` always attach a temporary file path) |
 | `S` / `⌘S` (add `⇧` for Save As) | Save to the default folder / open Save As |
-| `P` / double-click empty space in the selection | Pin to desktop (double-click text annotations to edit them) |
+| Double-click empty space in the selection | Copy and finish by default; choose Pin to Desktop in Settings › General › Selection double-click (text annotations still open for editing) |
+| `P` | Pin to desktop |
 | `F` / `⇧↩` (add `⌥` for single window) | Align to the window underneath / capture a single window with shadow |
 | `B` / `G` (or scroll the top-right knobs) | Corner radius / outer glow (add `⌥` to reset) |
 | `1`–`9` / `R` `A` `D` `W` `N` `M` `E` | Rectangle / ellipse, arrow, pen / highlighter, text, steps, mosaic / blur, spotlight, eraser |

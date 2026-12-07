@@ -70,6 +70,7 @@ final class ToolbarView: NSView {
     var canUndo: Bool = false { didSet { if oldValue != canUndo { markItemsDirty() } } }
     var canRedo: Bool = false { didSet { if oldValue != canRedo { markItemsDirty() } } }
     var pinHint: String = "⌥T" { didSet { if oldValue != pinHint { markItemsDirty() } } }
+    var captureDoubleClickAction: CaptureDoubleClickAction = .copy { didSet { if oldValue != captureDoubleClickAction { markItemsDirty() } } }
     var canvasKeyMap: [CanvasAction: String] = CanvasAction.defaultMap { didSet { if oldValue != canvasKeyMap { markItemsDirty() } } }
     var isPinEditorMode: Bool = false { didSet { if oldValue != isPinEditorMode { markItemsDirty() } } }
     var showsDragHandle: Bool = true { didSet { if oldValue != showsDragHandle { markItemsDirty() } } }
