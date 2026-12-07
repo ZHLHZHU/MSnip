@@ -525,7 +525,7 @@
 
 /* MSnipCore/HotKeyConflictModels.swift */
 "系统实测" = "System (live)";
-"配置实测" = "App config (live)";
+"配置实测" = "Live config";
 "默认参考" = "Default";
 "键盘聚焦菜单栏" = "Move focus to the menu bar";
 "键盘聚焦程序坞" = "Move focus to the Dock";
@@ -1389,12 +1389,12 @@
 "正在页内原位翻译：按住画面对比原图，按 ↩ 复制翻译图（再次点击还原 · ⌥+点击打开双栏面板）" = "Translated in place: hold to compare with the original, ↩ copies the translated image (click again to restore · ⌥-click for side by side)";
 "截图翻译：直接打开双栏流式翻译面板 (%@ · ⌥+点击原位译文)" = "Translate: open the side-by-side window (%@ · ⌥-click to translate in place)";
 "截图翻译：原位替换译文 (%@ · ⌥+点击打开双栏流式面板)" = "Translate: replace the text in place (%@ · ⌥-click for side by side)";
-"贴到桌面 (%@)" = "Pin to desktop (%@)";
-"贴到桌面 (%@ / %@)" = "Pin to desktop (%@ / %@)";
+"贴到桌面 (%@ / 双击选区空白处)" = "Pin to desktop (%@ / double-click empty space in the selection)";
+"贴到桌面 (%@ / %@ / 双击选区空白处)" = "Pin to desktop (%@ / %@ / double-click empty space in the selection)";
 "一键保存到默认目录 (%@ · ⌘S 另存为)" = "Save to the default folder (%@ · ⌘S to Save As)";
 "选择其他保存目录 / 另存为 (⌘S)" = "Choose another folder / Save As (⌘S)";
 "退出截图 (%@ / Esc / 右键)" = "Exit (%@ / Esc / right-click)";
-"复制到剪贴板 (%@ / ↩ / 双击选区)" = "Copy to the clipboard (%@ / ↩ / double-click the selection)";
+"复制到剪贴板 (%@ / ↩)" = "Copy to the clipboard (%@ / ↩)";
 "拖动进度条调节大小（方向键 ↑↓←→ 或滚轮也可快速调大缩小）" = "Drag to set the size (arrow keys or the scroll wheel work too)";
 "矩形框 (R)" = "Rectangle (R)";
 "椭圆圈记 (⇧R)" = "Ellipse (⇧R)";

@@ -152,7 +152,7 @@ extension ToolbarView {
             x = appendDivider(at: x, into: &list)
 
             // 4) 终态输出组：贴图 / 保存 / 关闭 / 醒目蓝色复制主胶囊
-            let pinTip = pinHint.isEmpty ? L("贴到桌面 (%@)", keyUpper(.pin)) : L("贴到桌面 (%@ / %@)", keyUpper(.pin), pinHint)
+            let pinTip = pinHint.isEmpty ? L("贴到桌面 (%@ / 双击选区空白处)", keyUpper(.pin)) : L("贴到桌面 (%@ / %@ / 双击选区空白处)", keyUpper(.pin), pinHint)
             list.append(iconAction(x: &x, y: y, h: h, symbol: "pin", tip: pinTip, enabled: true, action: .pin))
             let saveIconRect = CGRect(x: x, y: y, width: 24, height: h)
             x += 24
@@ -179,7 +179,7 @@ extension ToolbarView {
                 action: .save
             ))
             list.append(iconAction(x: &x, y: y, h: h, symbol: "xmark", tip: L("退出截图 (%@ / Esc / 右键)", keyUpper(.cancel)), enabled: true, tint: MSnipUITheme.inkSecondary, action: .cancel))
-            list.append(primaryConfirmItem(x: &x, y: y, h: h, label: L("复制"), tip: L("复制到剪贴板 (%@ / ↩ / 双击选区)", keyUpper(.copy))))
+            list.append(primaryConfirmItem(x: &x, y: y, h: h, label: L("复制"), tip: L("复制到剪贴板 (%@ / ↩)", keyUpper(.copy))))
         }
 
         items = list
