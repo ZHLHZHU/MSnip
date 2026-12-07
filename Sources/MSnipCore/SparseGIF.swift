@@ -12,6 +12,28 @@ enum SparseGIF {
         let properties: CFDictionary
     }
 
+    /// 512 槽定长开放寻址调色板集合：不透明像素 alpha 恒为 0xFF（非零），零动态扩容且免除 `Set<UInt32>` 泛型膨胀
+    private struct PaletteTable {
+        private var slots = [UInt32](repeating: 0, count: 512)
+        private(set) var count = 0
+
+        mutating func insert(_ color: UInt32) -> Bool {
+            var idx = Int((color &* 2_654_435_761) >> 23) & 511
+            while true {
+                let existing = slots[idx]
+                if existing == color { return true }
+                if existing == 0 {
+                    guard count < 255 else { return false }
+                    slots[idx] = color
+                    count += 1
+                    return true
+                }
+                idx = (idx + 1) & 511
+            }
+        }
+    }
+
+    @inline(never)
     static func encode(frameCount: Int, byteBudget: Int, read: (Int) -> Frame?) -> Data? {
         let buffer = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(buffer, UTType.gif.identifier as CFString, frameCount, nil) else { return nil }
@@ -19,7 +41,7 @@ enum SparseGIF {
         CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary: properties] as CFDictionary)
 
         var previous: Data?
-        var palette = Set<UInt32>()
+        var palette = PaletteTable()
         var regions: [CGRect] = []
         var remaining = byteBudget
         for i in 0..<frameCount {
@@ -73,7 +95,7 @@ enum SparseGIF {
     }
 
     /// 检查首帧和变化区域的原色，给 ImageIO 预留一个透明索引。色数过多时整帧取色，避免恢复旧背景时留下色差。
-    private static func acceptsColors(_ rgba: Data, width: Int, rect: CGRect, palette: inout Set<UInt32>) -> Bool {
+    private static func acceptsColors(_ rgba: Data, width: Int, rect: CGRect, palette: inout PaletteTable) -> Bool {
         rgba.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
             var last: UInt32?
             for y in Int(rect.minY)..<Int(rect.maxY) {
@@ -81,9 +103,7 @@ enum SparseGIF {
                     let offset = (y * width + x) * 4
                     let color = bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
                     if last == color { continue }
-                    guard bytes[offset + 3] == 255 else { return false }
-                    palette.insert(color)
-                    guard palette.count <= 255 else { return false }
+                    guard bytes[offset + 3] == 255, palette.insert(color) else { return false }
                     last = color
                 }
             }
@@ -93,44 +113,50 @@ enum SparseGIF {
 
     /// ImageIO 能编码不同尺寸的帧，但把每帧放在 (0,0) 并清屏。只改自产 GIF 的图像位置和
     /// Graphic Control Extension 的 disposal 位；调色板、LZW、时长和循环全部沿用 ImageIO 输出。
-    private static func positionFrames(in bytes: inout Data, regions: [CGRect]) -> Bool {
-        guard bytes.count >= 13, bytes.starts(with: "GIF".utf8) else { return false }
-        func tableByteCount(_ flags: UInt8) -> Int { flags & 0x80 == 0 ? 0 : 3 << (Int(flags & 7) + 1) }
-        var offset = 13 + tableByteCount(bytes[10])
-        var frameIndex = 0
-        var controlOffset: Int?
-        while offset < bytes.count {
-            switch bytes[offset] {
-            case 0x3B: return frameIndex == regions.count && offset == bytes.count - 1
-            case 0x21: // 扩展块，含循环次数和逐帧时长
-                guard offset + 2 < bytes.count else { return false }
-                if bytes[offset + 1] == 0xF9 {
-                    guard bytes[offset + 2] == 4, offset + 7 < bytes.count else { return false }
-                    controlOffset = offset + 3
+    @inline(never)
+    private static func positionFrames(in data: inout Data, regions: [CGRect]) -> Bool {
+        let count = data.count
+        guard count >= 13 else { return false }
+        return data.withUnsafeMutableBytes { raw -> Bool in
+            let b = raw.bindMemory(to: UInt8.self)
+            guard b[0] == 0x47, b[1] == 0x49, b[2] == 0x46 else { return false } // "GIF"
+            func tableByteCount(_ flags: UInt8) -> Int { flags & 0x80 == 0 ? 0 : 3 << (Int(flags & 7) + 1) }
+            var offset = 13 + tableByteCount(b[10])
+            var frameIndex = 0
+            var controlOffset = -1
+            while offset < count {
+                switch b[offset] {
+                case 0x3B: return frameIndex == regions.count && offset == count - 1
+                case 0x21: // 扩展块，含循环次数和逐帧时长
+                    guard offset + 2 < count else { return false }
+                    if b[offset + 1] == 0xF9 {
+                        guard b[offset + 2] == 4, offset + 7 < count else { return false }
+                        controlOffset = offset + 3
+                    }
+                    offset += 2
+                case 0x2C: // 图像描述符、可选局部色表、LZW 最小码宽
+                    guard offset + 10 < count, frameIndex < regions.count, controlOffset >= 0 else { return false }
+                    let rect = regions[frameIndex]
+                    func word(_ n: Int) -> Int { Int(b[n]) | Int(b[n + 1]) << 8 }
+                    guard word(offset + 1) == 0, word(offset + 3) == 0,
+                          word(offset + 5) == Int(rect.width), word(offset + 7) == Int(rect.height) else { return false }
+                    let x = Int(rect.minX), y = Int(rect.minY)
+                    b[offset + 1] = UInt8(truncatingIfNeeded: x)
+                    b[offset + 2] = UInt8(x >> 8)
+                    b[offset + 3] = UInt8(truncatingIfNeeded: y)
+                    b[offset + 4] = UInt8(y >> 8)
+                    b[controlOffset] = (b[controlOffset] & ~0x1C) | 0x04 // disposal 1：保留画布
+                    frameIndex += 1
+                    controlOffset = -1
+                    offset += 11 + tableByteCount(b[offset + 9])
+                default: return false
                 }
-                offset += 2
-            case 0x2C: // 图像描述符、可选局部色表、LZW 最小码宽
-                guard offset + 10 < bytes.count, frameIndex < regions.count, let packed = controlOffset else { return false }
-                let rect = regions[frameIndex]
-                func word(_ n: Int) -> Int { Int(bytes[n]) | Int(bytes[n + 1]) << 8 }
-                guard word(offset + 1) == 0, word(offset + 3) == 0,
-                      word(offset + 5) == Int(rect.width), word(offset + 7) == Int(rect.height) else { return false }
-                let x = Int(rect.minX), y = Int(rect.minY)
-                bytes[offset + 1] = UInt8(truncatingIfNeeded: x)
-                bytes[offset + 2] = UInt8(x >> 8)
-                bytes[offset + 3] = UInt8(truncatingIfNeeded: y)
-                bytes[offset + 4] = UInt8(y >> 8)
-                bytes[packed] = (bytes[packed] & ~0x1C) | 0x04 // disposal 1：保留画布
-                frameIndex += 1
-                controlOffset = nil
-                offset += 11 + tableByteCount(bytes[offset + 9])
-            default: return false
+                // 扩展和图像数据均由连续的长度前缀子块组成，0 表示结束。
+                while offset < count && b[offset] != 0 { offset += 1 + Int(b[offset]) }
+                guard offset < count else { return false }
+                offset += 1
             }
-            // 扩展和图像数据均由连续的长度前缀子块组成，0 表示结束。
-            while offset < bytes.count && bytes[offset] != 0 { offset += 1 + Int(bytes[offset]) }
-            guard offset < bytes.count else { return false }
-            offset += 1
+            return false
         }
-        return false
     }
 }

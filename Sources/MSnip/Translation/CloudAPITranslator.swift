@@ -34,7 +34,7 @@ enum CloudAPITranslator {
         guard !lines.isEmpty else { return [] }
         let resolved = TranslationTargetLang.resolve(source: source, target: target, sampleText: lines.joined(separator: "\n")).concreteTarget
         let prep = try buildPreparedRequest(lines: lines, source: source, target: resolved, profile: profile)
-        let (data, resp) = try await URLSession.shared.data(for: prep.request)
+        let (data, resp) = try await CloudRequestHelper.session.data(for: prep.request)
         return try parseResponse(data: data, resp: resp, kind: profile.kind, prep: prep, expected: lines)
     }
 
@@ -384,19 +384,14 @@ enum CloudRequestHelper {
         return makeFormPostRequest(url: url, pairs: pairs, timeout: timeout)
     }
 
-    static func fetchData(_ req: URLRequest, makeError: (String) -> Error) async throws -> Data {
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw makeError("HTTP \(http.statusCode)")
-        }
-        return data
-    }
-
-    static func fetchJSONObject(_ req: URLRequest, invalidJSONMessage: String, makeError: (String) -> Error) async throws -> [String: Any] {
-        let data = try await fetchData(req, makeError: makeError)
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw makeError(invalidJSONMessage)
-        }
-        return obj
-    }
+    /// 零磁盘/零内存 URLCache、零 Cookie 持久化的共享临时会话，避免 `URLSession.shared` 常驻缓存响应体与凭据
+    static let session: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.urlCache = nil
+        cfg.httpCookieStorage = nil
+        cfg.httpShouldSetCookies = false
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.urlCredentialStorage = nil
+        return URLSession(configuration: cfg)
+    }()
 }

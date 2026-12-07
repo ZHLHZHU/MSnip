@@ -98,9 +98,8 @@ final class RecordingTimelineView: NSView {
     private func hitEdgeHandle(at p: CGPoint) -> (clipIndex: Int, isStart: Bool)? {
         let rects = clipCardRects()
         guard !rects.isEmpty else { return nil }
-        // 优先检测已选中片段的左右白边手柄，其次允许直接拖拽任意卡片边缘
-        let order = Array(rects.indices).sorted { ($0 == selectedClipIndex ? 0 : 1) < ($1 == selectedClipIndex ? 0 : 1) }
-        for idx in order {
+        // 优先检测已选中片段的左右白边手柄，其次允许直接拖拽任意卡片边缘（零排序、零临时数组分配）
+        func checkIndex(_ idx: Int) -> (clipIndex: Int, isStart: Bool)? {
             let r = rects[idx]
             let hitR: CGFloat = (idx == selectedClipIndex) ? 10 : 7
             let dl = abs(p.x - r.minX)
@@ -109,6 +108,11 @@ final class RecordingTimelineView: NSView {
                 if dl <= hitR && dl <= dr { return (idx, true) }
                 if dr <= hitR { return (idx, false) }
             }
+            return nil
+        }
+        if rects.indices.contains(selectedClipIndex), let hit = checkIndex(selectedClipIndex) { return hit }
+        for idx in rects.indices where idx != selectedClipIndex {
+            if let hit = checkIndex(idx) { return hit }
         }
         return nil
     }

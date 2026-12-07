@@ -58,6 +58,8 @@ final class RegionDetector: @unchecked Sendable {
         self.selfSubviewCandidatesByWindow = initialSelfCandidatesByWindow
     }
 
+    private static let ignoredShellBundles: Set<String> = "com.apple.dock com.apple.WindowManager com.apple.wallpaper.agent com.apple.notificationcenterui".wordSet
+
     static func captureBeforeOverlay(
         primaryScreenHeight: CGFloat? = nil,
         frontmostPID: pid_t? = nil,
@@ -68,9 +70,7 @@ final class RegionDetector: @unchecked Sendable {
         let frontPID = frontmostPID ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
         let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         var pidBundleCache: [pid_t: String] = [:]
-        let ignoredShellBundles: Set<String> = [
-            "com.apple.dock", "com.apple.WindowManager", "com.apple.wallpaper.agent", "com.apple.notificationcenterui"
-        ]
+        let ignoredShellBundles = Self.ignoredShellBundles
 
         var items: [WindowSnapshotItem] = []
         var menuBarRects: [CGRect] = []
@@ -404,22 +404,18 @@ struct SystemChromeSnapshot {
 /// 1. 抓屏前 2~4ms 一次性预取程序坞 `AXList` + 全部 `AXDockItem`、顶部菜单栏与控制中心状态栏图标；
 /// 2. 完整信任 macOS 原生控件边界（含 16×16 小图标、按钮、卡片、分栏与滚动区），像 PixPin 一样精准吸附。
 enum RegionAXPreindexer {
-    private static let ignoredAXRoles: Set<String> = [
-        "AXStaticText", "AXInlineText", "AXLink", "AXHeading", "AXParagraph",
-        "AXScrollBar", "AXValueIndicator", "AXSplitter", "AXMenuItemMarkChar",
-        "AXMenuBar", "AXListMarker", "AXTextMarkerRange", "AXRuler", "AXRulerMarker",
-        "AXGrowArea", "AXBusyIndicator", "AXProgressIndicator",
-        "AXWindow", "AXApplication"
-    ]
+    private static let ignoredAXRoles: Set<String> = """
+    AXStaticText AXInlineText AXLink AXHeading AXParagraph AXScrollBar AXValueIndicator AXSplitter \
+    AXMenuItemMarkChar AXMenuBar AXListMarker AXTextMarkerRange AXRuler AXRulerMarker AXGrowArea \
+    AXBusyIndicator AXProgressIndicator AXWindow AXApplication
+    """.wordSet
 
-    private static let fineLeafRoles: Set<String> = [
-        "AXButton", "AXDockItem", "AXMenuBarItem", "AXCheckBox",
-        "AXRadioButton", "AXPopUpButton", "AXTextField", "AXSearchField",
-        "AXTabButton", "AXDisclosureTriangle", "AXColorWell", "AXSlider",
-        "AXMenuButton", "AXSegmentedControl", "AXIncrementor", "AXComboBox"
-    ]
+    private static let fineLeafRoles: Set<String> = """
+    AXButton AXDockItem AXMenuBarItem AXCheckBox AXRadioButton AXPopUpButton AXTextField AXSearchField \
+    AXTabButton AXDisclosureTriangle AXColorWell AXSlider AXMenuButton AXSegmentedControl AXIncrementor AXComboBox
+    """.wordSet
 
-    private static let panelRoles: Set<String> = ["AXWebArea", "AXDrawer", "AXSheet", "AXPopover"]
+    private static let panelRoles: Set<String> = "AXWebArea AXDrawer AXSheet AXPopover".wordSet
 
     private static let mediaLeafRoles: Set<String> = ["AXImage"]
 

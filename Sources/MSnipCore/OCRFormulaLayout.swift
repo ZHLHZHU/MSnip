@@ -139,7 +139,7 @@ public struct OCRFormulaLayout {
 
     private static func context(width: Int, height: Int) -> CGContext? {
         CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                  space: ColorSpaces.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     }
 
     /// 相似大小写只在同排有独立小写参考字、字高和基线都相符时才采用局部 OCR 的小写候选。

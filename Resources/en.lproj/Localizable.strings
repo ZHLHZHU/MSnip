@@ -16,10 +16,7 @@
 "已截全屏" = "Full screen captured";
 "✓ 已截取当前全屏并复制" = "✓ Captured the current screen and copied it";
 "保存到默认目录 ›" = "Save to Default Folder ›";
-"全屏已保存" = "Full screen saved";
-"✓ 已截取当前全屏（已复制并保存）" = "✓ Captured the current screen (copied and saved)";
 "在访达中显示" = "Show in Finder";
-"✓ 已复制当前全屏（保存文件失败）" = "✓ Copied the current screen (saving the file failed)";
 
 /* App/AppMenuBuilder.swift */
 "回到录屏剪辑窗口" = "Back to Recording Editor";
@@ -28,12 +25,9 @@
 "开启屏幕录制权限…" = "Enable Screen Recording Permission…";
 "区域截图" = "Capture Area";
 "重截上次选区" = "Recapture Last Area";
-"延时截图（%@ 秒）" = "Delayed Capture (%@ s)";
-"按默认延时截图（%@ 秒）" = "Capture After Default Delay (%@ s)";
 "%@ 秒后截图" = "Capture in %@ s";
-"自定义秒数与快捷键…" = "Customize Delay and Shortcut…";
 "截取当前全屏" = "Capture Current Screen";
-"截取鼠标所在屏幕（当前默认：%@；按住 ⌥ 点击直接保存到默认目录）" = "Captures the screen under the pointer (default: %@; ⌥-click to save straight to the default folder)";
+"截取鼠标所在屏幕并复制（按住 ⌥ 点击直接保存到默认目录）" = "Captures and copies the screen under the pointer (⌥-click to save straight to the default folder)";
 "桌面贴图" = "Pin to Desktop";
 "快捷识字" = "Extract Text";
 "公式识别 (LaTeX)" = "Recognize Formula (LaTeX)";
@@ -221,16 +215,7 @@
 "已授权" = "Granted";
 "辅助功能" = "Accessibility";
 "设为保存目录" = "Use as Save Folder";
-"延时与全屏截图" = "Delayed & Full-Screen Capture";
 "绑定快捷键 ›" = "Set Shortcuts ›";
-"前往「快捷键」标签页为「延时截图」与「截取当前全屏」绑定全局热键" = "Open the Shortcuts tab to set global shortcuts for Delayed Capture and Capture Current Screen";
-"全局快捷键或菜单「按默认延时截图」使用的倒计时秒数（支持 1–60 秒，快捷键可在「快捷键」页绑定）" = "Countdown used by the shortcut and the “Capture After Default Delay” menu item (1–60 s; set the shortcut in the Shortcuts tab)";
-"延时截图默认秒数" = "Default delay";
-"%@ 秒" = "%@ s";
-"输入任意 1–60 的整数秒数，回车或失焦自动保存" = "Enter a whole number from 1 to 60; saved on Return or when you leave the field";
-"秒" = "s";
-"通过全局快捷键或菜单触发「截取当前全屏」时的默认动作（快捷键可在「快捷键」页自由绑定）" = "What “Capture Current Screen” does from the shortcut or menu (set the shortcut in the Shortcuts tab)";
-"截取全屏默认动作" = "Full-screen capture action";
 "录屏参数" = "Recording";
 "轻巧：10fps · 最长边 ≤720px｜标准：12fps · 最长边 ≤960px（默认）｜高清：15fps · 最长边 ≤1280px" = "Light: 10 fps · long edge ≤720 px | Standard: 12 fps · ≤960 px (default) | HD: 15 fps · ≤1280 px";
 "GIF 清晰度与帧率" = "GIF quality";

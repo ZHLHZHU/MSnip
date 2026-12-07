@@ -9,7 +9,7 @@ import QuartzCore
 /// - 卡片圆角底衬、静态阴影路径、十字准星网格、底部快捷键图例全部预烘焙进独立 GPU `CALayer`（移动过程 0 重绘）；
 /// - 15×9（540 字节）微切片直投 `magnificationFilter = .nearest` 硬件放大，仅 180×44 读数条通过 CoreText `CTLineDraw` 更新（~0.03ms）。
 final class OverlayMagnifierLayerView: NSView {
-    private static let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static let srgb = ColorSpaces.sRGB
     private static let coordFont = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
     private static let coordRelFont = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .bold)
     private static let colorFont = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .bold)
@@ -265,7 +265,7 @@ final class OverlayMagnifierLayerView: NSView {
 extension OverlayView {
     static let loupeCols = 15, loupeRows = 7
     static let loupeCell: CGFloat = 10, loupeCardW: CGFloat = 150, loupeCardH: CGFloat = 156
-    private static let loupeSRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static let loupeSRGB = ColorSpaces.sRGB
 
     private static let miniKeyAttrs: [NSAttributedString.Key: Any] = [
         .font: NSFont.systemFont(ofSize: 9.5, weight: .bold),

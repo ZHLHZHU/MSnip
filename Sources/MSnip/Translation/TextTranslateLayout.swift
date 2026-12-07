@@ -362,7 +362,7 @@ extension TextTranslateWindowController {
             ? dictionaryCard.measuredTextHeight(forCardWidth: contentW)
             : nil
         let resTextHeights = resultCards.map { $0.measuredTextHeight(forCardWidth: contentW) }
-        let collapsedIndices = Set(resultCards.enumerated().compactMap { $0.element.isCollapsed ? $0.offset : nil })
+        let collapsedIndices = resultCards.enumerated().compactMap { $0.element.isCollapsed ? $0.offset : nil }
 
         let screen = win.screen ?? NSScreen.main ?? NSScreen.screens.first
         let visibleH = screen?.visibleFrame.height ?? 860

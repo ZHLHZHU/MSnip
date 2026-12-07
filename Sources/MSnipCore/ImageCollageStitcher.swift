@@ -194,7 +194,7 @@ public enum CollageExportSizing {
     public static func resized(_ image: CGImage, scale: Double?) -> CGImage {
         let size = scaledSize(width: image.width, height: image.height, scale: scale)
         guard size.width != image.width || size.height != image.height else { return image }
-        let cs = (image.colorSpace?.model == .rgb) ? image.colorSpace! : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+        let cs = (image.colorSpace?.model == .rgb) ? image.colorSpace! : ColorSpaces.sRGB
         guard let ctx = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
         ctx.interpolationQuality = .high
@@ -283,7 +283,7 @@ public enum ImageCollageStitcher {
         guard canvasW > 0, canvasH > 0, canvasW <= 20_000, canvasH <= 24_000 else { return nil }
 
         let cs: CGColorSpace = (valid[0].colorSpace?.model == .rgb && valid[0].colorSpace?.supportsOutput == true)
-            ? valid[0].colorSpace! : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+            ? valid[0].colorSpace! : ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: canvasW, height: canvasH, bitsPerComponent: 8, bytesPerRow: canvasW * 4,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
@@ -528,7 +528,7 @@ public enum CollageOverlaysRenderer {
         ctx: CGContext,
         topLeftToBottomRightInBottomUpCG: Bool
     ) {
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         let cgColors = preset.srgbStops.map { CGColor(srgbRed: $0.0, green: $0.1, blue: $0.2, alpha: 1.0) }
         let locs: [CGFloat] = [0.0, 0.52, 1.0]
         guard let grad = CGGradient(colorsSpace: cs, colors: cgColors as CFArray, locations: locs) else { return }

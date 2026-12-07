@@ -1,6 +1,16 @@
 import CoreGraphics
 import Foundation
 
+/// 全局复用色彩空间，避免高频渲染/采样路径重复查找 sRGB 并减少跨文件静态初始化开销
+public enum ColorSpaces {
+    public static let sRGB: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+    public static func rgbOrSRGB(of image: CGImage) -> CGColorSpace {
+        if let cs = image.colorSpace, cs.model == .rgb { return cs }
+        return sRGB
+    }
+}
+
 /// 八向缩放控制柄（用于选区与矩形/椭圆类标注对象）
 public enum ResizeHandle: CaseIterable, Sendable {
     case topLeft, top, topRight
@@ -364,7 +374,7 @@ public final class PixelSampler: @unchecked Sendable {
            let cfData = cgImage.dataProvider?.data,
            CFDataGetLength(cfData) >= (h - 1) * cgImage.bytesPerRow + w * 4 {
             let directCS = (cgImage.colorSpace?.model == .rgb && cgImage.colorSpace?.supportsOutput == true)
-                ? cgImage.colorSpace! : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+                ? cgImage.colorSpace! : ColorSpaces.sRGB
             self.samplingColorSpace = directCS
             self.bytesPerRow = cgImage.bytesPerRow
             self.bytesPerPixel = 4
@@ -386,7 +396,7 @@ public final class PixelSampler: @unchecked Sendable {
         }
 
         // 非 32bpp 8-bit RGB（如扫描灰度图、24-bit JPEG、16-bit/HDR PNG）：安全转栅格为标准 8-bit sRGB RGBA
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         self.samplingColorSpace = cs
         self.data = nil
         self.bytesPerPixel = 4

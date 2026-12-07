@@ -135,7 +135,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let axOK = RegionDetector.checkAccessibilityPermission(prompt: false)
             MSnipLog.info(.permission, "Launch permissions: screenRecording=\(ok ? "granted" : "missing") accessibility=\(axOK ? "granted" : "missing")")
             guard let self else { return }
-            self.rebuildMenu()
+            self.axMenuItem?.isHidden = ok
+            self.permWarnSepItem?.isHidden = ok
             self.settingsSlot.loaded?.refreshPermissionsRows()
             if !ok {
                 ToastHUD.show(
@@ -424,9 +425,6 @@ extension AppController {
             return
         }
         guard activeSession == nil, activeLongShot == nil, !isCapturing else { return }
-        let effectiveAction: FullScreenCaptureAction = effectiveForceSave
-            ? .save
-            : config.fullScreenCaptureAction
         let mouse = NSEvent.mouseLocation
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
             ?? NSScreen.main
@@ -453,8 +451,9 @@ extension AppController {
             let img = snap.cgImage
             let scale = snap.scaleFactor
             let entry = self.recordHistoryAndRefresh(img: img, scale: scale)
-            switch effectiveAction {
-            case .copy:
+            if effectiveForceSave {
+                self.performQuickSave(img: img, scale: scale, historyEntry: entry)
+            } else {
                 ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale)
                 ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
                 self.presentScreenshotFeedback(
@@ -463,24 +462,6 @@ extension AppController {
                     fallbackActionTitle: L("保存到默认目录 ›"),
                     fallbackOnAction: { [weak self] in self?.performQuickSave(img: img, scale: scale) }
                 )
-            case .save:
-                self.performQuickSave(img: img, scale: scale, historyEntry: entry)
-            case .copyAndSave:
-                ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale)
-                self.enqueueQuickSave(img: img, scale: scale) { [weak self] savedURL in
-                    guard let self else { return }
-                    ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
-                    if let url = savedURL {
-                        let shortPath = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-                        self.presentScreenshotFeedback(
-                            entry: entry, img: img, scale: scale, savedURL: url, triggerKind: .fileOrRecording, statusPrefix: L("全屏已保存"),
-                            fallbackMessage: L("✓ 已截取当前全屏（已复制并保存）"), fallbackSubtitle: shortPath,
-                            fallbackActionTitle: L("在访达中显示"), fallbackOnAction: { ClipboardAndSave.revealInFinder(url) }
-                        )
-                    } else {
-                        ToastHUD.show(message: L("✓ 已复制当前全屏（保存文件失败）"), preview: img)
-                    }
-                }
             }
         }
     }

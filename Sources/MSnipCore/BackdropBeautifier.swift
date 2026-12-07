@@ -107,7 +107,7 @@ public enum BackdropBeautifier {
 
         let cs: CGColorSpace = (cardImage.colorSpace?.model == .rgb && cardImage.colorSpace?.supportsOutput == true)
             ? cardImage.colorSpace!
-            : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+            : ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: canvasW, height: canvasH, bitsPerComponent: 8, bytesPerRow: 0,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
@@ -198,7 +198,7 @@ public enum BackdropBeautifier {
 
         let cs: CGColorSpace = (windowImage.colorSpace?.model == .rgb && windowImage.colorSpace?.supportsOutput == true)
             ? windowImage.colorSpace!
-            : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+            : ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: canvasW, height: canvasH, bitsPerComponent: 8, bytesPerRow: 0,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
@@ -237,7 +237,7 @@ public enum BackdropBeautifier {
 
         let cs: CGColorSpace = (cardImage.colorSpace?.model == .rgb && cardImage.colorSpace?.supportsOutput == true)
             ? cardImage.colorSpace!
-            : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+            : ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: canvasW, height: canvasH, bitsPerComponent: 8, bytesPerRow: 0,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue

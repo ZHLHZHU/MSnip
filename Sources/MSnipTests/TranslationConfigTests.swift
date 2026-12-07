@@ -112,7 +112,14 @@ func testTranslationConfigAndModels() {
           "公式设置写入失败时必须保留原凭据")
 
     // 7) Google 翻译级百种语种目录、搜索匹配与自由自定义目标语言测试
-    check(TranslationLanguageCatalog.allEntries.count >= 110, "内置世界语种目录应不少于 110 种，实际: \(TranslationLanguageCatalog.allEntries.count)")
+    check(TranslationLanguageCatalog.commonEntries.count == 16
+          && TranslationLanguageCatalog.commonEntries.allSatisfy { TranslationLanguageCatalog.entry(for: $0.code) == $0 },
+          "16 项高频常用语种快表应与 entry(for:) 完全一致且无需加载 96 种扩展语种 Locale")
+    check(TranslationLanguageCatalog.allEntries.count >= 110
+          && Array(TranslationLanguageCatalog.allEntries.prefix(16)) == TranslationLanguageCatalog.commonEntries,
+          "内置世界语种目录应不少于 110 种且前 16 项与高频快表一致，实际: \(TranslationLanguageCatalog.allEntries.count)")
+    check("a\nb\r\n\nc".splitLines() == ["a", "b", "c"] && " foo  bar\tbaz ".wordList == ["foo", "bar", "baz"],
+          "共享字符串切分与词表展开辅助应精确一致")
     let esHits = TranslationLanguageCatalog.allEntries.filter { $0.matches("西班牙") }
     check(esHits.contains(where: { $0.code == "es" }), "中文关键字搜索应命中 es 西班牙语")
     check(TranslationTargetLang.language("es").baiduCode == "spa" && TranslationTargetLang.language("vi").baiduCode == "vie", "百度不规则语种代码映射应准确")

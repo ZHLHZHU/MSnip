@@ -24,7 +24,7 @@ public struct MP4FrameStatistics: Sendable, Equatable {
 /// 同尺寸 BGRA 帧只复制一次到编码池，再直接在目标缓冲上画波纹、笔迹和按键角标。
 /// SCStream 的源帧可能仍被 WindowServer 复用，始终只读锁定。
 enum MP4FramePipeline {
-    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static let sRGB = ColorSpaces.sRGB
 
     static func draw(_ overlay: RecordingOverlayCompositor.Overlay, ontoCopyOf source: CVPixelBuffer,
                      from pool: CVPixelBufferPool) -> CVPixelBuffer? {

@@ -255,11 +255,11 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
 
     /// 解析当前启用且参与多引擎并行对照的服务列表（最多 `CompareEngineSelection.maxParallelCount` 个，保持勾选顺序并自动去重）
     public var resolvedCompareProfiles: [TranslationProviderProfile] {
-        var seen = Set<UUID>()
+        var seen: [UUID] = []
         var out: [TranslationProviderProfile] = []
         for id in compareProfileIDs where !seen.contains(id) {
             if let hit = profiles.first(where: { $0.id == id && $0.isEnabled }) {
-                seen.insert(id)
+                seen.append(id)
                 out.append(hit)
                 if out.count >= CompareEngineSelection.maxParallelCount { break }
             }

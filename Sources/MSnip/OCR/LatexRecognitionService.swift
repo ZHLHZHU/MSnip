@@ -72,28 +72,18 @@ enum LatexRecognitionService {
         let t0 = CFAbsoluteTimeGetCurrent()
 
         switch config.engineKind {
-        case .simpleTex:
-            let token = config.simpleTexToken.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !token.isEmpty else {
-                return await offlineFallback(image: image, t0: t0, notice: L("尚未填写 SimpleTex Token，已自动使用本地离线基础识别（点击「设置」填入免费 Token）"))
+        case .simpleTex, .mathpix:
+            guard let prepared = try prepareCloudLatexRequest(image: image, config: config) else {
+                let notice = config.engineKind == .simpleTex
+                    ? L("尚未填写 SimpleTex Token，已自动使用本地离线基础识别（点击「设置」填入免费 Token）")
+                    : L("尚未填写 Mathpix App ID / Key，已自动使用本地离线基础识别")
+                return await offlineFallback(image: image, t0: t0, notice: notice)
             }
-            guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 1600, maxBytes: 2_800_000) else { throw LatexError.imageEncodeFailed }
-            let req = try buildSimpleTexRequest(payload: imgPayload, token: token)
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            let raw = try parseSimpleTexResponse(data: data, resp: resp)
-            return try makeOutcome(raw: raw, provider: "SimpleTex", t0: t0)
-
-        case .mathpix:
-            let appID = config.mathpixAppID.trimmingCharacters(in: .whitespacesAndNewlines)
-            let appKey = config.mathpixAppKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !appID.isEmpty, !appKey.isEmpty else {
-                return await offlineFallback(image: image, t0: t0, notice: L("尚未填写 Mathpix App ID / Key，已自动使用本地离线基础识别"))
-            }
-            guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 1600, maxBytes: 2_800_000) else { throw LatexError.imageEncodeFailed }
-            let req = try buildMathpixRequest(payload: imgPayload, appID: appID, appKey: appKey)
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            let raw = try parseMathpixResponse(data: data, resp: resp)
-            return try makeOutcome(raw: raw, provider: "Mathpix", t0: t0)
+            let (data, resp) = try await CloudRequestHelper.session.data(for: prepared.request)
+            let raw = config.engineKind == .simpleTex
+                ? try parseSimpleTexResponse(data: data, resp: resp)
+                : try parseMathpixResponse(data: data, resp: resp)
+            return try makeOutcome(raw: raw, provider: prepared.provider, t0: t0)
 
         case .autoVisionLLM:
             guard let profile = OCRRecognitionConfig.resolveVisionProfile(
@@ -120,6 +110,23 @@ enum LatexRecognitionService {
         case .offlineBasic:
             return await offlineFallback(image: image, t0: t0, notice: L("离线基础模式仅支持行内符号，复杂分式/矩阵建议切至 SimpleTex 或视觉大模型"))
         }
+    }
+
+    private static func prepareCloudLatexRequest(
+        image: CGImage,
+        config: LatexRecognitionConfig
+    ) throws -> (request: URLRequest, provider: String)? {
+        if config.engineKind == .simpleTex {
+            let token = config.simpleTexToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !token.isEmpty else { return nil }
+            guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 1600, maxBytes: 2_800_000) else { throw LatexError.imageEncodeFailed }
+            return (try buildSimpleTexRequest(payload: imgPayload, token: token), "SimpleTex")
+        }
+        let appID = config.mathpixAppID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let appKey = config.mathpixAppKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !appID.isEmpty, !appKey.isEmpty else { return nil }
+        guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 1600, maxBytes: 2_800_000) else { throw LatexError.imageEncodeFailed }
+        return (try buildMathpixRequest(payload: imgPayload, appID: appID, appKey: appKey), "Mathpix")
     }
 
     private static func makeOutcome(raw: String, provider: String, t0: CFAbsoluteTime) throws -> LatexRecognitionOutcome {

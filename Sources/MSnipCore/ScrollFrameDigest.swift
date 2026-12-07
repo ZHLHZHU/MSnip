@@ -568,7 +568,7 @@ struct ScrollStripCanvas {
 
     private static func resolvedColorSpace(for image: CGImage?) -> CGColorSpace {
         if let cs = image?.colorSpace, cs.model == .rgb { return cs }
-        return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        return ColorSpaces.sRGB
     }
 
     static func detachCopy(_ src: CGImage, rect: CGRect) -> CGImage? {

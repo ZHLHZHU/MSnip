@@ -46,7 +46,9 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
         }
         guard !clean.isEmpty else { return .autoZhEn }
         if clean == "auto_zh_en" { return .autoZhEn }
-        if let exact = TranslationLanguageCatalog.allEntries.first(where: {
+        if let exact = TranslationLanguageCatalog.commonEntries.first(where: {
+            $0.code.caseInsensitiveCompare(clean) == .orderedSame || $0.zhName == clean
+        }) ?? TranslationLanguageCatalog.allEntries.first(where: {
             $0.code.caseInsensitiveCompare(clean) == .orderedSame || $0.zhName == clean
         }) {
             return .language(exact.code)
@@ -549,70 +551,63 @@ public struct TranslationLanguageEntry: Identifiable, Equatable, Sendable {
 
 /// 覆盖 Google 翻译全量 112 种世界语种目录与多云平台（Apple / 百度 / 腾讯 / 有道 / DeepL）语种码映射中心
 public enum TranslationLanguageCatalog {
-    /// 置顶高频常用 16 语种（按国内开发者与学术阅读使用频率排序）
-    private static let commonCodes: [String] = [
-        "zh-Hans", "zh-Hant", "yue", "wyw", "en", "ja", "ko", "fr",
-        "de", "es", "ru", "pt", "it", "vi", "th", "ar"
+    /// 置顶高频常用 16 语种静态快表：常见语种查询零 `Locale` 创建、零 ICU 词库常驻内存，仅展开完整 112 语种选择器时按需构建其余 96 种
+    public static let commonEntries: [TranslationLanguageEntry] = [
+        .init(code: "zh-Hans", zhName: "简体中文", enName: "Simplified Chinese", nativeName: "简体中文", isCommon: true),
+        .init(code: "zh-Hant", zhName: "繁体中文", enName: "Traditional Chinese", nativeName: "繁體中文", isCommon: true),
+        .init(code: "yue", zhName: "粤语（广东话）", enName: "Cantonese", nativeName: "廣東話", isCommon: true),
+        .init(code: "wyw", zhName: "文言文", enName: "Classical Literary Chinese", nativeName: "", isCommon: true),
+        .init(code: "en", zhName: "英语", enName: "English", nativeName: "English", isCommon: true),
+        .init(code: "ja", zhName: "日语", enName: "Japanese", nativeName: "日本語", isCommon: true),
+        .init(code: "ko", zhName: "韩语", enName: "Korean", nativeName: "한국어", isCommon: true),
+        .init(code: "fr", zhName: "法语", enName: "French", nativeName: "français", isCommon: true),
+        .init(code: "de", zhName: "德语", enName: "German", nativeName: "Deutsch", isCommon: true),
+        .init(code: "es", zhName: "西班牙语", enName: "Spanish", nativeName: "español", isCommon: true),
+        .init(code: "ru", zhName: "俄语", enName: "Russian", nativeName: "русский", isCommon: true),
+        .init(code: "pt", zhName: "葡萄牙语", enName: "Portuguese", nativeName: "português", isCommon: true),
+        .init(code: "it", zhName: "意大利语", enName: "Italian", nativeName: "italiano", isCommon: true),
+        .init(code: "vi", zhName: "越南语", enName: "Vietnamese", nativeName: "Tiếng Việt", isCommon: true),
+        .init(code: "th", zhName: "泰语", enName: "Thai", nativeName: "ไทย", isCommon: true),
+        .init(code: "ar", zhName: "阿拉伯语", enName: "Arabic", nativeName: "العربية", isCommon: true)
     ]
 
-    /// Google 翻译全系其他 96 种国际与地区语种 ISO / BCP-47 代码
-    private static let extendedCodes: [String] = [
-        "af", "sq", "am", "hy", "as", "ay", "az", "bm", "eu", "be", "bn", "bho", "bs", "bg", "ca", "ceb",
-        "ny", "co", "hr", "cs", "da", "dv", "doi", "nl", "eo", "et", "ee", "tl", "fi", "fy", "gl", "ka",
-        "el", "gn", "gu", "ht", "ha", "haw", "he", "hi", "hmn", "hu", "is", "ig", "ilo", "id", "ga", "jw",
-        "kn", "kk", "km", "rw", "gom", "kri", "ku", "ckb", "ky", "lo", "la", "lv", "ln", "lt", "lg", "lb",
-        "mk", "mai", "mg", "ms", "ml", "mt", "mi", "mr", "lus", "mn", "my", "ne", "no", "or", "om", "ps",
-        "fa", "pl", "pa", "qu", "ro", "sm", "sa", "gd", "sr", "st", "sn", "sd", "si", "sk", "sl", "so",
-        "su", "sw", "sv", "tg", "ta", "tt", "te", "ti", "ts", "tr", "tk", "ak", "uk", "ur", "ug", "uz",
-        "cy", "xh", "yi", "yo", "zu"
-    ]
+    /// Google 翻译全系其他 96 种国际与地区语种 ISO / BCP-47 代码（单字符串压缩存储，省去 96 条独立数组初始化指令）
+    private static let extendedCodesRaw = """
+    af sq am hy as ay az bm eu be bn bho bs bg ca ceb ny co hr cs da dv doi nl eo et ee tl fi fy gl ka \
+    el gn gu ht ha haw he hi hmn hu is ig ilo id ga jw kn kk km rw gom kri ku ckb ky lo la lv ln lt lg lb \
+    mk mai mg ms ml mt mi mr lus mn my ne no or om ps fa pl pa qu ro sm sa gd sr st sn sd si sk sl so \
+    su sw sv tg ta tt te ti ts tr tk ak uk ur ug uz cy xh yi yo zu
+    """
 
-    private static let zhOverrides: [String: String] = [
-        "zh-Hans": "简体中文", "zh-Hant": "繁体中文", "yue": "粤语（广东话）", "wyw": "文言文",
+    private static let extendedZhOverrides: [String: String] = [
         "tl": "菲律宾语", "jw": "爪哇语", "ceb": "宿务语", "haw": "夏威夷语", "hmn": "苗语",
         "la": "拉丁语", "eo": "世界语", "he": "希伯来语", "id": "印尼语", "ms": "马来语"
-    ]
-
-    private static let enOverrides: [String: String] = [
-        "zh-Hans": "Simplified Chinese", "zh-Hant": "Traditional Chinese",
-        "yue": "Cantonese", "wyw": "Classical Literary Chinese"
     ]
 
     public static let allEntries: [TranslationLanguageEntry] = {
         let zhLocale = Locale(identifier: "zh-Hans")
         let enLocale = Locale(identifier: "en")
-        let commonSet = Set(commonCodes)
-        var built: [TranslationLanguageEntry] = []
-        var seen = Set<String>()
-
-        func buildEntry(_ code: String, common: Bool) -> TranslationLanguageEntry? {
-            guard !seen.contains(code) else { return nil }
-            seen.insert(code)
-            let zh = zhOverrides[code] ?? zhLocale.localizedString(forIdentifier: code) ?? code
-            let en = enOverrides[code] ?? enLocale.localizedString(forIdentifier: code) ?? code
-            let selfLoc = Locale(identifier: code)
-            let native = selfLoc.localizedString(forIdentifier: code) ?? ""
-            return TranslationLanguageEntry(code: code, zhName: zh, enName: en, nativeName: native, isCommon: common)
-        }
-
-        for c in commonCodes {
-            if let e = buildEntry(c, common: true) { built.append(e) }
-        }
+        var built = commonEntries
+        var seen = Set(commonEntries.map(\.code))
         var rest: [TranslationLanguageEntry] = []
-        for c in extendedCodes {
-            if let e = buildEntry(c, common: false) { rest.append(e) }
+        for c in extendedCodesRaw.wordList where seen.insert(c).inserted {
+            let zh = extendedZhOverrides[c] ?? zhLocale.localizedString(forIdentifier: c) ?? c
+            let en = enLocale.localizedString(forIdentifier: c) ?? c
+            let native = Locale(identifier: c).localizedString(forIdentifier: c) ?? ""
+            rest.append(TranslationLanguageEntry(code: c, zhName: zh, enName: en, nativeName: native, isCommon: false))
         }
         rest.compactSort { $0.localizedName.localizedStandardCompare($1.localizedName) == .orderedAscending }
         built.append(contentsOf: rest)
         return built
     }()
 
-    private static let entryMap: [String: TranslationLanguageEntry] = {
-        Dictionary(uniqueKeysWithValues: allEntries.map { ($0.code, $0) })
+    private static let extendedEntryMap: [String: TranslationLanguageEntry] = {
+        Dictionary(uniqueKeysWithValues: allEntries.dropFirst(commonEntries.count).map { ($0.code, $0) })
     }()
 
     public static func entry(for code: String) -> TranslationLanguageEntry? {
-        entryMap[code]
+        if let hit = commonEntries.first(where: { $0.code == code }) { return hit }
+        return extendedEntryMap[code]
     }
 
     // MARK: - Multi-Provider Language Code Mapping

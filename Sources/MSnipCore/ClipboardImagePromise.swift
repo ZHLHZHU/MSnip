@@ -316,77 +316,39 @@ public final class ClipboardFileBox: @unchecked Sendable {
 
 /// 独立终端、代码编辑器/IDE 与访达的 Bundle ID 识别与投影策略判定（纯函数，100% 可单测）
 public enum ClipboardTerminalAdapter {
-    private static let exactTerminalBundleIDs: Set<String> = [
-        "com.apple.terminal",
-        "com.googlecode.iterm2",
-        "com.mitchellh.ghostty",
-        "dev.warp.warp-stable",
-        "dev.warp.warp-preview",
-        "net.kovidgoyal.kitty",
-        "org.alacritty",
-        "io.alacritty",
-        "com.github.wez.wezterm",
-        "co.zeit.hyper",
-        "org.tabby",
-        "com.raphaelamorim.rio",
-        "dev.commandline.waveterm",
-        "com.termius-dmg.mac",
-        "com.panic.prompt3",
-        "org.electerm.electerm",
-        "com.vandyke.securecrt",
-        "com.kingtoolbox.windterm"
-    ]
+    private static let exactTerminalBundleIDs: Set<String> = """
+    com.apple.terminal com.googlecode.iterm2 com.mitchellh.ghostty dev.warp.warp-stable dev.warp.warp-preview \
+    net.kovidgoyal.kitty org.alacritty io.alacritty com.github.wez.wezterm co.zeit.hyper org.tabby \
+    com.raphaelamorim.rio dev.commandline.waveterm com.termius-dmg.mac com.panic.prompt3 \
+    org.electerm.electerm com.vandyke.securecrt com.kingtoolbox.windterm
+    """.wordSet
 
-    private static let exactEditorBundleIDs: Set<String> = [
-        "com.microsoft.vscode",
-        "com.microsoft.vscodeinsiders",
-        "com.microsoft.vscode.insiders",
-        "com.todesktop.230313mzl4w4u92", // Cursor
-        "com.anysphere.cursor",
-        "com.exafunction.windsurf",
-        "com.codeium.windsurf",
-        "com.google.antigravity",
-        "com.trae.app",
-        "com.bytedance.trae",
-        "com.icube.trae",
-        "cn.trae.app",
-        "dev.kiro.desktop",
-        "com.kiro.ide",
-        "com.vscodium",
-        "com.visualstudio.code.oss",
-        "com.posit.positron",
-        "com.voideditor.void",
-        "dev.zed.zed",
-        "dev.zed.zed-preview",
-        "dev.zed.zed-nightly",
-        "com.apple.dt.xcode",
-        "com.google.android.studio",
-        "com.panic.nova",
-        "app.codeedit.codeedit",
-        "austincondiff.codeedit",
-        "fleet.app",
-        "com.rstudio.desktop",
-        "org.rstudio.rstudio",
-        "org.gnu.emacs",
-        "com.neovide.neovide",
-        "com.qvacua.vimr",
-        "org.vim.macvim"
-    ]
+    private static let exactEditorBundleIDs: Set<String> = """
+    com.microsoft.vscode com.microsoft.vscodeinsiders com.microsoft.vscode.insiders \
+    com.todesktop.230313mzl4w4u92 com.anysphere.cursor com.exafunction.windsurf com.codeium.windsurf \
+    com.google.antigravity com.trae.app com.bytedance.trae com.icube.trae cn.trae.app \
+    dev.kiro.desktop com.kiro.ide com.vscodium com.visualstudio.code.oss com.posit.positron \
+    com.voideditor.void dev.zed.zed dev.zed.zed-preview dev.zed.zed-nightly com.apple.dt.xcode \
+    com.google.android.studio com.panic.nova app.codeedit.codeedit austincondiff.codeedit \
+    fleet.app com.rstudio.desktop org.rstudio.rstudio org.gnu.emacs com.neovide.neovide \
+    com.qvacua.vimr org.vim.macvim
+    """.wordSet
+
+    private static let terminalKeywords = "iterm ghostty wezterm alacritty kitty waveterm tabby termius cmux windterm".wordList
+    private static let editorPrefixes = "com.jetbrains. com.sublimetext. com.microsoft.vscode dev.zed.zed com.google.antigravity".wordList
+    private static let editorKeywords = "vscodium windsurf antigravity codeedit positron kiro.ide trae.app".wordList
 
     public static func isTerminalBundleID(_ bundleID: String?) -> Bool {
         guard let lower = normalized(bundleID) else { return false }
         if exactTerminalBundleIDs.contains(lower) { return true }
-        let keywords = ["iterm", "ghostty", "wezterm", "alacritty", "kitty", "waveterm", "tabby", "termius", "cmux", "windterm"]
-        return keywords.contains(where: { lower.contains($0) })
+        return terminalKeywords.contains(where: { lower.contains($0) })
     }
 
     public static func isEditorBundleID(_ bundleID: String?) -> Bool {
         guard let lower = normalized(bundleID), !isTerminalBundleID(lower) else { return false }
         if exactEditorBundleIDs.contains(lower) { return true }
-        let prefixes = ["com.jetbrains.", "com.sublimetext.", "com.microsoft.vscode", "dev.zed.zed", "com.google.antigravity"]
-        if prefixes.contains(where: { lower.hasPrefix($0) }) { return true }
-        let keywords = ["vscodium", "windsurf", "antigravity", "codeedit", "positron", "kiro.ide", "trae.app"]
-        return keywords.contains(where: { lower.contains($0) })
+        if editorPrefixes.contains(where: { lower.hasPrefix($0) }) { return true }
+        return editorKeywords.contains(where: { lower.contains($0) })
     }
 
     public static func projectionMode(

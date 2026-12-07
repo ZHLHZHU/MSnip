@@ -33,7 +33,7 @@ public final class RecordingOverlayCompositor: @unchecked Sendable {
     public static let rippleDuration: TimeInterval = 0.46
     public static let keyBadgeDuration: TimeInterval = 1.15
     public static let laserStrokeDuration: TimeInterval = 2.6
-    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static let sRGB = ColorSpaces.sRGB
 
     private let lock = NSLock()
     private var _isEnabled: Bool

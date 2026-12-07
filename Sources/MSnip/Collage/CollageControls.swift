@@ -413,7 +413,7 @@ private final class CollageSVSquareView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
         let path = CGPath(roundedRect: r, cornerWidth: 7.5, cornerHeight: 7.5, transform: nil)
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         let pure = ColorCopyFormat.hsvToRGB(h: hue, s: 1.0, v: 1.0)
 
         ctx.saveGState()
@@ -450,7 +450,7 @@ private final class CollageHueBarView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let r = bounds.insetBy(dx: 0.5, dy: 2.0)
         let p = CGPath(roundedRect: r, cornerWidth: r.height * 0.5, cornerHeight: r.height * 0.5, transform: nil)
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         let stops: [CGColor] = stride(from: 0.0, through: 360.0, by: 60.0).map { ColorCopyFormat.hsvToRGB(h: $0, s: 1, v: 1).cgColor }
         ctx.saveGState()
         ctx.addPath(p); ctx.clip()

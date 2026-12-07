@@ -1,10 +1,18 @@
 import Foundation
 
-/// 在 Int 索引上做稳定归并，避免为各种元素类型展开标准库的 Timsort。
+/// 在 Int 索引上做稳定归并，避免为各种元素类型展开标准库的 Timsort；
+/// 通过间接分发阻断 SIL 闭包传播，避免为 20+ 处调用点复制整份归并循环。
 /// 每轮交换读写缓冲，相等时先取左侧元素以保持原序。
 public enum CompactSort {
+    private nonisolated(unsafe) static var sortImpl: (Int, (Int, Int) -> Bool) -> [Int] = runMergeSort
+
     @inline(never)
     public static func sortedIndices(count: Int, by less: (Int, Int) -> Bool) -> [Int] {
+        sortImpl(count, less)
+    }
+
+    @inline(never)
+    private static func runMergeSort(count: Int, by less: (Int, Int) -> Bool) -> [Int] {
         guard count > 1 else { return count == 1 ? [0] : [] }
         var src = Array(0..<count)
         var dst = Array(repeating: 0, count: count)
@@ -37,6 +45,54 @@ public enum CompactSort {
         }
         return src
     }
+}
+
+public extension String {
+    /// 共享按行切分，避免各处 `.split(whereSeparator: \.isNewline)` 触发多份泛型/闭包特化膨胀
+    @inline(never)
+    func splitLines(omittingEmpty: Bool = true) -> [Substring] {
+        var out: [Substring] = []
+        var start = startIndex
+        var idx = startIndex
+        while idx < endIndex {
+            if self[idx].isNewline {
+                if !omittingEmpty || start < idx { out.append(self[start..<idx]) }
+                idx = index(after: idx)
+                start = idx
+            } else {
+                idx = index(after: idx)
+            }
+        }
+        if !omittingEmpty || start < endIndex { out.append(self[start..<endIndex]) }
+        return out
+    }
+
+    /// 共享按空白切分，避免各处 `.split(whereSeparator: \.isWhitespace)` 重复特化
+    @inline(never)
+    func splitWhitespace() -> [Substring] {
+        var out: [Substring] = []
+        var start = startIndex
+        var idx = startIndex
+        while idx < endIndex {
+            if self[idx].isWhitespace {
+                if start < idx { out.append(self[start..<idx]) }
+                idx = index(after: idx)
+                start = idx
+            } else {
+                idx = index(after: idx)
+            }
+        }
+        if start < endIndex { out.append(self[start..<endIndex]) }
+        return out
+    }
+
+    /// 紧凑静态词表展开（单段字面量替代数十条独立 String 数组/集合初始化指令，显著缩小代码段）
+    @inline(never)
+    var wordList: [String] { splitWhitespace().map(String.init) }
+
+    /// 紧凑静态词集合展开
+    @inline(never)
+    var wordSet: Set<String> { Set(wordList) }
 }
 
 public extension Array {

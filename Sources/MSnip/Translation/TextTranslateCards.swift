@@ -610,8 +610,8 @@ enum TextCardMetrics {
         fallbackFontSize: CGFloat = 13.5,
         fallbackLineSpacing: CGFloat = 4.0
     ) -> CGFloat {
-        let trimmed = tv.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return 24 }
+        let raw = tv.string
+        guard !raw.isEmpty, !raw.allSatisfy(\.isWhitespace) else { return 24 }
         let scrollW = max(20, cardWidth - 8)
         let containerW = max(80, scrollW - tv.textContainerInset.width * 2)
         guard let lm = tv.layoutManager, let tc = tv.textContainer else {

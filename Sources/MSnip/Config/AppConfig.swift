@@ -36,8 +36,6 @@ struct AppConfig: Codable {
     var soundFeedbackEnabled: Bool = false
     var backdropAspectRatio: BackdropAspectRatio = .auto
     var backdropWatermark: String = ""
-    var delayedCaptureSeconds: Int = DelayedCaptureSettings.defaultSeconds
-    var fullScreenCaptureAction: FullScreenCaptureAction = .copy
     var pinGlowStrength: CGFloat = 0.45
     var topShelfHoverEnabled: Bool = true
     var topShelfTriggerMode: TopShelfTriggerMode = .topEdgeHover
@@ -54,7 +52,7 @@ struct AppConfig: Codable {
         case selectionBubbleEnabled, textTranslateShowDictionary
         case exportImageFormat, exportAt1xScale, appearanceMode, terminalPasteAdaptEnabled
         case filenameTemplate, soundFeedbackEnabled, backdropAspectRatio, backdropWatermark
-        case delayedCaptureSeconds, fullScreenCaptureAction, pinGlowStrength, topShelfHoverEnabled, topShelfTriggerMode
+        case pinGlowStrength, topShelfHoverEnabled, topShelfTriggerMode
         case showQuickAccessOverlay, quickAccessMode, collageOptions
     }
 
@@ -110,9 +108,6 @@ struct AppConfig: Codable {
         soundFeedbackEnabled = value(Bool.self, .soundFeedbackEnabled) ?? false
         backdropAspectRatio = value(BackdropAspectRatio.self, .backdropAspectRatio) ?? .auto
         backdropWatermark = value(String.self, .backdropWatermark) ?? ""
-        let rawDelay = value(Int.self, .delayedCaptureSeconds) ?? DelayedCaptureSettings.defaultSeconds
-        delayedCaptureSeconds = DelayedCaptureSettings.clampedSeconds(rawDelay)
-        fullScreenCaptureAction = value(FullScreenCaptureAction.self, .fullScreenCaptureAction) ?? .copy
         let rawGlow = value(CGFloat.self, .pinGlowStrength) ?? 0.45
         pinGlowStrength = min(1.0, max(0.0, rawGlow))
         let legacyShelfHover = value(Bool.self, .topShelfHoverEnabled) ?? true
@@ -159,8 +154,6 @@ struct AppConfig: Codable {
         try c.encode(soundFeedbackEnabled, forKey: .soundFeedbackEnabled)
         try c.encode(backdropAspectRatio, forKey: .backdropAspectRatio)
         try c.encode(backdropWatermark, forKey: .backdropWatermark)
-        try c.encode(DelayedCaptureSettings.clampedSeconds(delayedCaptureSeconds), forKey: .delayedCaptureSeconds)
-        try c.encode(fullScreenCaptureAction, forKey: .fullScreenCaptureAction)
         try c.encode(min(1.0, max(0.0, pinGlowStrength)), forKey: .pinGlowStrength)
         try c.encode(topShelfTriggerMode != .manualOnly, forKey: .topShelfHoverEnabled)
         try c.encode(topShelfTriggerMode, forKey: .topShelfTriggerMode)
@@ -408,13 +401,13 @@ enum AppConfigPortability {
         return decoded
     }
 
+    private static let knownConfigKeys: Set<String> = """
+    hotKeyPreset colorCopyFormat exportImageFormat appearanceMode recordingOptions ocrPresentation \
+    preferredRecordingFormat topShelfTriggerMode pinGlowStrength terminalPasteAdaptEnabled
+    """.wordSet
+
     private static func looksLikeMSnipConfig(_ dict: [String: Any]) -> Bool {
-        let knownKeys: Set<String> = [
-            "hotKeyPreset", "colorCopyFormat", "exportImageFormat", "appearanceMode",
-            "recordingOptions", "ocrPresentation", "preferredRecordingFormat", "topShelfTriggerMode",
-            "pinGlowStrength", "terminalPasteAdaptEnabled"
-        ]
-        return !knownKeys.isDisjoint(with: dict.keys)
+        !knownConfigKeys.isDisjoint(with: dict.keys)
     }
 
     static func buildDiagnosticReport(config: AppConfig) -> String {
@@ -451,7 +444,7 @@ enum AppConfigPortability {
         \(screens)
         Preferences (Non-Secret):
           - HotKey Preset: \(config.hotKeyPreset.rawValue) (forceTap=\(config.forcePriorityHotKeys))
-          - Quick Capture: delay=\(config.delayedCaptureSeconds)s, fullScreen=\(config.fullScreenCaptureAction.rawValue), pinGlow=\(Int((config.pinGlowStrength * 100).rounded()))%
+          - Pin Glow: \(Int((config.pinGlowStrength * 100).rounded()))%
           - Export Format: \(config.exportImageFormat.rawValue) (1xScale=\(config.exportAt1xScale))
           - Recording: \(config.preferredRecordingFormat.rawValue), GIF \(ro.clampedGifFPS)fps/\(ro.clampedGifMaxLongSide)px, MP4 \(ro.mp4Resolution.rawValue)/\(ro.mp4FPSMode.rawValue), cursor=\(ro.showsCursor), audio=\(ro.captureSystemAudio), mic=\(ro.captureMicrophone)
           - Translation Active Kind: \(transKind), selectionBubble=\(config.selectionBubbleEnabled), dict=\(config.textTranslateShowDictionary)

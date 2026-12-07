@@ -149,7 +149,7 @@ public struct VisionWorkerResponse: Equatable, Sendable {
 }
 
 public enum VisionWorkerCodec {
-    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static let sRGB = ColorSpaces.sRGB
 
     /// 将 `CGImage` 转为紧凑的 8-bit sRGB RGBA 原始像素（省去 PNG 编解码开销与临时文件）
     public static func extractRGBA(from image: CGImage) -> (width: Int, height: Int, data: Data)? {

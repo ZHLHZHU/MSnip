@@ -61,16 +61,27 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         self.directoryURL = directoryURL ?? base.appendingPathComponent("top.xy.msnip/History", isDirectory: true)
         self.indexURL = self.directoryURL.appendingPathComponent("index.json")
         try? FileManager.default.createDirectory(at: self.directoryURL, withIntermediateDirectories: true)
-        loadIndex(); prewarmMenuIconsAsync()
+        loadIndex()
     }
 
-    private func prewarmMenuIconsAsync() {
-        let initial = entries
-        guard !initial.isEmpty else { return }
+    /// 菜单栏展开时按需后台预热 56×36 轻量菜单图标（绝不在冷启动期解码 212×124 大缩略图，零冷启动 CG Raster 常驻）
+    public func prewarmMenuIconsAsync() {
+        let missing: [CaptureHistoryEntry] = {
+            stateLock.lock(); defer { stateLock.unlock() }
+            return _entries.filter { menuIconCache[$0.id] == nil }
+        }()
+        guard !missing.isEmpty else { return }
         Self.ioQueue.async { [weak self] in
             guard let self else { return }
-            for e in initial { _ = self.menuThumbnail(for: e) }
+            for e in missing { _ = self.menuThumbnail(for: e) }
         }
+    }
+
+    /// 顶部暂存架闲置销毁时释放 212×124 大卡片缩略图缓存（磁盘 thumb 文件仍在，下次悬停毫秒级重读）
+    public func releaseShelfThumbnailCache() {
+        stateLock.lock()
+        thumbCache.removeAll(keepingCapacity: false)
+        stateLock.unlock()
     }
 
     @discardableResult
@@ -161,12 +172,40 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         return NSImage(cgImage: cg, size: NSSize(width: CGFloat(cg.width) * 0.5, height: CGFloat(cg.height) * 0.5))
     }
 
-    /// 返回菜单栏轻量预解码 `@2x` 位图图标（`28 × 18 pt` / `56 × 36 px`，消除菜单高亮移动时的实时重采样与 PNG 反复解码卡顿）
+    /// 返回菜单栏轻量预解码 `@2x` 位图图标（`28 × 18 pt` / `56 × 36 px`），仅在菜单展开时按需生成，不常驻 `212×124` 暂存架大缩略图
     public func menuThumbnail(for entry: CaptureHistoryEntry) -> NSImage? {
         stateLock.lock()
         if let cached = menuIconCache[entry.id] { stateLock.unlock(); return cached }
+        let cachedThumb = thumbCache[entry.id]
+        let pendingFull = inFlightImages[entry.id]
         stateLock.unlock()
-        guard let cg = resolveThumbCG(for: entry), let icon = Self.makeMenuNSImage(from: cg) else { return nil }
+
+        let srcCG: CGImage?
+        if let cachedThumb {
+            srcCG = cachedThumb
+        } else if let pendingFull {
+            srcCG = pendingFull
+        } else {
+            let thumbURL = directoryURL.appendingPathComponent(entry.thumbFileName)
+            let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+            if let src = CGImageSourceCreateWithURL(thumbURL as CFURL, opts as CFDictionary),
+               let rawThumb = CGImageSourceCreateImageAtIndex(src, 0, opts as CFDictionary) {
+                srcCG = rawThumb
+            } else {
+                let shotURL = directoryURL.appendingPathComponent(entry.fileName)
+                let downOpts: [CFString: Any] = [
+                    kCGImageSourceShouldCache: false,
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 120
+                ]
+                if let src = CGImageSourceCreateWithURL(shotURL as CFURL, opts as CFDictionary) {
+                    srcCG = CGImageSourceCreateThumbnailAtIndex(src, 0, downOpts as CFDictionary)
+                } else {
+                    srcCG = nil
+                }
+            }
+        }
+        guard let srcCG, let icon = Self.makeMenuNSImage(from: srcCG) else { return nil }
         stateLock.lock(); menuIconCache[entry.id] = icon; stateLock.unlock()
         return icon
     }
@@ -253,7 +292,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     }
 
     private static func makeAspectFillCGImage(from src: CGImage, width w: Int, height h: Int, cornerRadius: CGFloat = 0, framed: Bool = false) -> CGImage? {
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue

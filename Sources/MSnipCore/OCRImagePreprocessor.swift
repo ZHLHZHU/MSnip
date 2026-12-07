@@ -30,7 +30,7 @@ public struct OCRPreprocessedImage: @unchecked Sendable {
 /// 2. 采样四边主底色并向外补足 16~32px 同色安全留白，消除贴边字符漏识与首尾截断（不放大的竖长图只补上下）；
 /// 3. 放大后执行硬件 SIMD (`vImageConvolve_ARGB8888`) 轻微边缘锐化，显著改善 `1/l/I`、`0/O` 与密集小号汉字识别率。
 public enum OCRImagePreprocessor {
-    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static let sRGB = ColorSpaces.sRGB
 
     public static func prepare(_ source: CGImage) -> OCRPreprocessedImage {
         let srcW = source.width

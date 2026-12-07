@@ -230,7 +230,7 @@ final class QuickAccessOverlayController {
         guard longest > maxSide else { return ImageTransform.detachedCopy(src) }
         let ratio = CGFloat(maxSide) / CGFloat(longest)
         let nw = max(2, Int(round(CGFloat(w) * ratio))), nh = max(2, Int(round(CGFloat(h) * ratio)))
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         guard let ctx = CGContext(data: nil, width: nw, height: nh, bitsPerComponent: 8, bytesPerRow: nw * 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
             return ImageTransform.detachedCopy(src)
         }

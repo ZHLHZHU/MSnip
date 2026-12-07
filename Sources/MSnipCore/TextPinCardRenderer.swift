@@ -60,7 +60,7 @@ public enum TextPinCardRenderer {
         let s = max(1.0, scale)
         let outW = Int((cardW * s).rounded())
         let outH = Int((cardH * s).rounded())
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: outW, height: outH, bitsPerComponent: 8, bytesPerRow: 0,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue

@@ -243,28 +243,22 @@ public struct AXNodeSnapshot: Equatable, Sendable {
 
 /// 编辑器内部终端焦点探测器（纯被动只读 AX 查询：绝不写入 AXEnhancedUserInterface，避免触发 VS Code 屏幕阅读器模式）
 public enum EditorTerminalFocusDetector {
-    private static let strongTerminalClasses: Set<String> = [
-        "xterm-helper-textarea", "xterm", "xterm-screen", "xterm-viewport",
-        "terminal-wrapper", "terminal-outer-container", "integrated-terminal",
-        "terminal-widget", "terminal-instance", "terminal-input", "pty-terminal"
-    ]
+    private static let strongTerminalClasses: Set<String> = """
+    xterm-helper-textarea xterm xterm-screen xterm-viewport terminal-wrapper terminal-outer-container \
+    integrated-terminal terminal-widget terminal-instance terminal-input pty-terminal
+    """.wordSet
 
-    private static let strongTerminalIdentifiers: [String] = [
-        "workbench.panel.terminal", "terminal.integrated", "jbterminal",
-        "terminalpanel", "terminalview", "integratedterminal",
-        "ideconsole", "dvtconsole", "debugconsole", "xterm"
-    ]
+    private static let strongTerminalIdentifiers: [String] = """
+    workbench.panel.terminal terminal.integrated jbterminal terminalpanel terminalview \
+    integratedterminal ideconsole dvtconsole debugconsole xterm
+    """.wordList
 
-    private static let strongNonTerminalClasses: Set<String> = [
-        "monaco-mouse-cursor-text", "monaco-editor", "cm-content",
-        "prosemirror", "tiptap", "chat-input", "composer-input",
-        "aislash-editor-input", "quick-input-box", "find-part",
-        "suggest-input-container", "chat-widget", "interactive-session"
-    ]
+    private static let strongNonTerminalClasses: Set<String> = """
+    monaco-mouse-cursor-text monaco-editor cm-content prosemirror tiptap chat-input composer-input \
+    aislash-editor-input quick-input-box find-part suggest-input-container chat-widget interactive-session
+    """.wordSet
 
-    private static let strongNonTerminalIdentifiers: [String] = [
-        "workbench.parts.editor", "workbench.panel.chat", "dvtsourcetextview"
-    ]
+    private static let strongNonTerminalIdentifiers: [String] = "workbench.parts.editor workbench.panel.chat dvtsourcetextview".wordList
 
     private static let nonTerminalLabelPhrases: [String] = [
         "editor content", "编辑器内容", "chat input", "ask anything",
@@ -272,17 +266,12 @@ public enum EditorTerminalFocusDetector {
         "search", "搜索", "查找", "命令面板", "command palette"
     ]
 
-    private static let codeFileExtensions: Set<String> = [
-        "swift", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "md", "mdx",
-        "json", "yml", "yaml", "toml", "xml", "html", "css", "scss", "less",
-        "rs", "go", "java", "kt", "kts", "c", "cc", "cpp", "h", "hpp", "m", "mm",
-        "rb", "php", "sql", "sh", "zsh", "bash", "txt", "csv", "log", "env", "vue", "svelte"
-    ]
+    private static let codeFileExtensions: Set<String> = """
+    swift ts tsx js jsx mjs cjs py md mdx json yml yaml toml xml html css scss less rs go java kt kts \
+    c cc cpp h hpp m mm rb php sql sh zsh bash txt csv log env vue svelte
+    """.wordSet
 
-    private static let containerRoles: Set<String> = [
-        "AXGroup", "AXScrollArea", "AXSplitGroup", "AXTabGroup",
-        "AXUnknown", "AXPane", "AXLayoutArea", "AXWebArea"
-    ]
+    private static let containerRoles: Set<String> = "AXGroup AXScrollArea AXSplitGroup AXTabGroup AXUnknown AXPane AXLayoutArea AXWebArea".wordSet
 
     /// 被动读取指定编辑器进程当前的焦点控件及其祖先链（在 AXWindow 之前停止，防止窗口文件名干扰）
     public static func detectFocusedTarget(pid: pid_t) -> EditorFocusClassification {
@@ -387,12 +376,18 @@ public enum EditorTerminalFocusDetector {
         return false
     }
 
+    private static let filenameTrimChars = CharacterSet(charactersIn: "()[]\"'`:;")
+    private static let exactTerminalWords: Set<String> = ["console", "shell", "zsh", "bash", "fish", "tmux", "pty", "控制台", "调试控制台"]
+
     static func looksLikeCodeFilename(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        let parts = trimmed.split(whereSeparator: { $0.isWhitespace || $0 == "—" || $0 == "-" || $0 == "," })
-        for part in parts {
-            let token = part.trimmingCharacters(in: CharacterSet(charactersIn: "()[]\"'`:;"))
+        let normalized = trimmed
+            .replacingOccurrences(of: "—", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: ",", with: " ")
+        for part in normalized.splitWhitespace() {
+            let token = part.trimmingCharacters(in: filenameTrimChars)
             guard let dot = token.lastIndex(of: ".") else { continue }
             let ext = token[token.index(after: dot)...].lowercased()
             if codeFileExtensions.contains(ext) { return true }
@@ -408,8 +403,7 @@ public enum EditorTerminalFocusDetector {
         if hasPrefixWithBoundary(lower, prefix: "terminal") { return true }
         if lower.hasPrefix("终端") || lower.hasPrefix("内置终端") || lower.hasPrefix("集成终端") { return true }
 
-        let exactWords: Set<String> = ["console", "shell", "zsh", "bash", "fish", "tmux", "pty", "控制台", "调试控制台"]
-        if exactWords.contains(lower) { return true }
+        if exactTerminalWords.contains(lower) { return true }
 
         let phrases = ["integrated terminal", "debug console", "调试控制台", "interactive shell", "lldb"]
         return phrases.contains(where: { lower.contains($0) })

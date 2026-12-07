@@ -37,6 +37,31 @@ final class OnDemandWindowSlot<Owner: ReleasableWindowOwner> {
     var loaded: Owner? { owner }
 }
 
+/// 合并节流的堆页回收调度器：在截图覆盖层、长截图、录屏、贴图或重型窗口关闭后统一把空闲 malloc 页还给系统
+@MainActor
+enum MemoryRelief {
+    private static var pendingWork: DispatchWorkItem?
+    private static var pendingTrimSymbols = false
+
+    static func schedule(delay: TimeInterval = 0.55, trimSymbols: Bool = false) {
+        if trimSymbols { pendingTrimSymbols = true }
+        pendingWork?.cancel()
+        let work = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                pendingWork = nil
+                let shouldTrim = pendingTrimSymbols
+                pendingTrimSymbols = false
+                if shouldTrim, !NSApp.windows.contains(where: { $0.isVisible && $0.className != "NSStatusBarWindow" && $0.frame.height > 8 }) {
+                    GeekTheme.trimSymbolCache()
+                }
+                _ = malloc_zone_pressure_relief(nil, 0)
+            }
+        }
+        pendingWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+}
+
 /// 非泛型关窗释放调度，避免每个控制器类型各特化一份 Swift Concurrency Task 状态机
 @MainActor
 private func bindOnDemandRelease(to owner: ReleasableWindowOwner, clear: @escaping @MainActor () -> Bool) {
@@ -46,7 +71,7 @@ private func bindOnDemandRelease(to owner: ReleasableWindowOwner, clear: @escapi
             let released = MainActor.assumeIsolated { clear() }
             guard released else { return }
             // 视图树销毁后把分配器里空出的整页还给系统，否则要等系统内存紧张才回收，活动监视器里会一直偏高
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { _ = malloc_zone_pressure_relief(nil, 0) }
+            MemoryRelief.schedule(delay: 0.5, trimSymbols: true)
         }
     }
 }

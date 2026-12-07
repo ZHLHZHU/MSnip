@@ -125,14 +125,14 @@ public enum UpdateCheck {
             let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty || isHorizontalRule(trimmed) { continue }
             if trimmed.hasPrefix("#") {
-                let heading = cleanInlineMarkdown(trimmed.drop(while: { $0 == "#" || $0 == " " }))
+                let heading = cleanInlineMarkdown(String(trimmed.drop(while: { $0 == "#" || $0 == " " })))
                 if isBoilerplateSection(heading) { break }
                 if !heading.isEmpty { fallbackLines.append(heading) }
                 continue
             }
             if isBoilerplateSection(cleanInlineMarkdown(trimmed)) { break }
             if let item = extractBulletBody(trimmed) {
-                let clean = cleanInlineMarkdown(item)
+                let clean = cleanInlineMarkdown(String(item))
                 if !clean.isEmpty { bullets.append(clean) }
             } else {
                 let clean = cleanInlineMarkdown(trimmed)
@@ -190,8 +190,8 @@ public enum UpdateCheck {
         return nil
     }
 
-    private static func cleanInlineMarkdown<S: StringProtocol>(_ input: S) -> String {
-        var s = String(input)
+    private static func cleanInlineMarkdown(_ input: String) -> String {
+        var s = input
         // [text](url) -> text
         while let open = s.firstIndex(of: "["),
               let mid = s[open...].range(of: "]("),
@@ -203,16 +203,16 @@ public enum UpdateCheck {
             s = s.replacingOccurrences(of: token, with: "")
         }
         if s.hasPrefix("> ") { s = String(s.dropFirst(2)) }
-        let parts = s.split(whereSeparator: { $0 == " " || $0 == "\t" })
-        return parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.splitWhitespace().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func clipLine(_ line: String, limit: Int) -> String {
         guard line.count > limit, limit > 4 else { return line }
         let prefix = String(line.prefix(limit - 1))
         let minBreak = Int(Double(limit) * 0.65)
-        let preferredStops: Set<Character> = ["。", "；", "，", ";", ",", " "]
-        if let idx = prefix.lastIndex(where: { preferredStops.contains($0) }),
+        if let idx = prefix.lastIndex(where: { ch in
+            ch == "。" || ch == "；" || ch == "，" || ch == ";" || ch == "," || ch == " "
+        }),
            prefix.distance(from: prefix.startIndex, to: idx) >= minBreak {
             let head = String(prefix[..<idx]).trimmingCharacters(in: .whitespacesAndNewlines)
             if !head.isEmpty { return head + "…" }
@@ -250,7 +250,7 @@ public enum UpdateCheck {
 
     /// 从 `codesign -dv` 输出中提取 `TeamIdentifier=`；临时签名/本地证书返回 `not set` 时返回 nil
     public static func parseTeamIdentifier(codesignOutput: String) -> String? {
-        for line in codesignOutput.split(whereSeparator: \.isNewline) {
+        for line in codesignOutput.splitLines() {
             guard line.hasPrefix("TeamIdentifier=") else { continue }
             let val = line.dropFirst("TeamIdentifier=".count).trimmingCharacters(in: .whitespaces)
             return (!val.isEmpty && val != "not set") ? val : nil
@@ -260,7 +260,7 @@ public enum UpdateCheck {
 
     /// 判断 `codesign -dv` 输出是否为临时 ad-hoc 签名（仅此场景下替换后需清理旧 CDHash 残留的失效 TCC 项）
     public static func isAdHocSigned(codesignOutput: String) -> Bool {
-        codesignOutput.split(whereSeparator: \.isNewline).contains {
+        codesignOutput.splitLines().contains {
             $0.trimmingCharacters(in: .whitespaces) == "Signature=adhoc"
         }
     }
@@ -268,7 +268,7 @@ public enum UpdateCheck {
     /// 若 `codesign -dvvv` 输出确认为临时 ad-hoc 签名，提取其唯一 `CDHash`（证书签名或提取失败一律返回 nil）
     public static func parseAdHocCDHash(codesignOutput: String) -> String? {
         guard isAdHocSigned(codesignOutput: codesignOutput) else { return nil }
-        for line in codesignOutput.split(whereSeparator: \.isNewline) {
+        for line in codesignOutput.splitLines() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard trimmed.hasPrefix("CDHash=") else { continue }
             let hash = trimmed.dropFirst("CDHash=".count).trimmingCharacters(in: .whitespaces).lowercased()

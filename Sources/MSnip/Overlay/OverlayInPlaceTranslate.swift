@@ -257,7 +257,7 @@ private enum InPlaceTranslateRenderer {
         let w = base.width, h = base.height, sc = max(1.0, scaleFactor)
         let cs = (base.colorSpace?.model == .rgb && base.colorSpace?.supportsOutput == true)
             ? base.colorSpace!
-            : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+            : ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue

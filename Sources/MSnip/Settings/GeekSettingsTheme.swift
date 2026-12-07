@@ -340,7 +340,22 @@ extension GeekTheme {
         let pointSize: CGSize
     }
 
-    @MainActor private static var symbolCache: [String: SymbolMaskEntry] = [:]
+    private final class SymbolMaskBox {
+        let entry: SymbolMaskEntry
+        init(_ entry: SymbolMaskEntry) { self.entry = entry }
+    }
+
+    /// 有界可自动回收的 SF Symbol 遮罩缓存（内存紧张或重窗口关闭时由系统与 `trimSymbolCache` 释放，杜绝永久常驻数十张 CGImage）
+    @MainActor private static let symbolCache: NSCache<NSString, SymbolMaskBox> = {
+        let c = NSCache<NSString, SymbolMaskBox>()
+        c.countLimit = 64
+        c.totalCostLimit = 256 * 1024
+        return c
+    }()
+
+    @MainActor static func trimSymbolCache() {
+        symbolCache.removeAllObjects()
+    }
 
     /// 按 @2x Retina 半点（1 物理像素）对齐坐标，消除 `round()` 带来的 2px 跳变
     static func snap(_ value: CGFloat, scale: CGFloat = 2.0) -> CGFloat {
@@ -429,8 +444,8 @@ extension GeekTheme {
             let screenScale = NSScreen.main?.backingScaleFactor ?? 2.0
             return max(1.0, min(3.0, screenScale.rounded()))
         }()
-        let key = "\(name)@\(pointSize)-\(weight.rawValue)@\(Int(scale))x"
-        if let hit = symbolCache[key] { return hit }
+        let key = "\(name)@\(pointSize)-\(weight.rawValue)@\(Int(scale))x" as NSString
+        if let hit = symbolCache.object(forKey: key) { return hit.entry }
         guard let base = MSnipUITheme.systemSymbol(name) else { return nil }
         let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
         let img = base.withSymbolConfiguration(cfg) ?? base
@@ -480,7 +495,7 @@ extension GeekTheme {
         }
         guard let cropped = maskCtx.makeImage() else { return nil }
         let entry = SymbolMaskEntry(cg: cropped, pointSize: CGSize(width: CGFloat(cw) / scale, height: CGFloat(ch) / scale))
-        symbolCache[key] = entry
+        symbolCache.setObject(SymbolMaskBox(entry), forKey: key, cost: cw * ch)
         return entry
     }
 

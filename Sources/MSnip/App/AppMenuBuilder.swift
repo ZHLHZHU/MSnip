@@ -80,19 +80,18 @@ extension AppController {
         addHotKeyItem(title: L("区域截图"), symbol: "viewfinder", action: #selector(startCapture), slot: .capture)
         addHotKeyItem(
             title: L("截取当前全屏"), symbol: "rectangle.dashed", action: #selector(captureCurrentFullScreen), slot: .fullScreenCapture,
-            toolTip: L("截取鼠标所在屏幕（当前默认：%@；按住 ⌥ 点击直接保存到默认目录）", config.fullScreenCaptureAction.title)
+            toolTip: L("截取鼠标所在屏幕并复制（按住 ⌥ 点击直接保存到默认目录）")
         )
         addHotKeyItem(title: L("滚动长截图"), symbol: "scissors", action: #selector(startQuickLongShot), slot: .longShot)
-        let defaultSecs = DelayedCaptureSettings.clampedSeconds(config.delayedCaptureSeconds)
-        let delayRoot = addItem(title: L("延时截图（%@ 秒）", defaultSecs), symbol: "timer")
+        let delayRoot = addItem(title: L("延时截图"), symbol: "timer")
         let delaySub = NSMenu(); delaySub.autoenablesItems = false
-        addHotKeyItem(to: delaySub, title: L("按默认延时截图（%@ 秒）", defaultSecs), symbol: "timer", action: #selector(startDefaultDelayedCapture), slot: .delayedCapture)
-        delaySub.addItem(.separator())
         for secs in DelayedCaptureSettings.quickPresets {
-            addItem(to: delaySub, title: L("%@ 秒后截图", secs), action: #selector(startDelayedCapture(_:)), tag: secs)
+            if secs == DelayedCaptureSettings.defaultSeconds {
+                addHotKeyItem(to: delaySub, title: L("%@ 秒后截图", secs), symbol: "timer", action: #selector(startDefaultDelayedCapture), slot: .delayedCapture)
+            } else {
+                addItem(to: delaySub, title: L("%@ 秒后截图", secs), action: #selector(startDelayedCapture(_:)), tag: secs)
+            }
         }
-        delaySub.addItem(.separator())
-        addItem(to: delaySub, title: L("自定义秒数与快捷键…"), symbol: "slider.horizontal.3", action: #selector(openGeneralPreferences))
         delayRoot.submenu = delaySub
         addHotKeyItem(title: L("重截上次选区"), symbol: "arrow.counterclockwise", action: #selector(repeatLastCapture(_:)), slot: .repeatCapture)
         addHotKeyItem(title: L("区域录屏"), symbol: "video", action: #selector(startQuickRecord), slot: .record)
@@ -230,6 +229,7 @@ extension AppController {
             isStatusMenuOpen = true
             if hasShelfInitialized { shelfController.setMenuTrackingPaused(true) }
             beginMenuInteractiveActivity()
+            historyRing.prewarmMenuIconsAsync()
         }
     }
 

@@ -194,7 +194,7 @@ public enum ImageTransform {
 
     private static func resolvedOutputColorSpace(for image: CGImage) -> CGColorSpace {
         if let cs = image.colorSpace, cs.model == .rgb, cs.supportsOutput { return cs }
-        return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        return ColorSpaces.sRGB
     }
 }
 
@@ -341,7 +341,7 @@ public enum ImageOrientationLoader {
             let ratio = CGFloat(maxPixelSize) / CGFloat(longest)
             let nw = max(1, Int((CGFloat(w) * ratio).rounded()))
             let nh = max(1, Int((CGFloat(h) * ratio).rounded()))
-            let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+            let cs = ColorSpaces.sRGB
             if let ctx = CGContext(data: nil, width: nw, height: nh, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
                 ctx.interpolationQuality = .medium
                 ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: nw, height: nh))

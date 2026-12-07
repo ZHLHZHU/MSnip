@@ -91,10 +91,9 @@ extension TextTranslateWindowController {
             itemsProvider: { [weak self] in
                 guard let self else { return [] }
                 let selectedIDs = self.effectiveCompareSelectionIDs
-                let selectedSet = Set(selectedIDs)
                 let atCap = selectedIDs.count >= cap
                 return TranslationService.shared.selectableProfiles.map { profile in
-                    let checked = selectedSet.contains(profile.id)
+                    let checked = selectedIDs.contains(profile.id)
                     return MSnipOptionItem(
                         id: profile.id.uuidString,
                         title: profile.displayName,
@@ -218,6 +217,7 @@ extension TextTranslateWindowController {
     func clearInput() {
         translationTask?.cancel()
         dictionaryTask?.cancel()
+        streamingRelayoutWork?.cancel(); streamingRelayoutWork = nil
         speechPronouncer.stop()
         translationToken &+= 1
         rawSourceBeforeMerge = nil
@@ -242,6 +242,7 @@ extension TextTranslateWindowController {
         }
         translationTask?.cancel()
         dictionaryTask?.cancel()
+        streamingRelayoutWork?.cancel(); streamingRelayoutWork = nil
         speechPronouncer.stop()
         translationToken &+= 1
         let token = translationToken
@@ -258,6 +259,26 @@ extension TextTranslateWindowController {
         }
     }
 
+    /// 合并多路流式输出引起的全窗重排（65ms 节流合并，单引擎/6 引擎并发流式不反复触发全量 CoreText 测高与 setFrame）
+    func scheduleStreamingRelayout() {
+        guard streamingRelayoutWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.streamingRelayoutWork = nil
+                self.relayoutContent(autoAdjustHeight: true)
+            }
+        }
+        streamingRelayoutWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.065, execute: work)
+    }
+
+    func flushStreamingRelayoutNow() {
+        streamingRelayoutWork?.cancel()
+        streamingRelayoutWork = nil
+        relayoutContent(autoAdjustHeight: true)
+    }
+
     private func runSingleTranslation(source: String, token: UInt64) {
         if resultCards.count != 1 { rebuildResultCards() }
         guard let card = resultCards.first else { return }
@@ -267,7 +288,7 @@ extension TextTranslateWindowController {
         card.hasFinishedResult = false
         card.badgeLabel.textColor = MSnipUITheme.accent
         card.layoutCard()
-        relayoutContent(autoAdjustHeight: true)
+        flushStreamingRelayoutNow()
 
         let srcLang = selectedSourceLang, dstLang = selectedTargetLang
         let mode = selectedMode, engID = selectedEngineID, hostWin = self.window
@@ -284,7 +305,7 @@ extension TextTranslateWindowController {
                         card.textView.string = partial
                         if partial.count - lastGrowthLen >= 48 {
                             lastGrowthLen = partial.count
-                            self.relayoutContent(autoAdjustHeight: true)
+                            self.scheduleStreamingRelayout()
                         }
                     }
                 )
@@ -294,7 +315,7 @@ extension TextTranslateWindowController {
                 card.badgeLabel.stringValue = "✓ \(res.providerName)\(fbNote) · \(res.elapsedMs)ms"
                 card.hasFinishedResult = true
                 card.badgeLabel.textColor = MSnipUITheme.success
-                self.relayoutContent(autoAdjustHeight: true)
+                self.flushStreamingRelayoutNow()
                 self.onRecordHistory?(TextTranslationHistoryItem(
                     sourceText: source, translatedText: res.translatedText,
                     sourceLang: srcLang, targetLang: dstLang, mode: mode,
@@ -306,7 +327,7 @@ extension TextTranslateWindowController {
                 card.badgeLabel.stringValue = L("翻译未完成")
                 card.hasFinishedResult = false
                 card.badgeLabel.textColor = MSnipUITheme.warning
-                self.relayoutContent(autoAdjustHeight: true)
+                self.flushStreamingRelayoutNow()
             }
         }
     }
@@ -320,7 +341,7 @@ extension TextTranslateWindowController {
             card.badgeLabel.textColor = MSnipUITheme.accent
             card.layoutCard()
         }
-        relayoutContent(autoAdjustHeight: true)
+        flushStreamingRelayoutNow()
 
         let srcLang = selectedSourceLang, dstLang = selectedTargetLang
         let mode = selectedMode, hostWin = self.window
@@ -344,7 +365,7 @@ extension TextTranslateWindowController {
                                     card.textView.string = partial
                                     if partial.count - lastGrowthLen >= 40 {
                                         lastGrowthLen = partial.count
-                                        self.relayoutContent(autoAdjustHeight: true)
+                                        self.scheduleStreamingRelayout()
                                     }
                                 }
                             )
@@ -353,7 +374,7 @@ extension TextTranslateWindowController {
                             card.badgeLabel.stringValue = "✓ \(res.elapsedMs)ms"
                             card.hasFinishedResult = true
                             card.badgeLabel.textColor = MSnipUITheme.success
-                            self.relayoutContent(autoAdjustHeight: true)
+                            self.flushStreamingRelayoutNow()
                             return (profile.id, res.translatedText, res.providerName)
                         } catch {
                             guard !Task.isCancelled, self.translationToken == token else { return nil }
@@ -361,7 +382,7 @@ extension TextTranslateWindowController {
                             card.badgeLabel.stringValue = L("翻译未完成")
                             card.hasFinishedResult = false
                             card.badgeLabel.textColor = MSnipUITheme.warning
-                            self.relayoutContent(autoAdjustHeight: true)
+                            self.flushStreamingRelayoutNow()
                             return nil
                         }
                     }
@@ -410,7 +431,7 @@ extension TextTranslateWindowController {
                         card.textView.string = partial
                         if partial.count - lastGrowthLen >= 40 {
                             lastGrowthLen = partial.count
-                            self.relayoutContent(autoAdjustHeight: true)
+                            self.scheduleStreamingRelayout()
                         }
                     }
                 )
@@ -419,7 +440,7 @@ extension TextTranslateWindowController {
                 card.badgeLabel.stringValue = "✓ \(res.elapsedMs)ms"
                 card.hasFinishedResult = true
                 card.badgeLabel.textColor = MSnipUITheme.success
-                self.relayoutContent(autoAdjustHeight: true)
+                self.flushStreamingRelayoutNow()
                 self.onRecordHistory?(TextTranslationHistoryItem(
                     sourceText: source, translatedText: res.translatedText,
                     sourceLang: srcLang, targetLang: dstLang, mode: mode,
@@ -431,7 +452,7 @@ extension TextTranslateWindowController {
                 card.badgeLabel.stringValue = L("翻译未完成")
                 card.hasFinishedResult = false
                 card.badgeLabel.textColor = MSnipUITheme.warning
-                self.relayoutContent(autoAdjustHeight: true)
+                self.flushStreamingRelayoutNow()
             }
         }
     }
@@ -525,6 +546,7 @@ extension TextTranslateWindowController {
 
         translationTask?.cancel()
         dictionaryTask?.cancel()
+        streamingRelayoutWork?.cancel(); streamingRelayoutWork = nil
         speechPronouncer.stop()
         translationToken &+= 1
         let token = translationToken

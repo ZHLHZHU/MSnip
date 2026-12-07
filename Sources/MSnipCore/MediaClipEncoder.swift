@@ -31,7 +31,7 @@ public enum RecordingFormat: String, CaseIterable, Codable, Sendable {
 /// - MP4：基于 `AVAssetWriter` 实时流式硬件 H.264 + 可选 AAC 48kHz 系统音频，支持 30/60/120fps 高精度 `60_000` 时基与零拷贝 `CVPixelBuffer` 直通；
 /// - GIF：委托 `GIFDiskSpooler` 执行 LZ4 磁盘流式暂存，录制全程零 `CGImage` 数组驻留内存。
 public final class MediaClipEncoder: @unchecked Sendable {
-    private static let srgbSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static let srgbSpace = ColorSpaces.sRGB
     private static let videoTimescale: CMTimeScale = 60_000
 
     public let format: RecordingFormat
@@ -429,7 +429,7 @@ final class GIFDiskSpooler: @unchecked Sendable {
 
         let rawLen = outW * outH * 4
         if scratchRGBA.count != rawLen { scratchRGBA = [UInt8](repeating: 0, count: rawLen) }
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         let rendered: Bool = scratchRGBA.withUnsafeMutableBytes { buf in
             guard let base = buf.baseAddress,
                   let ctx = CGContext(
@@ -494,7 +494,7 @@ final class GIFDiskSpooler: @unchecked Sendable {
             return nil
         }
         defer { try? readHandle.close() }
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         func cancelled() -> Bool { lock.withLock { isCancelled } }
         func readFrame(_ i: Int) -> SparseGIF.Frame? {
             let m = frames[i]

@@ -111,7 +111,7 @@ enum LiveTextAlignmentAudit {
     /// 1200×200 白底黑字，一行英文靠近顶部（像素 y≈125–185，原点在左下）
     private static func sampleImage() -> CGImage? {
         guard let ctx = CGContext(data: nil, width: 1200, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  space: ColorSpaces.sRGB,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.setFillColor(NSColor.white.cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: 1200, height: 200))

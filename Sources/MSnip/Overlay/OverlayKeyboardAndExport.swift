@@ -329,7 +329,7 @@ extension OverlayView {
                 let rPx = min(cornerRadiusPt * snapshot.scaleFactor, CGFloat(min(translated.width, translated.height)) * 0.5)
                 let cs = (translated.colorSpace?.model == .rgb && translated.colorSpace?.supportsOutput == true)
                     ? translated.colorSpace!
-                    : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+                    : ColorSpaces.sRGB
                 if let ctx = CGContext(
                     data: nil, width: translated.width, height: translated.height,
                     bitsPerComponent: 8, bytesPerRow: 0, space: cs,

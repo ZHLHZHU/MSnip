@@ -71,34 +71,83 @@ enum CloudOCRService {
         profiles: [TranslationProviderProfile]
     ) async throws -> VisionLLMOCROutcome {
         let t0 = CFAbsoluteTimeGetCurrent()
-        switch engine {
-        case .visionLLM:
+        if engine == .visionLLM {
             return try await VisionLLMOCRService.recognizeText(
                 image: image, config: config, activeProfileID: activeProfileID, profiles: profiles
             )
-        case .baiduOCR:
+        }
+        if engine == .appleVision {
+            throw OCRError.badConfig(L("Apple 离线 Vision 请走本地管线"))
+        }
+
+        var baiduToken: String?
+        var baiduCacheKey = ""
+        if engine == .baiduOCR {
             let ak = config.baiduAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
             let sk = config.baiduSecretKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !ak.isEmpty, !sk.isEmpty else { throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写百度 OCR API Key 与 Secret Key")) }
-            guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_600_000) else { throw OCRError.apiError(L("图片编码失败")) }
-            let token = try await fetchBaiduAccessToken(apiKey: ak, secretKey: sk)
-            let req = try buildBaiduOCRRequest(imgPayload: imgPayload, token: token)
-            let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("百度 OCR 响应解析失败"), makeError: OCRError.apiError)
-            return makeOutcome(text: try parseBaiduOCRResponse(obj, cacheKey: "\(ak):\(sk)"), provider: L("百度 OCR"), t0: t0)
+            guard !ak.isEmpty, !sk.isEmpty else {
+                throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写百度 OCR API Key 与 Secret Key"))
+            }
+            baiduCacheKey = "\(ak):\(sk)"
+            baiduToken = try await fetchBaiduAccessToken(apiKey: ak, secretKey: sk)
+        }
+
+        let req = try buildCloudOCRRequest(image: image, engine: engine, config: config, baiduToken: baiduToken)
+        let (data, resp) = try await CloudRequestHelper.session.data(for: req)
+        let (text, provider) = try parseCloudOCRResponse(
+            data: data, resp: resp, engine: engine, config: config, baiduCacheKey: baiduCacheKey
+        )
+        return makeOutcome(text: text, provider: provider, t0: t0)
+    }
+
+    private static func buildCloudOCRRequest(
+        image: CGImage,
+        engine: OCREngineKind,
+        config: OCRRecognitionConfig,
+        baiduToken: String?
+    ) throws -> URLRequest {
+        switch engine {
+        case .baiduOCR:
+            guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_600_000) else {
+                throw OCRError.apiError(L("图片编码失败"))
+            }
+            return try buildBaiduOCRRequest(imgPayload: imgPayload, token: baiduToken ?? "")
         case .tencentOCR:
-            let req = try buildTencentOCRRequest(image: image, secretID: config.tencentSecretID, secretKey: config.tencentSecretKey, region: config.tencentRegion)
-            let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("腾讯 OCR 响应异常"), makeError: OCRError.apiError)
-            return makeOutcome(text: try parseTencentOCRResponse(obj), provider: L("腾讯 OCR"), t0: t0)
+            return try buildTencentOCRRequest(image: image, secretID: config.tencentSecretID, secretKey: config.tencentSecretKey, region: config.tencentRegion)
         case .youdaoOCR:
-            let req = try buildYoudaoOCRRequest(image: image, appKey: config.youdaoAppKey, appSecret: config.youdaoAppSecret)
-            let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("有道 OCR 响应异常"), makeError: OCRError.apiError)
-            return makeOutcome(text: try parseYoudaoOCRResponse(obj), provider: L("有道 OCR"), t0: t0)
+            return try buildYoudaoOCRRequest(image: image, appKey: config.youdaoAppKey, appSecret: config.youdaoAppSecret)
         case .customHTTP:
-            let req = try buildCustomHTTPOCRRequest(image: image, config: config)
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            return makeOutcome(text: try parseCustomHTTPOCRResponse(data: data, resp: resp, path: config.customResponsePath), provider: L("自定义 OCR"), t0: t0)
-        case .appleVision:
+            return try buildCustomHTTPOCRRequest(image: image, config: config)
+        default:
             throw OCRError.badConfig(L("Apple 离线 Vision 请走本地管线"))
+        }
+    }
+
+    private static func parseCloudOCRResponse(
+        data: Data,
+        resp: URLResponse,
+        engine: OCREngineKind,
+        config: OCRRecognitionConfig,
+        baiduCacheKey: String
+    ) throws -> (String, String) {
+        if engine == .customHTTP {
+            return (try parseCustomHTTPOCRResponse(data: data, resp: resp, path: config.customResponsePath), L("自定义 OCR"))
+        }
+        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw OCRError.apiError("HTTP \(http.statusCode)")
+        }
+        let invalidMsg: String = switch engine {
+        case .baiduOCR:   L("百度 OCR 响应解析失败")
+        case .tencentOCR: L("腾讯 OCR 响应异常")
+        default:          L("有道 OCR 响应异常")
+        }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw OCRError.apiError(invalidMsg)
+        }
+        switch engine {
+        case .baiduOCR:   return (try parseBaiduOCRResponse(obj, cacheKey: baiduCacheKey), L("百度 OCR"))
+        case .tencentOCR: return (try parseTencentOCRResponse(obj), L("腾讯 OCR"))
+        default:          return (try parseYoudaoOCRResponse(obj), L("有道 OCR"))
         }
     }
 
@@ -132,7 +181,7 @@ enum CloudOCRService {
         let q = "grant_type=client_credentials&client_id=\(CloudRequestHelper.formEncode(apiKey))&client_secret=\(CloudRequestHelper.formEncode(secretKey))"
         guard let url = URL(string: "https://aip.baidubce.com/oauth/2.0/token?\(q)") else { throw OCRError.badConfig(L("百度鉴权地址无效")) }
         var req = URLRequest(url: url, timeoutInterval: 15); req.httpMethod = "POST"
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let (data, _) = try await CloudRequestHelper.session.data(for: req)
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw OCRError.apiError(L("百度鉴权响应异常")) }
         if let tok = obj["access_token"] as? String, !tok.isEmpty {
             let ttl = (obj["expires_in"] as? TimeInterval) ?? 86400
@@ -343,7 +392,7 @@ enum VisionLLMOCRService {
     }
 
     private static func performVisionRequest(_ req: URLRequest, kind: TranslationProviderKind) async throws -> String {
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await CloudRequestHelper.session.data(for: req)
         try validateHTTP(resp, data: data)
         let extracted: String? = switch kind {
         case .openAICompatible: LLMProtocolHelpers.extractOpenAIResponseText(from: data)
@@ -448,7 +497,7 @@ enum VisionLLMOCRService {
             guard longest > maxLongSide, longest > 0 else { return image }
             let ratio = CGFloat(maxLongSide) / CGFloat(longest)
             let nw = max(1, Int((CGFloat(image.width) * ratio).rounded())), nh = max(1, Int((CGFloat(image.height) * ratio).rounded()))
-            let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+            let cs = ColorSpaces.sRGB
             guard let ctx = CGContext(data: nil, width: nw, height: nh, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
             ctx.interpolationQuality = .high; ctx.draw(image, in: CGRect(x: 0, y: 0, width: nw, height: nh))
             return ctx.makeImage() ?? image
@@ -492,7 +541,7 @@ enum VisionLLMOCRService {
 enum OCRLatexTestService {
     static func renderSampleImage(text: String) -> CGImage? {
         let w = 280, h = 80
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue

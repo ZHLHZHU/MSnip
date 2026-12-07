@@ -56,6 +56,9 @@ func testMilestone3To5Features() {
     } else {
         check(false, "应能生成菜单栏圆角缩略图")
     }
+    check(reloaded.shelfThumbnail(for: reloaded.entries[0]) != nil, "应能按需加载暂存架 212×124 缩略图")
+    reloaded.releaseShelfThumbnailCache()
+    check(reloaded.shelfThumbnail(for: reloaded.entries[0]) != nil, "释放暂存架缩略图缓存后再次打开应能从磁盘无损重载")
     reloaded.clearAll()
     check(reloaded.entries.isEmpty, "清空历史后列表应为空")
 

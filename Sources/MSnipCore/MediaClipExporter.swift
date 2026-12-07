@@ -152,7 +152,7 @@ public enum MediaClipExporter {
         let ratio = Double(maxLongSide) / Double(longSide)
         let outW = max(16, Int((Double(image.width) * ratio).rounded()) & ~1)
         let outH = max(16, Int((Double(image.height) * ratio).rounded()) & ~1)
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: outW, height: outH, bitsPerComponent: 8, bytesPerRow: outW * 4,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue

@@ -354,8 +354,7 @@ extension AppController {
             delayedCapture.cancel(showToast: true)
             return
         }
-        let secs = DelayedCaptureSettings.clampedSeconds(config.delayedCaptureSeconds)
-        delayedCapture.start(seconds: secs) { [weak self] in self?.beginCaptureSession(mode: .standard) }
+        delayedCapture.start(seconds: DelayedCaptureSettings.defaultSeconds) { [weak self] in self?.beginCaptureSession(mode: .standard) }
     }
 
     @objc func startQuickTranslate(_ sender: Any? = nil) { beginCaptureSession(mode: .quickTranslate, fromMenuClick: sender is NSMenuItem) }

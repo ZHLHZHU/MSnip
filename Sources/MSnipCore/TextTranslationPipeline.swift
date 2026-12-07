@@ -30,18 +30,10 @@ public enum TextTranslationPipeline {
     }
 
     /// 密码管理器与凭据库前缀名单：划词 `⌘C` 兜底必须跳过，避免把敏感口令读入翻译框或写入剪贴板
-    private static let sensitiveBundlePrefixes: [String] = [
-        "com.1password.",
-        "com.agilebits.onepassword",
-        "com.apple.passwords",
-        "com.apple.keychainaccess",
-        "com.bitwarden.",
-        "com.dashlane.",
-        "org.keepassxc.",
-        "com.lastpass.",
-        "in.sinew.enpass",
-        "com.enpass."
-    ]
+    private static let sensitiveBundlePrefixes: [String] = """
+    com.1password. com.agilebits.onepassword com.apple.passwords com.apple.keychainaccess \
+    com.bitwarden. com.dashlane. org.keepassxc. com.lastpass. in.sinew.enpass com.enpass.
+    """.wordList
 
     public static func isSensitiveBundleID(_ bundleID: String?) -> Bool {
         guard let raw = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
@@ -57,14 +49,17 @@ public enum TextTranslationPipeline {
         if lower.contains("://") || lower.hasPrefix("www.") || s.contains("@") || s.contains("/") || s.contains("\\") {
             return false
         }
-        let forbidden: Set<UnicodeScalar> = ["{", "}", "(", ")", "[", "]", ";", "=", "<", ">", "`", "\""]
         var hasLetter = false
         for sc in s.unicodeScalars {
-            if forbidden.contains(sc) { return false }
-            if CharacterSet.letters.contains(sc) { hasLetter = true }
+            switch sc.value {
+            case 0x22, 0x28, 0x29, 0x3B, 0x3C, 0x3D, 0x3E, 0x5B, 0x5D, 0x60, 0x7B, 0x7D:
+                return false
+            default:
+                if CharacterSet.letters.contains(sc) { hasLetter = true }
+            }
         }
         guard hasLetter else { return false }
-        let words = s.split(whereSeparator: \.isWhitespace)
+        let words = s.splitWhitespace()
         return (1...3).contains(words.count)
     }
 
@@ -320,7 +315,7 @@ public struct TextTranslateAutoHeightPlan: Equatable, Sendable {
         sourceContentHeight: CGFloat,
         dictionaryContentHeight: CGFloat?,
         resultContentHeights: [CGFloat],
-        collapsedResultIndices: Set<Int> = [],
+        collapsedResultIndices: [Int] = [],
         cardHeaderHeight: CGFloat = 24,
         cardGap: CGFloat = 7,
         minWindowHeight: CGFloat = 240,
@@ -403,13 +398,15 @@ public enum CompareEngineSelection {
         availableIDs: [UUID],
         maxCount: Int = maxParallelCount
     ) -> [UUID] {
-        let validSet = Set(availableIDs)
-        var seen = Set<UUID>()
-        let validCompare = compareIDs.filter { validSet.contains($0) && seen.insert($0).inserted }
-        if validCompare.count >= 2 {
-            return Array(validCompare.prefix(maxCount))
+        var validCompare: [UUID] = []
+        for id in compareIDs where availableIDs.contains(id) && !validCompare.contains(id) {
+            validCompare.append(id)
+            if validCompare.count >= maxCount { break }
         }
-        if let single = activeSingleID, validSet.contains(single) {
+        if validCompare.count >= 2 {
+            return validCompare
+        }
+        if let single = activeSingleID, availableIDs.contains(single) {
             return [single]
         }
         if let first = validCompare.first { return [first] }
@@ -451,32 +448,19 @@ public enum CompareEngineSelection {
 /// 鼠标划词悬浮译标的手势判定、有效文本过滤与屏幕贴边定位（纯逻辑，100% 可单测）
 public enum SelectionGestureFilter {
     /// 常见非文本界面控件 AX 角色：点击或拖拽这些控件时绝不误触发悬浮译标
-    private static let ignoredChromeRoles: Set<String> = [
-        "AXButton", "AXScrollBar", "AXValueIndicator", "AXSlider", "AXSplitter",
-        "AXMenuBar", "AXMenuBarItem", "AXMenuItem", "AXMenu", "AXPopUpButton",
-        "AXToolbar", "AXTabGroup", "AXRadioButton", "AXCheckBox", "AXDisclosureTriangle",
-        "AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton",
-        "AXIncrementor", "AXColorWell", "AXDockItem"
-    ]
+    private static let ignoredChromeRoles: Set<String> = """
+    AXButton AXScrollBar AXValueIndicator AXSlider AXSplitter AXMenuBar AXMenuBarItem AXMenuItem \
+    AXMenu AXPopUpButton AXToolbar AXTabGroup AXRadioButton AXCheckBox AXDisclosureTriangle \
+    AXCloseButton AXMinimizeButton AXZoomButton AXFullScreenButton AXIncrementor AXColorWell AXDockItem
+    """.wordSet
 
     /// 不参与无损复制兜底的纯文件管理/画布/系统控制类应用（仍保留纯 AX 划词，杜绝拖文件或画布误触 `⌘C`）
-    private static let clipboardFallbackExcludedBundleIDs: Set<String> = [
-        "com.apple.finder",
-        "com.apple.systempreferences",
-        "com.apple.dock",
-        "com.apple.launchpad.launcher",
-        "com.apple.exposelauncher",
-        "com.figma.desktop",
-        "com.bohemiancoding.sketch3",
-        "com.adobe.photoshop",
-        "com.adobe.illustrator",
-        "com.adobe.aftereffects",
-        "com.adobe.premierepro",
-        "com.apple.finalcut",
-        "com.apple.logic10",
-        "org.blenderfoundation.blender",
-        "com.pixelmatorteam.pixelmator.x"
-    ]
+    private static let clipboardFallbackExcludedBundleIDs: Set<String> = """
+    com.apple.finder com.apple.systempreferences com.apple.dock com.apple.launchpad.launcher \
+    com.apple.exposelauncher com.figma.desktop com.bohemiancoding.sketch3 com.adobe.photoshop \
+    com.adobe.illustrator com.adobe.aftereffects com.adobe.premierepro com.apple.finalcut \
+    com.apple.logic10 org.blenderfoundation.blender com.pixelmatorteam.pixelmator.x
+    """.wordSet
 
     public static func isIgnoredChromeRole(_ role: String?) -> Bool {
         guard let role, !role.isEmpty else { return false }

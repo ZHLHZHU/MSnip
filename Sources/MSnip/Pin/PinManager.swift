@@ -60,7 +60,10 @@ final class PinManager {
         win.onClose = { [weak self] closed in
             self?.windows.removeAll { $0 === closed }
             self?.hoverCoordinator.syncMonitors()
-            if let self { self.onCountChanged?(self.windows.count) }
+            if let self {
+                self.onCountChanged?(self.windows.count)
+                if self.windows.isEmpty { MemoryRelief.schedule() }
+            }
         }
         win.onCloseAll = { [weak self] in
             self?.closeAll()
@@ -186,5 +189,6 @@ final class PinManager {
             w.closePin()
         }
         onCountChanged?(0)
+        MemoryRelief.schedule()
     }
 }

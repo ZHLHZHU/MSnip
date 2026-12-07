@@ -8,7 +8,7 @@ import MSnipCore
 struct HotKeyConflictSnapshot: Sendable {
     let systemEntries: [OccupiedHotKeyEntry]
     let runningAppEntries: [OccupiedHotKeyEntry]
-    let exclusiveOccupied: Set<KeyCombo>
+    let exclusiveOccupied: [KeyCombo]
     let scannedAt: Date
 
     static let empty = HotKeyConflictSnapshot(
@@ -18,11 +18,11 @@ struct HotKeyConflictSnapshot: Sendable {
         scannedAt: .distantPast
     )
 
-    var allOccupiedCombos: Set<KeyCombo> {
-        var set = exclusiveOccupied
-        for e in systemEntries { set.insert(e.combo) }
-        for e in runningAppEntries { set.insert(e.combo) }
-        return set
+    var allOccupiedCombos: [KeyCombo] {
+        var list = exclusiveOccupied
+        for e in systemEntries where !list.contains(e.combo) { list.append(e.combo) }
+        for e in runningAppEntries where !list.contains(e.combo) { list.append(e.combo) }
+        return list
     }
 }
 
@@ -44,14 +44,16 @@ enum HotKeyConflictScanner {
             if !seenPairs.contains(key) { appEntries.append(fallback) }
         }
 
-        var exclusiveSet: Set<KeyCombo> = []
-        for combo in Set(combos) where probeExclusive(combo: combo) {
-            exclusiveSet.insert(combo)
+        var exclusiveList: [KeyCombo] = []
+        var probed: [KeyCombo] = []
+        for combo in combos where !probed.contains(combo) {
+            probed.append(combo)
+            if probeExclusive(combo: combo) { exclusiveList.append(combo) }
         }
         return HotKeyConflictSnapshot(
             systemEntries: systemEntries,
             runningAppEntries: appEntries,
-            exclusiveOccupied: exclusiveSet,
+            exclusiveOccupied: exclusiveList,
             scannedAt: Date()
         )
     }
@@ -165,7 +167,7 @@ enum HotKeyConflictScanner {
             }
         }
 
-        var seen: Set<KeyCombo> = []
+        var seen: [KeyCombo] = []
         var entries: [OccupiedHotKeyEntry] = []
         for item in list {
             guard (item[kHISymbolicHotKeyEnabled] as? Bool) == true,
@@ -181,7 +183,7 @@ enum HotKeyConflictScanner {
             guard cleanMods != 0 || KeyCombo.isFunctionOrNavKey(code) else { continue }
             let combo = KeyCombo(keyCode: UInt32(code), carbonModifiers: cleanMods)
             guard !seen.contains(combo) else { continue }
-            seen.insert(combo)
+            seen.append(combo)
 
             let name = customNamesByCombo[combo]
                 ?? HotKeyConflictCatalog.systemSignatureName(for: combo)

@@ -198,7 +198,8 @@ final class ShelfPanelController {
                 self.effectView = nil; self.rootView = nil; self.scrollView = nil; self.stripView = nil
                 self.railView = nil; self.leftNavBtn = nil; self.rightNavBtn = nil; self.emptyLabel = nil
                 self.activeHoveredCard = nil
-                _ = malloc_zone_pressure_relief(nil, 0)
+                self.historyRing.releaseShelfThumbnailCache()
+                MemoryRelief.schedule(delay: 0.05)
             }
         }
         idleTeardownWork = work

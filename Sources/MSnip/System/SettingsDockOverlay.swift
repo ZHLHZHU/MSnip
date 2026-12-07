@@ -255,7 +255,7 @@ final class SettingsDockOverlay {
     private static func systemSettingsWindowContains(_ screenPoint: NSPoint) -> Bool {
         let primaryH = NSScreen.screens.first?.frame.height ?? 0
         let quartzPoint = CGPoint(x: screenPoint.x, y: primaryH - screenPoint.y)
-        let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").map(\.processIdentifier))
+        let pids = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").map(\.processIdentifier)
         guard !pids.isEmpty else { return false }
         let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         for entry in rawList where (entry[kCGWindowLayer as String] as? Int ?? -1) == 0 {

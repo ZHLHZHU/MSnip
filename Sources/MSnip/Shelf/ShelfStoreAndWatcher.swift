@@ -72,7 +72,7 @@ final class ShelfStore {
     func addText(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        let previewTitle = trimmed.split(whereSeparator: \.isNewline).first.map { String($0.prefix(26)) } ?? L("文本片段")
+        let previewTitle = trimmed.splitLines().first.map { String($0.prefix(26)) } ?? L("文本片段")
         customItems.removeAll { $0.kind == .text && $0.textContent == trimmed }
         customItems.insert(ShelfCustomItem(kind: .text, title: previewTitle, textContent: trimmed), at: 0)
         trimAndSave()

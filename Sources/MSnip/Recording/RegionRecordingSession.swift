@@ -410,6 +410,7 @@ extension RegionRecordingSession {
         trimController?.cancelAndClose()
         trimController = nil
         initialFrame = nil
+        MemoryRelief.schedule()
         onComplete?(outcome)
     }
 

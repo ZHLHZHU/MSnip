@@ -65,7 +65,7 @@ enum MSnipUITheme {
         let t = hovered ? (topColor.blended(withFraction: 0.10, of: .black) ?? topColor) : topColor
         let b = hovered ? (bottomColor.blended(withFraction: 0.10, of: .black) ?? bottomColor) : bottomColor
         let p = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         ctx.saveGState()
         ctx.addPath(p)
         ctx.clip()

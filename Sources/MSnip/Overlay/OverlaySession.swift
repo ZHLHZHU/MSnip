@@ -300,6 +300,7 @@ final class OverlaySession {
         views.removeAll()
         windows.removeAll()
         AnnotationRenderer.purgeCaches()
+        MemoryRelief.schedule()
         let shouldRestorePrev: Bool = switch outcome {
         case .copied, .copiedWithPath, .quickSaved, .savedToFolder, .copiedColor, .copiedCoordinate, .silentExtractText, .cancelled: true
         default: false

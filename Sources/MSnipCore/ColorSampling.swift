@@ -130,8 +130,8 @@ public extension RGBAColor {
 
         let lower = trimmed.lowercased()
         if lower.hasPrefix("rgb("), lower.hasSuffix(")") {
-            let body = lower.dropFirst(4).dropLast()
-            let parts = body.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            let body = String(lower.dropFirst(4).dropLast())
+            let parts = body.components(separatedBy: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             if parts.count == 3, parts.allSatisfy({ (0...255).contains($0) }) {
                 return RGBAColor(UInt8(parts[0]), UInt8(parts[1]), UInt8(parts[2]))
             }
@@ -146,7 +146,7 @@ public extension RGBAColor {
         let s = max(1.0, scale)
         let outW = Int((wPt * s).rounded())
         let outH = Int((hPt * s).rounded())
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: outW, height: outH, bitsPerComponent: 8, bytesPerRow: 0,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue

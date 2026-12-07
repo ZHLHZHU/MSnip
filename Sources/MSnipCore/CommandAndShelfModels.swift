@@ -132,7 +132,7 @@ public enum OCRAutoPresentation {
     public static func needsReview(text: String, hasTable: Bool, policy: OCRAutoOpenPolicy = .defaultPolicy) -> Bool {
         if policy.openOnTable && hasTable { return true }
         if policy.maxSilentLines > 0 {
-            let nonEmptyLines = text.split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }.count
+            let nonEmptyLines = text.splitLines().filter { !$0.allSatisfy(\.isWhitespace) }.count
             if nonEmptyLines > policy.maxSilentLines { return true }
         }
         if policy.maxSilentChars > 0 {

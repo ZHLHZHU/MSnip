@@ -536,7 +536,7 @@ private final class ToastCardView: NSView {
     private static func makeCompactThumb(_ src: CGImage) -> CGImage? {
         guard src.width > 120 || src.height > 96 else { return src }
         let w = 100, h = 80
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let cs = ColorSpaces.sRGB
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return src }
         let sc = max(CGFloat(w) / CGFloat(src.width), CGFloat(h) / CGFloat(src.height))
         let dw = CGFloat(src.width) * sc, dh = CGFloat(src.height) * sc

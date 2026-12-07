@@ -231,7 +231,7 @@ public enum CaptureImageExporter {
 
     private static func resolvedRGBColorSpace(from image: CGImage) -> CGColorSpace {
         if let cs = image.colorSpace, cs.model == .rgb { return cs }
-        return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        return ColorSpaces.sRGB
     }
 
     private static func hasAlphaChannel(_ image: CGImage) -> Bool {

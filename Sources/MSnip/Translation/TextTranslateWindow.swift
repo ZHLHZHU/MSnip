@@ -122,6 +122,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
     var dictionaryTask: Task<Void, Never>?
     var pendingAutoCloseWork: DispatchWorkItem?
     var copyFeedbackWork: DispatchWorkItem?
+    var streamingRelayoutWork: DispatchWorkItem?
     nonisolated(unsafe) var appearanceObserver: NSObjectProtocol?
 
     deinit {
@@ -130,11 +131,11 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
 
     var activeCompareProfiles: [TranslationProviderProfile] {
         let enabled = TranslationService.shared.selectableProfiles
-        var seen = Set<UUID>()
+        var seen: [UUID] = []
         var out: [TranslationProviderProfile] = []
         for id in compareProfileIDs where !seen.contains(id) {
             if let p = enabled.first(where: { $0.id == id }) {
-                seen.insert(id)
+                seen.append(id)
                 out.append(p)
                 if out.count >= CompareEngineSelection.maxParallelCount { break }
             }
@@ -338,6 +339,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         dictionaryTask?.cancel(); dictionaryTask = nil
         pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
         copyFeedbackWork?.cancel(); copyFeedbackWork = nil
+        streamingRelayoutWork?.cancel(); streamingRelayoutWork = nil
         LanguagePickerPopover.shared.closeIfShown()
         MSnipOptionPopover.shared.closeIfShown()
         if let f = window?.frame, userManuallyResized || isPinned {

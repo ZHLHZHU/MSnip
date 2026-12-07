@@ -286,7 +286,7 @@ extension HotKeyConflictPopover {
             if let top = HotKeyConflictScanner.evaluate(combo: combo, for: act, config: cfg, snapshot: snap).first {
                 perActionTop[act] = top
                 if let sug = HotKeyConflictCatalog.suggestConflictFreeCombo(for: act, ownBindings: own, occupied: occupied) {
-                    occupied.insert(sug)
+                    if !occupied.contains(sug) { occupied.append(sug) }
                     perActionFix[act] = sug
                     pendingFixes.append((act, sug))
                 }
@@ -368,12 +368,12 @@ extension HotKeyConflictPopover {
             doc.addSubview(lbl)
             y = 92
         } else {
-            let ownSet = Set(own.values)
+            let ownCombos = Array(own.values)
             for (i, entry) in filtered.enumerated() {
                 let rowH: CGFloat = 36
                 let row = GeekHoverRowView(frame: NSRect(x: 0, y: y, width: W, height: rowH))
                 if i > 0 { addRowDivider(in: row, width: W) }
-                let hitOwn = ownSet.contains(entry.combo)
+                let hitOwn = ownCombos.contains(entry.combo)
                 let hiCol: NSColor? = hitOwn ? ((entry.sourceKind == .runningAppDefault) ? GeekTheme.amber : GeekTheme.danger) : nil
                 row.addSubview(PopoverKeyCapView(text: entry.combo.displayString, highlight: hiCol, frame: NSRect(x: 14, y: 6, width: 72, height: 24)))
 

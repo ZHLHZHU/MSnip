@@ -172,7 +172,7 @@ public enum AnnotationRenderer {
 
         let colorSpace: CGColorSpace = (sampler.cgImage.colorSpace?.model == .rgb && sampler.cgImage.colorSpace?.supportsOutput == true)
             ? sampler.cgImage.colorSpace!
-            : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+            : ColorSpaces.sRGB
         guard let ctx = CGContext(
             data: nil, width: outW, height: outH, bitsPerComponent: 8, bytesPerRow: 0,
             space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
@@ -467,7 +467,7 @@ extension AnnotationEffectsRenderer {
         let radius: Int
     }
 
-    private static let sRGBSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static let sRGBSpace = ColorSpaces.sRGB
 
     /// 与 `PixelSampler` 采样字节精确一致的色域，杜绝广色域屏偏灰及 HDR 回退栅格过饱和
     private static func effectiveColorSpace(for sampler: PixelSampler) -> CGColorSpace {

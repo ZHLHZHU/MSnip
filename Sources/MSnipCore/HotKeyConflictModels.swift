@@ -248,10 +248,10 @@ public enum HotKeyConflictCatalog {
     public static func suggestConflictFreeCombo(
         for slot: GlobalHotKeyAction,
         ownBindings: [GlobalHotKeyAction: KeyCombo],
-        occupied: Set<KeyCombo>
+        occupied: [KeyCombo]
     ) -> KeyCombo? {
         var blocked = occupied
-        for (a, c) in ownBindings where a != slot { blocked.insert(c) }
+        for (a, c) in ownBindings where a != slot && !blocked.contains(c) { blocked.append(c) }
         let optKeys: [Int] = [
             kVK_ANSI_A, kVK_ANSI_S, kVK_ANSI_D, kVK_ANSI_T, kVK_ANSI_E, kVK_ANSI_R,
             kVK_ANSI_Q, kVK_ANSI_W, kVK_ANSI_F, kVK_ANSI_G, kVK_ANSI_Z, kVK_ANSI_X,

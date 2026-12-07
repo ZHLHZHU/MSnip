@@ -240,7 +240,7 @@ func testShortcutPresetsOverridesAndCanvasSwap() {
     check(copyHits.first?.shortBadge == "拦截复制" && copyHits.first?.requiresDoublePressConfirm == true, "⌘C 应提示会拦截通用复制快捷键")
 
     let suggested = HotKeyConflictCatalog.suggestConflictFreeCombo(
-        for: .capture, ownBindings: ownBindings, occupied: Set([optA, optT, KeyCombo(keyCode: 1, carbonModifiers: 2048)])
+        for: .capture, ownBindings: ownBindings, occupied: [optA, optT, KeyCombo(keyCode: 1, carbonModifiers: 2048)]
     )
     check(suggested != nil && suggested != optA && suggested != optT, "推荐算法应避开全部已占与内部绑定键位")
 

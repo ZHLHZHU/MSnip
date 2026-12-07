@@ -18,10 +18,6 @@ enum LLMTranslator {
         }
     }
 
-    private static let defaultSystemInstruction = """
-    You are a professional, accurate UI & document translator. Translate the user's text faithfully and naturally into the requested target language. Output ONLY the translated text itself without explanations, quotes, or markdown code fences. Preserve technical identifiers, code symbols, URLs, and line breaks.
-    """
-
     static func translateStream(
         text: String,
         source: TranslationSourceLang = .auto,
@@ -36,29 +32,13 @@ enum LLMTranslator {
             target: target,
             customSystemPrompt: profile.systemPrompt
         )
-        let sys = prompts.system
-        let userPrompt = prompts.user
-
-        switch profile.kind {
-        case .openAICompatible:
-            return try await callOpenAICompatible(
-                system: sys, user: userPrompt, profile: profile, stream: onChunk != nil, onChunk: onChunk
-            )
-        case .openAIResponses:
-            return try await callOpenAIResponses(
-                system: sys, user: userPrompt, profile: profile, stream: onChunk != nil, onChunk: onChunk
-            )
-        case .anthropicCompatible:
-            return try await callAnthropic(
-                system: sys, user: userPrompt, profile: profile, stream: onChunk != nil, onChunk: onChunk
-            )
-        case .geminiNative:
-            return try await callGemini(
-                system: sys, user: userPrompt, profile: profile, stream: onChunk != nil, onChunk: onChunk
-            )
-        default:
-            throw LLMError.invalidEndpoint(profile.endpoint)
-        }
+        return try await dispatchLLM(
+            system: prompts.system,
+            user: prompts.user,
+            profile: profile,
+            stream: onChunk != nil,
+            onChunk: onChunk
+        )
     }
 
     /// 单次请求批量翻译多行 OCR 框文本（保持行号严格一一对应，供页内原位覆盖翻译使用）
@@ -81,133 +61,128 @@ enum LLMTranslator {
         let sys = """
         You are a precise UI screenshot translator. Translate each numbered line ⟦1⟧, ⟦2⟧, ...\(fromClause) into \(targetName). Keep EVERY ⟦N⟧ marker at the start of its corresponding line so the line count matches 1-to-1. Output ONLY the numbered translated lines.
         """
-        let raw: String
-        switch profile.kind {
-        case .openAICompatible:
-            raw = try await callOpenAICompatible(system: sys, user: packed, profile: profile, stream: false, onChunk: nil)
-        case .openAIResponses:
-            raw = try await callOpenAIResponses(system: sys, user: packed, profile: profile, stream: false, onChunk: nil)
-        case .anthropicCompatible:
-            raw = try await callAnthropic(system: sys, user: packed, profile: profile, stream: false, onChunk: nil)
-        case .geminiNative:
-            raw = try await callGemini(system: sys, user: packed, profile: profile, stream: false, onChunk: nil)
-        default:
-            throw LLMError.invalidEndpoint(profile.endpoint)
-        }
+        let raw = try await dispatchLLM(system: sys, user: packed, profile: profile, stream: false, onChunk: nil)
         return LLMProtocolHelpers.unpackNumberedLines(raw, original: lines)
     }
 
-    private static func callOpenAICompatible(
+    /// 统一四协议同步构包 + 单条异步执行管线（含 OpenAI Chat / Responses 400 兼容参数自动重试）
+    private static func dispatchLLM(
         system: String,
         user: String,
         profile: TranslationProviderProfile,
         stream: Bool,
         onChunk: (@Sendable (String) -> Void)?
     ) async throws -> String {
-        guard let url = TranslationSettingsConfig.resolveChatCompletionsURL(profile.endpoint) else {
-            throw LLMError.invalidEndpoint(profile.endpoint)
-        }
-        var req = URLRequest(url: url, timeoutInterval: 35)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !key.isEmpty {
-            req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        }
-        applyCustomHeaders(profile.customHeadersJSON, to: &req)
-
-        let modelName = profile.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "gpt-4o-mini"
-            : profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let modelName = defaultModelName(for: profile)
         let omitTemp = LLMProtocolHelpers.modelRequiresDefaultTemperature(modelName)
         let noSystem = LLMProtocolHelpers.modelDisallowsSystemRole(modelName)
+        let first = try buildRequest(
+            system: system, user: user, profile: profile, modelName: modelName,
+            stream: stream, includeTemp: !omitTemp, includeSystem: !noSystem, includeStore: true
+        )
+        do {
+            return try await executeRequest(first.request, format: first.format, stream: stream, onChunk: onChunk)
+        } catch let LLMError.httpError(code, msg) where code == 400 && (profile.kind == .openAICompatible || profile.kind == .openAIResponses) {
+            let lower = msg.lowercased()
+            let forceStream = (profile.kind == .openAIResponses) && !stream && lower.contains("stream")
+            let dropTemp = !omitTemp && lower.contains("temperature")
+            let dropSys = (profile.kind == .openAICompatible) && !noSystem && lower.contains("system")
+            let dropStore = (profile.kind == .openAIResponses) && lower.contains("store")
+            guard forceStream || dropTemp || dropSys || dropStore else { throw LLMError.httpError(code, msg) }
+            let retryStream = stream || forceStream
+            let retry = try buildRequest(
+                system: system, user: user, profile: profile, modelName: modelName,
+                stream: retryStream, includeTemp: !omitTemp && !dropTemp,
+                includeSystem: !noSystem && !dropSys, includeStore: !dropStore
+            )
+            return try await executeRequest(retry.request, format: retry.format, stream: retryStream, onChunk: onChunk)
+        }
+    }
 
-        func makeOpenAIRequest(includeTemp: Bool, includeSystem: Bool) throws -> URLRequest {
-            var r = req
+    private static func defaultModelName(for profile: TranslationProviderProfile) -> String {
+        let m = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !m.isEmpty { return m }
+        switch profile.kind {
+        case .openAIResponses:     return "gpt-5-mini"
+        case .anthropicCompatible: return "claude-3-5-haiku-latest"
+        case .geminiNative:        return "gemini-2.5-flash"
+        default:                   return "gpt-4o-mini"
+        }
+    }
+
+    private static func buildRequest(
+        system: String,
+        user: String,
+        profile: TranslationProviderProfile,
+        modelName: String,
+        stream: Bool,
+        includeTemp: Bool,
+        includeSystem: Bool,
+        includeStore: Bool
+    ) throws -> (request: URLRequest, format: SSEFormat) {
+        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url: URL?
+        let format: SSEFormat
+        let body: [String: Any]
+        var timeout: TimeInterval = 35
+        switch profile.kind {
+        case .openAICompatible:
+            url = TranslationSettingsConfig.resolveChatCompletionsURL(profile.endpoint)
+            format = .openAIChat
             let msgs: [[String: String]] = includeSystem
                 ? [["role": "system", "content": system], ["role": "user", "content": user]]
                 : [["role": "user", "content": "\(system)\n\n\(user)"]]
-            var body: [String: Any] = ["model": modelName, "stream": stream, "messages": msgs]
-            if includeTemp { body["temperature"] = 0.2 }
-            r.httpBody = try JSONSerialization.data(withJSONObject: body)
-            return r
+            var b: [String: Any] = ["model": modelName, "stream": stream, "messages": msgs]
+            if includeTemp { b["temperature"] = 0.2 }
+            body = b
+        case .openAIResponses:
+            url = LLMProtocolHelpers.resolveOpenAIResponsesURL(profile.endpoint)
+            format = .openAIResponses
+            timeout = 40
+            var b: [String: Any] = [
+                "model": modelName,
+                "instructions": system,
+                "input": [["type": "message", "role": "user", "content": [["type": "input_text", "text": user]]]],
+                "stream": stream
+            ]
+            if includeStore { b["store"] = false }
+            if includeTemp { b["temperature"] = 0.2 }
+            body = b
+        case .anthropicCompatible:
+            url = LLMProtocolHelpers.resolveAnthropicMessagesURL(profile.endpoint)
+            format = .anthropic
+            body = [
+                "model": modelName, "max_tokens": 4096, "stream": stream,
+                "system": system, "messages": [["role": "user", "content": user]]
+            ]
+        case .geminiNative:
+            url = LLMProtocolHelpers.resolveGeminiGenerateURL(endpoint: profile.endpoint, model: modelName, stream: stream)
+            format = .gemini
+            body = [
+                "systemInstruction": ["parts": [["text": system]]],
+                "contents": [["parts": [["text": user]]]]
+            ]
+        default:
+            url = nil; format = .openAIChat; body = [:]
         }
-
-        func executeOpenAI(_ request: URLRequest) async throws -> String {
-            try await executeRequest(request, format: .openAIChat, stream: stream, onChunk: onChunk)
-        }
-
-        do {
-            return try await executeOpenAI(try makeOpenAIRequest(includeTemp: !omitTemp, includeSystem: !noSystem))
-        } catch let LLMError.httpError(code, msg) where code == 400 {
-            let lower = msg.lowercased()
-            let dropTemp = !omitTemp && lower.contains("temperature")
-            let dropSys = !noSystem && lower.contains("system")
-            guard dropTemp || dropSys else { throw LLMError.httpError(code, msg) }
-            return try await executeOpenAI(try makeOpenAIRequest(includeTemp: !omitTemp && !dropTemp, includeSystem: !noSystem && !dropSys))
-        }
-    }
-
-    private static func callAnthropic(
-        system: String,
-        user: String,
-        profile: TranslationProviderProfile,
-        stream: Bool,
-        onChunk: (@Sendable (String) -> Void)?
-    ) async throws -> String {
-        guard let url = LLMProtocolHelpers.resolveAnthropicMessagesURL(profile.endpoint) else {
-            throw LLMError.invalidEndpoint(profile.endpoint)
-        }
-
-        var req = URLRequest(url: url, timeoutInterval: 35)
+        guard let targetURL = url else { throw LLMError.invalidEndpoint(profile.endpoint) }
+        var req = URLRequest(url: targetURL, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "x-api-key") }
-        req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        applyCustomHeaders(profile.customHeadersJSON, to: &req)
-
-        let modelName = profile.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "claude-3-5-haiku-latest"
-            : profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body: [String: Any] = [
-            "model": modelName,
-            "max_tokens": 4096,
-            "stream": stream,
-            "system": system,
-            "messages": [["role": "user", "content": user]]
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        return try await executeRequest(req, format: .anthropic, stream: stream, onChunk: onChunk)
-    }
-
-    private static func callGemini(
-        system: String,
-        user: String,
-        profile: TranslationProviderProfile,
-        stream: Bool,
-        onChunk: (@Sendable (String) -> Void)?
-    ) async throws -> String {
-        let model = profile.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "gemini-2.5-flash"
-            : profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = LLMProtocolHelpers.resolveGeminiGenerateURL(endpoint: profile.endpoint, model: model, stream: stream) else {
-            throw LLMError.invalidEndpoint(profile.endpoint)
+        switch profile.kind {
+        case .openAICompatible, .openAIResponses:
+            if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        case .anthropicCompatible:
+            if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "x-api-key") }
+            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        case .geminiNative:
+            if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "x-goog-api-key") }
+        default:
+            break
         }
-
-        var req = URLRequest(url: url, timeoutInterval: 35)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "x-goog-api-key") }
         applyCustomHeaders(profile.customHeadersJSON, to: &req)
-
-        let body: [String: Any] = [
-            "systemInstruction": ["parts": [["text": system]]],
-            "contents": [["parts": [["text": user]]]]
-        ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        return try await executeRequest(req, format: .gemini, stream: stream, onChunk: onChunk)
+        return (req, format)
     }
 
     static func applyCustomHeaders(_ rawJSON: String, to req: inout URLRequest) {
@@ -225,68 +200,10 @@ enum LLMTranslator {
     }
 }
 
-// MARK: - Responses 协议与 SSE 流式解析
+// MARK: - SSE 流式解析
 
-/// OpenAI Responses API (`/v1/responses`) 适配器与四协议通用 SSE 消费器（兼容 Codex 仅流式网关与非流式 JSON 兜底）
+/// 四协议通用 SSE 消费器（兼容 Codex 仅流式网关与非流式 JSON 兜底）
 extension LLMTranslator {
-    static func callOpenAIResponses(
-        system: String,
-        user: String,
-        profile: TranslationProviderProfile,
-        stream: Bool,
-        onChunk: (@Sendable (String) -> Void)?
-    ) async throws -> String {
-        guard let url = LLMProtocolHelpers.resolveOpenAIResponsesURL(profile.endpoint) else {
-            throw LLMError.invalidEndpoint(profile.endpoint)
-        }
-        var req = URLRequest(url: url, timeoutInterval: 40)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        applyCustomHeaders(profile.customHeadersJSON, to: &req)
-
-        let modelName = profile.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "gpt-5-mini"
-            : profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let omitTemp = LLMProtocolHelpers.modelRequiresDefaultTemperature(modelName)
-
-        func makeRequest(useStream: Bool, includeTemp: Bool, includeStore: Bool) throws -> URLRequest {
-            var r = req
-            var body: [String: Any] = [
-                "model": modelName,
-                "instructions": system,
-                "input": [
-                    ["type": "message", "role": "user", "content": [["type": "input_text", "text": user]]]
-                ],
-                "stream": useStream
-            ]
-            if includeStore { body["store"] = false }
-            if includeTemp { body["temperature"] = 0.2 }
-            r.httpBody = try JSONSerialization.data(withJSONObject: body)
-            return r
-        }
-
-        func execute(useStream: Bool, includeTemp: Bool, includeStore: Bool) async throws -> String {
-            let request = try makeRequest(useStream: useStream, includeTemp: includeTemp, includeStore: includeStore)
-            return try await executeRequest(request, format: .openAIResponses, stream: useStream, onChunk: onChunk)
-        }
-
-        do {
-            return try await execute(useStream: stream, includeTemp: !omitTemp, includeStore: true)
-        } catch let LLMError.httpError(code, msg) where code == 400 {
-            let lower = msg.lowercased()
-            let forceStream = !stream && lower.contains("stream")
-            let dropTemp = !omitTemp && lower.contains("temperature")
-            let dropStore = lower.contains("store")
-            guard forceStream || dropTemp || dropStore else { throw LLMError.httpError(code, msg) }
-            return try await execute(
-                useStream: stream || forceStream,
-                includeTemp: !omitTemp && !dropTemp,
-                includeStore: !dropStore
-            )
-        }
-    }
 
     enum SSEFormat: Sendable {
         case openAIChat, openAIResponses, anthropic, gemini
@@ -320,7 +237,7 @@ extension LLMTranslator {
         if stream {
             return try await consumeSSEStream(request: request, format: format, onChunk: onChunk)
         }
-        let (data, resp) = try await URLSession.shared.data(for: request)
+        let (data, resp) = try await CloudRequestHelper.session.data(for: request)
         try validateHTTP(resp, data: data)
         if let cleaned = format.extractResponse(from: data) { return cleaned }
         if let err = LLMProtocolHelpers.extractErrorMessage(from: data) { throw LLMError.httpError(200, err) }
@@ -334,7 +251,7 @@ extension LLMTranslator {
         format: SSEFormat,
         onChunk: (@Sendable (String) -> Void)?
     ) async throws -> String {
-        let (bytes, resp) = try await URLSession.shared.bytes(for: request)
+        let (bytes, resp) = try await CloudRequestHelper.session.bytes(for: request)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             var errTxt = ""
             for try await line in bytes.lines { errTxt += line; if errTxt.count > 400 { break } }
@@ -398,20 +315,26 @@ enum LLMModelFetcher {
     }
 
     static func fetchModels(profile: TranslationProviderProfile) async throws -> [String] {
+        let req = try buildModelsRequest(profile: profile)
+        let (data, resp) = try await CloudRequestHelper.session.data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            let snippet = LLMProtocolHelpers.utf8Snippet(data, maxBytes: 200)
+            throw FetchError.httpError(http.statusCode, snippet)
+        }
+        let models = LLMProtocolHelpers.parseModelIDs(from: data, kind: profile.kind)
+        if models.isEmpty { throw FetchError.emptyList }
+        return models
+    }
+
+    private static func buildModelsRequest(profile: TranslationProviderProfile) throws -> URLRequest {
         let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let url: URL?
-        switch profile.kind {
-        case .openAICompatible, .openAIResponses:
-            url = LLMProtocolHelpers.resolveOpenAIModelsURL(profile.endpoint)
-        case .anthropicCompatible:
-            url = LLMProtocolHelpers.resolveAnthropicModelsURL(profile.endpoint)
-        case .geminiNative:
-            url = LLMProtocolHelpers.resolveGeminiModelsURL(endpoint: profile.endpoint)
-        default:
-            url = nil
+        let url: URL? = switch profile.kind {
+        case .openAICompatible, .openAIResponses: LLMProtocolHelpers.resolveOpenAIModelsURL(profile.endpoint)
+        case .anthropicCompatible:                LLMProtocolHelpers.resolveAnthropicModelsURL(profile.endpoint)
+        case .geminiNative:                       LLMProtocolHelpers.resolveGeminiModelsURL(endpoint: profile.endpoint)
+        default:                                  nil
         }
         guard let targetURL = url else { throw FetchError.invalidEndpoint }
-
         var req = URLRequest(url: targetURL, timeoutInterval: 12)
         req.httpMethod = "GET"
         switch profile.kind {
@@ -422,22 +345,9 @@ enum LLMModelFetcher {
             req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         case .geminiNative:
             if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "x-goog-api-key") }
-        default:
-            break
+        default: break
         }
-        let headersRaw = profile.customHeadersJSON.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !headersRaw.isEmpty, let d = headersRaw.data(using: .utf8),
-           let dict = try? JSONSerialization.jsonObject(with: d) as? [String: String] {
-            for (k, v) in dict { req.setValue(v, forHTTPHeaderField: k) }
-        }
-
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            let snippet = LLMProtocolHelpers.utf8Snippet(data, maxBytes: 200)
-            throw FetchError.httpError(http.statusCode, snippet)
-        }
-        let models = LLMProtocolHelpers.parseModelIDs(from: data, kind: profile.kind)
-        if models.isEmpty { throw FetchError.emptyList }
-        return models
+        LLMTranslator.applyCustomHeaders(profile.customHeadersJSON, to: &req)
+        return req
     }
 }
