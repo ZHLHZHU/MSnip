@@ -377,60 +377,81 @@ public enum LLMQuickPresetGroup: Int, CaseIterable, Sendable {
     }
 }
 
-/// 覆盖 21 家国内外主流大模型与本机推理引擎的官方兼容协议预设
+/// 覆盖 28 家国内外主流大模型与本机推理引擎的官方兼容协议预设
 public enum LLMQuickPreset: String, CaseIterable, Sendable {
     case customOpenAI
     // 国内主流厂商
-    case deepseek, zhipuFree, qwen, doubao, kimi, hunyuan, qianfan, minimax, spark, stepfun, siliconflow
+    case deepseek, zhipuFree, qwen, doubao, kimi, hunyuan, qianfan, minimax, spark, stepfun, siliconflow, modelscope
     // 国际主流与极速/聚合网关
-    case openai, claude, gemini, xai, groq, mistral, openrouter
+    case openai, claude, gemini, xai, groq, cerebras, mistral, openrouter, together, fireworks, githubModels, nvidiaNIM
     // 本机离线
-    case ollamaLocal, lmStudioLocal
+    case ollamaLocal, lmStudioLocal, mlxLocal
 
-    public var group: LLMQuickPresetGroup {
+    private struct Spec {
+        let group: LLMQuickPresetGroup
+        let baseURL: String
+        let model: String
+        let console: String?
+        let hosts: [String]
+    }
+
+    private var spec: Spec {
         switch self {
-        case .customOpenAI:
-            return .custom
-        case .deepseek, .zhipuFree, .qwen, .doubao, .kimi, .hunyuan, .qianfan, .minimax, .spark, .stepfun, .siliconflow:
-            return .domestic
-        case .openai, .claude, .gemini, .xai, .groq, .mistral, .openrouter:
-            return .international
-        case .ollamaLocal, .lmStudioLocal:
-            return .local
+        case .customOpenAI:  return Spec(group: .custom, baseURL: "", model: "", console: nil, hosts: [])
+        case .deepseek:      return Spec(group: .domestic, baseURL: "https://api.deepseek.com/v1", model: "deepseek-chat", console: "https://platform.deepseek.com/api_keys", hosts: ["deepseek.com"])
+        case .zhipuFree:     return Spec(group: .domestic, baseURL: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash", console: "https://open.bigmodel.cn/usercenter/apikeys", hosts: ["bigmodel.cn", "api.z.ai"])
+        case .qwen:          return Spec(group: .domestic, baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-turbo", console: "https://bailian.console.aliyun.com/?apiKey=1", hosts: ["dashscope", "aliyuncs.com"])
+        case .doubao:        return Spec(group: .domestic, baseURL: "https://ark.cn-beijing.volces.com/api/v3", model: "doubao-1-5-lite-32k-250115", console: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey", hosts: ["volces.com"])
+        case .kimi:          return Spec(group: .domestic, baseURL: "https://api.moonshot.cn/v1", model: "moonshot-v1-8k", console: "https://platform.moonshot.cn/console/api-keys", hosts: ["moonshot.cn", "moonshot.ai"])
+        case .hunyuan:       return Spec(group: .domestic, baseURL: "https://api.hunyuan.cloud.tencent.com/v1", model: "hunyuan-lite", console: "https://console.cloud.tencent.com/hunyuan/api-key", hosts: ["hunyuan"])
+        case .qianfan:       return Spec(group: .domestic, baseURL: "https://qianfan.baidubce.com/v2", model: "ernie-speed-128k", console: "https://console.bce.baidu.com/iam/#/iam/apikey/list", hosts: ["qianfan.baidubce"])
+        case .minimax:       return Spec(group: .domestic, baseURL: "https://api.minimaxi.com/v1", model: "MiniMax-Text-01", console: "https://platform.minimaxi.com/user-center/basic-information/interface-key", hosts: ["minimax"])
+        case .spark:         return Spec(group: .domestic, baseURL: "https://spark-api-open.xf-yun.com/v1", model: "lite", console: "https://console.xfyun.cn/services/bm35", hosts: ["xf-yun.com"])
+        case .stepfun:       return Spec(group: .domestic, baseURL: "https://api.stepfun.com/v1", model: "step-2-mini", console: "https://platform.stepfun.com/interface-key", hosts: ["stepfun"])
+        case .siliconflow:   return Spec(group: .domestic, baseURL: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen3-8B", console: "https://cloud.siliconflow.cn/account/ak", hosts: ["siliconflow"])
+        case .modelscope:    return Spec(group: .domestic, baseURL: "https://api-inference.modelscope.cn/v1", model: "Qwen/Qwen2.5-72B-Instruct", console: "https://modelscope.cn/my/myaccesstoken", hosts: ["modelscope.cn"])
+        case .openai:        return Spec(group: .international, baseURL: "https://api.openai.com/v1", model: "gpt-4o-mini", console: "https://platform.openai.com/api-keys", hosts: ["api.openai.com"])
+        case .claude:        return Spec(group: .international, baseURL: "https://api.anthropic.com/v1", model: "claude-3-5-haiku-latest", console: "https://console.anthropic.com/settings/keys", hosts: ["anthropic.com"])
+        case .gemini:        return Spec(group: .international, baseURL: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.5-flash", console: "https://aistudio.google.com/app/apikey", hosts: ["generativelanguage.googleapis.com"])
+        case .xai:           return Spec(group: .international, baseURL: "https://api.x.ai/v1", model: "grok-3-mini", console: "https://console.x.ai/", hosts: ["api.x.ai"])
+        case .groq:          return Spec(group: .international, baseURL: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", console: "https://console.groq.com/keys", hosts: ["api.groq.com"])
+        case .cerebras:      return Spec(group: .international, baseURL: "https://api.cerebras.ai/v1", model: "llama-3.3-70b", console: "https://cloud.cerebras.ai/", hosts: ["api.cerebras.ai"])
+        case .mistral:       return Spec(group: .international, baseURL: "https://api.mistral.ai/v1", model: "mistral-small-latest", console: "https://console.mistral.ai/api-keys", hosts: ["api.mistral.ai"])
+        case .openrouter:    return Spec(group: .international, baseURL: "https://openrouter.ai/api/v1", model: "google/gemini-2.5-flash", console: "https://openrouter.ai/settings/keys", hosts: ["openrouter.ai"])
+        case .together:      return Spec(group: .international, baseURL: "https://api.together.xyz/v1", model: "meta-llama/Llama-3.3-70B-Instruct-Turbo", console: "https://api.together.xyz/settings/api-keys", hosts: ["api.together.xyz"])
+        case .fireworks:     return Spec(group: .international, baseURL: "https://api.fireworks.ai/inference/v1", model: "accounts/fireworks/models/deepseek-v3", console: "https://fireworks.ai/account/api-keys", hosts: ["api.fireworks.ai"])
+        case .githubModels:  return Spec(group: .international, baseURL: "https://models.inference.ai.azure.com", model: "gpt-4o-mini", console: "https://github.com/settings/tokens", hosts: ["models.inference.ai.azure.com"])
+        case .nvidiaNIM:     return Spec(group: .international, baseURL: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", console: "https://build.nvidia.com/explore/discover", hosts: ["integrate.api.nvidia.com"])
+        case .ollamaLocal:   return Spec(group: .local, baseURL: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", console: nil, hosts: [":11434"])
+        case .lmStudioLocal: return Spec(group: .local, baseURL: "http://127.0.0.1:1234/v1", model: "local-model", console: nil, hosts: [":1234"])
+        case .mlxLocal:      return Spec(group: .local, baseURL: "http://127.0.0.1:8080/v1", model: "default_model", console: nil, hosts: [":8080"])
         }
     }
 
+    public var group: LLMQuickPresetGroup { spec.group }
+
     public var providerKind: TranslationProviderKind {
-        switch self {
-        case .claude: return .anthropicCompatible
-        case .gemini: return .geminiNative
-        default:      return .openAICompatible
-        }
+        self == .claude ? .anthropicCompatible : (self == .gemini ? .geminiNative : .openAICompatible)
     }
 
     public var title: String {
         switch self {
-        case .customOpenAI:  return L("自定义 / 中转站")
-        case .deepseek:      return L("DeepSeek 官方")
-        case .zhipuFree:     return L("智谱 BigModel · GLM")
-        case .qwen:          return L("阿里云百炼 · 通义千问")
-        case .doubao:        return L("火山方舟 · 豆包")
-        case .kimi:          return L("Kimi · 月之暗面")
-        case .hunyuan:       return L("腾讯混元大模型")
-        case .qianfan:       return L("百度千帆 · 文心")
-        case .minimax:       return L("MiniMax · 海螺 AI")
-        case .spark:         return L("讯飞星火大模型")
-        case .stepfun:       return L("阶跃星辰 StepFun")
-        case .siliconflow:   return L("硅基流动 SiliconFlow")
-        case .openai:        return L("OpenAI 官方")
-        case .claude:        return "Anthropic Claude"
-        case .gemini:        return "Google Gemini"
-        case .xai:           return "xAI Grok"
-        case .groq:          return "Groq"
-        case .mistral:       return "Mistral AI"
-        case .openrouter:    return "OpenRouter"
-        case .ollamaLocal:   return L("本地 Ollama")
-        case .lmStudioLocal: return L("本地 LM Studio")
+        case .customOpenAI: return L("自定义 / 中转站")
+        case .deepseek:     return L("DeepSeek 官方")
+        case .zhipuFree:    return L("智谱 BigModel · GLM")
+        case .qwen:         return L("阿里云百炼 · 通义千问")
+        case .doubao:       return L("火山方舟 · 豆包")
+        case .kimi:         return L("Kimi · 月之暗面")
+        case .hunyuan:      return L("腾讯混元大模型")
+        case .qianfan:      return L("百度千帆 · 文心")
+        case .minimax:      return L("MiniMax · 海螺 AI")
+        case .spark:        return L("讯飞星火大模型")
+        case .stepfun:      return L("阶跃星辰 StepFun")
+        case .siliconflow:  return L("硅基流动 SiliconFlow")
+        case .modelscope:   return L("魔搭社区 ModelScope")
+        case .openai:       return L("OpenAI 官方")
+        case .claude:       return "Anthropic Claude"
+        default:            return shortName
         }
     }
 
@@ -448,121 +469,33 @@ public enum LLMQuickPreset: String, CaseIterable, Sendable {
         case .spark:         return L("讯飞星火")
         case .stepfun:       return L("阶跃星辰")
         case .siliconflow:   return L("硅基流动")
+        case .modelscope:    return L("魔搭社区")
         case .openai:        return "OpenAI"
         case .claude:        return "Claude"
         case .gemini:        return "Google Gemini"
         case .xai:           return "xAI Grok"
         case .groq:          return "Groq"
+        case .cerebras:      return "Cerebras"
         case .mistral:       return "Mistral AI"
         case .openrouter:    return "OpenRouter"
+        case .together:      return "Together AI"
+        case .fireworks:     return "Fireworks AI"
+        case .githubModels:  return "GitHub Models"
+        case .nvidiaNIM:     return "NVIDIA NIM"
         case .ollamaLocal:   return L("本地 Ollama")
         case .lmStudioLocal: return L("本地 LM Studio")
+        case .mlxLocal:      return L("本地 MLX / vLLM")
         }
     }
 
-    public var baseURL: String {
-        switch self {
-        case .customOpenAI:  return ""
-        case .deepseek:      return "https://api.deepseek.com/v1"
-        case .zhipuFree:     return "https://open.bigmodel.cn/api/paas/v4"
-        case .qwen:          return "https://dashscope.aliyuncs.com/compatible-mode/v1"
-        case .doubao:        return "https://ark.cn-beijing.volces.com/api/v3"
-        case .kimi:          return "https://api.moonshot.cn/v1"
-        case .hunyuan:       return "https://api.hunyuan.cloud.tencent.com/v1"
-        case .qianfan:       return "https://qianfan.baidubce.com/v2"
-        case .minimax:       return "https://api.minimaxi.com/v1"
-        case .spark:         return "https://spark-api-open.xf-yun.com/v1"
-        case .stepfun:       return "https://api.stepfun.com/v1"
-        case .siliconflow:   return "https://api.siliconflow.cn/v1"
-        case .openai:        return "https://api.openai.com/v1"
-        case .claude:        return "https://api.anthropic.com/v1"
-        case .gemini:        return "https://generativelanguage.googleapis.com/v1beta"
-        case .xai:           return "https://api.x.ai/v1"
-        case .groq:          return "https://api.groq.com/openai/v1"
-        case .mistral:       return "https://api.mistral.ai/v1"
-        case .openrouter:    return "https://openrouter.ai/api/v1"
-        case .ollamaLocal:   return "http://127.0.0.1:11434/v1"
-        case .lmStudioLocal: return "http://127.0.0.1:1234/v1"
-        }
-    }
-
-    public var defaultModel: String {
-        switch self {
-        case .customOpenAI:  return ""
-        case .deepseek:      return "deepseek-chat"
-        case .zhipuFree:     return "glm-4-flash"
-        case .qwen:          return "qwen-turbo"
-        case .doubao:        return "doubao-1-5-lite-32k-250115"
-        case .kimi:          return "moonshot-v1-8k"
-        case .hunyuan:       return "hunyuan-lite"
-        case .qianfan:       return "ernie-speed-128k"
-        case .minimax:       return "MiniMax-Text-01"
-        case .spark:         return "lite"
-        case .stepfun:       return "step-2-mini"
-        case .siliconflow:   return "Qwen/Qwen3-8B"
-        case .openai:        return "gpt-4o-mini"
-        case .claude:        return "claude-3-5-haiku-latest"
-        case .gemini:        return "gemini-2.5-flash"
-        case .xai:           return "grok-3-mini"
-        case .groq:          return "llama-3.3-70b-versatile"
-        case .mistral:       return "mistral-small-latest"
-        case .openrouter:    return "google/gemini-2.5-flash"
-        case .ollamaLocal:   return "qwen2.5:7b"
-        case .lmStudioLocal: return "local-model"
-        }
-    }
-
-    /// 官网 API Key 控制台直达链接
-    public var consoleURL: String? {
-        switch self {
-        case .customOpenAI, .ollamaLocal, .lmStudioLocal: return nil
-        case .deepseek:    return "https://platform.deepseek.com/api_keys"
-        case .zhipuFree:   return "https://open.bigmodel.cn/usercenter/apikeys"
-        case .qwen:        return "https://bailian.console.aliyun.com/?apiKey=1"
-        case .doubao:      return "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey"
-        case .kimi:        return "https://platform.moonshot.cn/console/api-keys"
-        case .hunyuan:     return "https://console.cloud.tencent.com/hunyuan/api-key"
-        case .qianfan:     return "https://console.bce.baidu.com/iam/#/iam/apikey/list"
-        case .minimax:     return "https://platform.minimaxi.com/user-center/basic-information/interface-key"
-        case .spark:       return "https://console.xfyun.cn/services/bm35"
-        case .stepfun:     return "https://platform.stepfun.com/interface-key"
-        case .siliconflow: return "https://cloud.siliconflow.cn/account/ak"
-        case .openai:      return "https://platform.openai.com/api-keys"
-        case .claude:      return "https://console.anthropic.com/settings/keys"
-        case .gemini:      return "https://aistudio.google.com/app/apikey"
-        case .xai:         return "https://console.x.ai/"
-        case .groq:        return "https://console.groq.com/keys"
-        case .mistral:     return "https://console.mistral.ai/api-keys"
-        case .openrouter:  return "https://openrouter.ai/settings/keys"
-        }
-    }
+    public var baseURL: String      { spec.baseURL }
+    public var defaultModel: String { spec.model }
+    public var consoleURL: String?  { spec.console }
 
     /// 根据接口地址域名自动反查对应的官方预设（供「获取 Key ↗」与快捷模版自动回显）
     public static func match(endpoint raw: String) -> LLMQuickPreset? {
         let ep = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !ep.isEmpty else { return nil }
-        let rules: [(String, LLMQuickPreset)] = [
-            ("deepseek.com", .deepseek),
-            ("bigmodel.cn", .zhipuFree), ("api.z.ai", .zhipuFree),
-            ("dashscope", .qwen), ("aliyuncs.com", .qwen),
-            ("volces.com", .doubao),
-            ("moonshot.cn", .kimi), ("moonshot.ai", .kimi),
-            ("hunyuan", .hunyuan),
-            ("qianfan.baidubce", .qianfan),
-            ("minimax", .minimax),
-            ("xf-yun.com", .spark),
-            ("stepfun", .stepfun),
-            ("siliconflow", .siliconflow),
-            ("api.openai.com", .openai),
-            ("anthropic.com", .claude),
-            ("generativelanguage.googleapis.com", .gemini),
-            ("api.x.ai", .xai),
-            ("api.groq.com", .groq),
-            ("api.mistral.ai", .mistral),
-            ("openrouter.ai", .openrouter),
-            (":11434", .ollamaLocal),
-            (":1234", .lmStudioLocal)
-        ]
-        return rules.first(where: { ep.contains($0.0) })?.1
+        return allCases.first { preset in preset.spec.hosts.contains { ep.contains($0) } }
     }
 }

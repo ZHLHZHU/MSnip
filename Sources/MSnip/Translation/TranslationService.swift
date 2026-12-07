@@ -11,6 +11,7 @@ final class TranslationService {
     struct RunResult: Sendable {
         let translatedText: String
         let providerName: String
+        let profileID: UUID?
         let usedFallback: Bool
         let elapsedMs: Int
     }
@@ -72,7 +73,7 @@ final class TranslationService {
     ) async throws -> RunResult {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return RunResult(translatedText: "", providerName: "", usedFallback: false, elapsedMs: 0)
+            return RunResult(translatedText: "", providerName: "", profileID: nil, usedFallback: false, elapsedMs: 0)
         }
 
         let source = sourceOverride ?? .auto
@@ -98,7 +99,7 @@ final class TranslationService {
                 onStreamChunk: onStreamChunk
             )
             let ms = Int(((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded())
-            return RunResult(translatedText: out, providerName: primary.displayName, usedFallback: false, elapsedMs: ms)
+            return RunResult(translatedText: out, providerName: primary.displayName, profileID: primary.id, usedFallback: false, elapsedMs: ms)
         } catch let primaryError {
             if Task.isCancelled || primaryError is CancellationError || (primaryError as? URLError)?.code == .cancelled {
                 throw primaryError
@@ -117,7 +118,7 @@ final class TranslationService {
                     )
                     let ms = Int(((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded())
                     MSnipLog.info(.translation, "Fallback provider kind=\(fb.kind.rawValue) succeeded in \(ms) ms")
-                    return RunResult(translatedText: out, providerName: fb.displayName, usedFallback: true, elapsedMs: ms)
+                    return RunResult(translatedText: out, providerName: fb.displayName, profileID: fb.id, usedFallback: true, elapsedMs: ms)
                 } catch let fbError {
                     if Task.isCancelled || fbError is CancellationError || (fbError as? URLError)?.code == .cancelled {
                         throw fbError
@@ -143,7 +144,7 @@ final class TranslationService {
     ) async throws -> RunResult {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return RunResult(translatedText: "", providerName: profile.displayName, usedFallback: false, elapsedMs: 0)
+            return RunResult(translatedText: "", providerName: profile.displayName, profileID: profile.id, usedFallback: false, elapsedMs: 0)
         }
         if mode.requiresLLM && !profile.kind.isLLMProtocol {
             throw ServiceError.llmRequiredForMode(mode)
@@ -161,7 +162,7 @@ final class TranslationService {
             onStreamChunk: onStreamChunk
         )
         let ms = Int(((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded())
-        return RunResult(translatedText: out, providerName: profile.displayName, usedFallback: false, elapsedMs: ms)
+        return RunResult(translatedText: out, providerName: profile.displayName, profileID: profile.id, usedFallback: false, elapsedMs: ms)
     }
 
     /// 多行对齐批量翻译（供截图页内原位覆盖翻译 `OverlayInPlaceTranslate` 使用）
@@ -269,7 +270,7 @@ final class TranslationService {
                     { @Sendable chunk in Task { @MainActor in cb(chunk) } }
                 }
             )
-        case .tencent, .baidu, .youdao, .deepl, .customWebhook:
+        case .googleFree, .microsoft, .tencent, .baidu, .youdao, .caiyun, .niutrans, .deepl, .customWebhook:
             // 仅送出非空行并按原索引回填，彻底杜绝空行引发腾讯云报错或百度/有道/DeepLX 尾部残留未译原文
             let paragraphs = text.components(separatedBy: "\n")
             let nonEmptyIdx = paragraphs.indices.filter { !paragraphs[$0].trimmingCharacters(in: .whitespaces).isEmpty }
@@ -298,7 +299,7 @@ final class TranslationService {
             return try await AppleNativeTranslator.translateBatch(lines: lines, source: source, target: target, hostWindow: hostWindow)
         case .openAICompatible, .openAIResponses, .anthropicCompatible, .geminiNative:
             return try await LLMTranslator.translateBatchLines(lines: lines, source: source, target: target, profile: profile)
-        case .tencent, .baidu, .youdao, .deepl, .customWebhook:
+        case .googleFree, .microsoft, .tencent, .baidu, .youdao, .caiyun, .niutrans, .deepl, .customWebhook:
             return try await CloudAPITranslator.translateLines(lines: lines, source: source, target: target, profile: profile)
         }
     }

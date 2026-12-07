@@ -163,14 +163,29 @@ public enum TextTranslationPipeline {
     }
 }
 
-/// 单条内存翻译记录（不落盘，应用退出即清）
+/// 单条历史记录中单个引擎的译文快照（支持多引擎并行对照完整回看）
+public struct TextTranslationHistoryResult: Equatable, Sendable {
+    public let profileID: UUID?
+    public let providerName: String
+    public let translatedText: String
+
+    public init(profileID: UUID? = nil, providerName: String, translatedText: String) {
+        self.profileID = profileID
+        self.providerName = providerName
+        self.translatedText = translatedText
+    }
+}
+
+/// 单条内存翻译记录（不落盘，应用退出即清；同原文同语种下自动汇总所有并行引擎结果）
 public struct TextTranslationHistoryItem: Equatable, Identifiable, Sendable {
     public let id: UUID
     public let sourceText: String
     public let translatedText: String
     public let sourceLang: TranslationSourceLang
     public let targetLang: TranslationTargetLang
+    public let mode: TranslationTaskMode
     public let providerName: String
+    public let results: [TextTranslationHistoryResult]
     public let createdAt: Date
 
     public init(
@@ -179,7 +194,10 @@ public struct TextTranslationHistoryItem: Equatable, Identifiable, Sendable {
         translatedText: String,
         sourceLang: TranslationSourceLang,
         targetLang: TranslationTargetLang,
+        mode: TranslationTaskMode = .translate,
         providerName: String,
+        profileID: UUID? = nil,
+        results: [TextTranslationHistoryResult]? = nil,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -187,22 +205,44 @@ public struct TextTranslationHistoryItem: Equatable, Identifiable, Sendable {
         self.translatedText = translatedText
         self.sourceLang = sourceLang
         self.targetLang = targetLang
+        self.mode = mode
         self.providerName = providerName
+        self.results = (results?.isEmpty == false)
+            ? results!
+            : [TextTranslationHistoryResult(profileID: profileID, providerName: providerName, translatedText: translatedText)]
         self.createdAt = createdAt
     }
 
     public var previewLine: String {
-        let single = sourceText
+        Self.compactLine(sourceText, maxLength: 32)
+    }
+
+    public var translatedPreviewLine: String {
+        let preview = Self.compactLine(translatedText, maxLength: 26)
+        if results.count >= 2 {
+            return "\(preview) · \(results.count)"
+        }
+        return preview
+    }
+
+    public func result(forProfileID id: UUID?, providerName name: String? = nil) -> TextTranslationHistoryResult? {
+        if let id, let hit = results.first(where: { $0.profileID == id }) { return hit }
+        if let name, !name.isEmpty, let hit = results.first(where: { $0.providerName == name }) { return hit }
+        return nil
+    }
+
+    private static func compactLine(_ text: String, maxLength: Int) -> String {
+        let single = text
             .replacingOccurrences(of: "\r\n", with: " ")
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if single.count <= 34 { return single }
-        return String(single.prefix(33)) + "…"
+        if single.count <= maxLength { return single }
+        return String(single.prefix(max(1, maxLength - 1))) + "…"
     }
 }
 
-/// 有界内存翻译历史环（同原文同语种去重上浮，避免重复刷屏）
+/// 有界内存翻译历史环（同原文同语种同模式去重上浮，并合并多个引擎的并行结果）
 public struct TextTranslationHistoryRing: Sendable {
     public let maxCount: Int
     public private(set) var items: [TextTranslationHistoryItem] = []
@@ -215,10 +255,35 @@ public struct TextTranslationHistoryRing: Sendable {
         let src = item.sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
         let dst = item.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !src.isEmpty, !dst.isEmpty else { return }
-        items.removeAll {
-            $0.sourceText == item.sourceText && $0.sourceLang == item.sourceLang && $0.targetLang == item.targetLang
+
+        var mergedResults = item.results
+        if let existingIdx = items.firstIndex(where: {
+            $0.sourceText == item.sourceText
+                && $0.sourceLang == item.sourceLang
+                && $0.targetLang == item.targetLang
+                && $0.mode == item.mode
+        }) {
+            let old = items.remove(at: existingIdx)
+            for prev in old.results {
+                let exists = mergedResults.contains { cur in
+                    if let pid0 = cur.profileID, let pid1 = prev.profileID { return pid0 == pid1 }
+                    return cur.providerName == prev.providerName
+                }
+                if !exists { mergedResults.append(prev) }
+            }
         }
-        items.insert(item, at: 0)
+        let merged = TextTranslationHistoryItem(
+            id: item.id,
+            sourceText: item.sourceText,
+            translatedText: item.translatedText,
+            sourceLang: item.sourceLang,
+            targetLang: item.targetLang,
+            mode: item.mode,
+            providerName: item.providerName,
+            results: mergedResults,
+            createdAt: item.createdAt
+        )
+        items.insert(merged, at: 0)
         if items.count > maxCount {
             items.removeLast(items.count - maxCount)
         }
@@ -278,22 +343,26 @@ public struct TextTranslateAutoHeightPlan: Equatable, Sendable {
         // 3) 译文卡片组按内容定高：
         //    - 单引擎：几个字占一行高，长文撑开至 260pt 后在卡内滚动（无外层滚动条）
         //    - 多引擎并行：未折叠卡片按真实文本高度完整展开，统一由外层主滚动条顺滑滚动（杜绝双层嵌套抢滚轮）；
+        //      4–6 个引擎时适当收紧单行最小高度与原文占比，确保多卡一屏全览更从容；
         //      已折叠卡片收拢为紧凑标题栏（cardHeaderHeight + 4）
         let count = max(1, resultContentHeights.count)
         let isParallel = count > 1
+        let isDenseParallel = count >= 4
+        let perCardChrome = isDenseParallel ? (cardHeaderHeight + 16) : cardVerticalChrome
         let perCards: [CGFloat] = (0..<count).map { idx in
             if isParallel && collapsedResultIndices.contains(idx) {
                 return cardHeaderHeight + 4
             }
             let textH = idx < resultContentHeights.count ? resultContentHeights[idx] : 40
-            let minH: CGFloat = isParallel ? 66 : 80
-            let naturalH = max(minH, ceil(textH) + cardVerticalChrome)
+            let minH: CGFloat = isDenseParallel ? 60 : (isParallel ? 66 : 80)
+            let naturalH = max(minH, ceil(textH) + perCardChrome)
             return isParallel ? naturalH : min(260, naturalH)
         }
         let stackedResultsH = perCards.reduce(0, +) + CGFloat(max(0, count - 1)) * cardGap
-        let desiredResultsArea = min(isParallel ? 400 : 260, stackedResultsH)
-
         let gapCount = 1 + (desiredDict > 0 ? 1 : 0)
+        let parallelResultsBudget = max(400, clampedMax - chromeHeight - desiredSrc - desiredDict - CGFloat(gapCount) * cardGap)
+        let desiredResultsArea = min(isParallel ? parallelResultsBudget : 260, stackedResultsH)
+
         let rawTotal = chromeHeight + desiredSrc + desiredDict + desiredResultsArea + CGFloat(gapCount) * cardGap
         let finalWinH = min(clampedMax, max(minWindowHeight, round(rawTotal)))
 
@@ -305,12 +374,14 @@ public struct TextTranslateAutoHeightPlan: Equatable, Sendable {
         if desiredSrc + desiredDict + desiredResultsArea <= availBody {
             finalSrc = desiredSrc
             finalDict = desiredDict
-            finalRes = max(66, availBody - finalSrc - finalDict)
+            finalRes = max(60, availBody - finalSrc - finalDict)
         } else {
-            // 空间受限时优先保证词典与原文不挤压译文阅读区
-            finalDict = desiredDict > 0 ? min(desiredDict, 108) : 0
-            finalSrc = min(desiredSrc, max(72, round((availBody - finalDict) * 0.36)))
-            finalRes = max(66, availBody - finalSrc - finalDict)
+            // 空间受限时优先保证词典与原文不挤压译文阅读区（4–6 引擎并行时原文占比更收敛）
+            finalDict = desiredDict > 0 ? min(desiredDict, isDenseParallel ? 96 : 108) : 0
+            let srcShare: CGFloat = isDenseParallel ? 0.28 : 0.36
+            let srcMin: CGFloat = isDenseParallel ? 66 : 72
+            finalSrc = min(desiredSrc, max(srcMin, round((availBody - finalDict) * srcShare)))
+            finalRes = max(60, availBody - finalSrc - finalDict)
         }
         return TextTranslateAutoHeightPlan(
             windowHeight: finalWinH,
@@ -322,13 +393,15 @@ public struct TextTranslateAutoHeightPlan: Equatable, Sendable {
     }
 }
 
-/// 多引擎并行对照勾选状态机（保证至少保留 1 个有效引擎、最多 `maxCount` 个，退回单引擎时自动归一化清空 `compareIDs`）
+/// 多引擎并行对照勾选状态机（保证至少保留 1 个有效引擎、最多 `maxParallelCount` 个，退回单引擎时自动归一化清空 `compareIDs`）
 public enum CompareEngineSelection {
+    public static let maxParallelCount = 6
+
     public static func effectiveSelected(
         compareIDs: [UUID],
         activeSingleID: UUID?,
         availableIDs: [UUID],
-        maxCount: Int = 3
+        maxCount: Int = maxParallelCount
     ) -> [UUID] {
         let validSet = Set(availableIDs)
         var seen = Set<UUID>()
@@ -348,7 +421,7 @@ public enum CompareEngineSelection {
         compareIDs: [UUID],
         activeSingleID: UUID?,
         availableIDs: [UUID],
-        maxCount: Int = 3
+        maxCount: Int = maxParallelCount
     ) -> (activeSingleID: UUID?, compareIDs: [UUID]) {
         guard availableIDs.contains(profileID) else { return (activeSingleID, compareIDs) }
         var current = effectiveSelected(
@@ -386,9 +459,49 @@ public enum SelectionGestureFilter {
         "AXIncrementor", "AXColorWell", "AXDockItem"
     ]
 
+    /// 不参与无损复制兜底的纯文件管理/画布/系统控制类应用（仍保留纯 AX 划词，杜绝拖文件或画布误触 `⌘C`）
+    private static let clipboardFallbackExcludedBundleIDs: Set<String> = [
+        "com.apple.finder",
+        "com.apple.systempreferences",
+        "com.apple.dock",
+        "com.apple.launchpad.launcher",
+        "com.apple.exposelauncher",
+        "com.figma.desktop",
+        "com.bohemiancoding.sketch3",
+        "com.adobe.photoshop",
+        "com.adobe.illustrator",
+        "com.adobe.aftereffects",
+        "com.adobe.premierepro",
+        "com.apple.finalcut",
+        "com.apple.logic10",
+        "org.blenderfoundation.blender",
+        "com.pixelmatorteam.pixelmator.x"
+    ]
+
     public static func isIgnoredChromeRole(_ role: String?) -> Bool {
         guard let role, !role.isEmpty else { return false }
         return ignoredChromeRoles.contains(role)
+    }
+
+    /// 终端与代码编辑器内置终端在运行 TUI（如 Claude Code / tmux / vim）时需按住 `⌥` 拖选，允许仅按 `⌥` 触发划词
+    public static func allowsOptionSelectionDrag(forBundleID bundleID: String?) -> Bool {
+        ClipboardTerminalAdapter.isTerminalBundleID(bundleID) || ClipboardTerminalAdapter.isEditorBundleID(bundleID)
+    }
+
+    /// 判定 AX 返回 `.unavailable` 时是否允许启用无损 `⌘C` 兜底取词（覆盖终端、IDE、浏览器、Electron、PDF，排除访达与画布类应用）
+    public static func allowsClipboardBubbleFallback(forBundleID bundleID: String?) -> Bool {
+        guard let raw = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return false }
+        let lower = raw.lowercased()
+        if TextTranslationPipeline.isSensitiveBundleID(lower) { return false }
+        if clipboardFallbackExcludedBundleIDs.contains(lower) { return false }
+        return true
+    }
+
+    /// 判定拖选期间前台窗口是否发生了移动或缩放（用于过滤拖标题栏 / 调窗边 / 拉分栏）
+    public static func didWindowGeometryChange(before: CGRect?, after: CGRect?) -> Bool {
+        guard let a = before, let b = after else { return false }
+        return abs(a.minX - b.minX) > 2 || abs(a.minY - b.minY) > 2
+            || abs(a.width - b.width) > 2 || abs(a.height - b.height) > 2
     }
 
     /// 判定一次左键抬起手势是否值得嗅探选区（拖选 ≥ 6pt 且时长合理，或双击/三击选词选段，且未按修饰键）

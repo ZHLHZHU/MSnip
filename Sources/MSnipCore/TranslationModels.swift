@@ -97,6 +97,10 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
     public var tencentCode: String     { TranslationLanguageCatalog.tencentCode(for: effectiveCode) }
     public var youdaoCode: String      { TranslationLanguageCatalog.youdaoCode(for: effectiveCode) }
     public var deeplCode: String       { TranslationLanguageCatalog.deeplCode(for: effectiveCode) }
+    public var googleCode: String      { TranslationLanguageCatalog.googleCode(for: effectiveCode) }
+    public var microsoftCode: String   { TranslationLanguageCatalog.microsoftCode(for: effectiveCode) }
+    public var caiyunCode: String      { TranslationLanguageCatalog.caiyunCode(for: effectiveCode) }
+    public var niutransCode: String    { TranslationLanguageCatalog.niutransCode(for: effectiveCode) }
 
     /// 根据输入文本自动推断源语种与实际目标语种（处理 `.autoZhEn` 双向智能互译）
     public static func resolve(target: TranslationTargetLang, sampleText: String) -> (sourceApple: String, concreteTarget: TranslationTargetLang) {
@@ -253,6 +257,10 @@ public struct TranslationSourceLang: RawRepresentable, Codable, Equatable, Hasha
     public var baiduCode: String        { isAuto ? "auto" : TranslationLanguageCatalog.baiduCode(for: rawValue) }
     public var tencentCode: String      { isAuto ? "auto" : TranslationLanguageCatalog.tencentCode(for: rawValue) }
     public var youdaoCode: String       { isAuto ? "auto" : TranslationLanguageCatalog.youdaoCode(for: rawValue) }
+    public var googleCode: String       { isAuto ? "auto" : TranslationLanguageCatalog.googleCode(for: rawValue) }
+    public var microsoftCode: String?   { isAuto ? nil : TranslationLanguageCatalog.microsoftCode(for: rawValue) }
+    public var caiyunCode: String       { isAuto ? "auto" : TranslationLanguageCatalog.caiyunCode(for: rawValue) }
+    public var niutransCode: String     { isAuto ? "auto" : TranslationLanguageCatalog.niutransCode(for: rawValue) }
 
     /// DeepL 官方接口的 `source_lang` 不区分简繁/葡语变体（仅接受 `ZH` / `EN` / `PT` 等主码）
     public var deeplSourceCode: String? {
@@ -359,9 +367,11 @@ public enum TranslationTaskMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// 支持的 10 大类翻译协议族（完整涵盖 CC Switch 常见 4 大 LLM 接口格式 + 系统离线 + 主流云翻译）
+/// 支持的 14 大类翻译协议族（4 大 LLM 接口格式 + 系统离线 + 免 Key 在线直连 + 主流国内外云翻译 + 自定义 Webhook）
 public enum TranslationProviderKind: String, CaseIterable, Codable, Sendable {
     case appleNative = "apple_native"
+    case googleFree = "google_free"
+    case microsoft = "microsoft_translator"
     case openAICompatible = "openai_compatible"
     case openAIResponses = "openai_responses"
     case anthropicCompatible = "anthropic_compatible"
@@ -369,6 +379,8 @@ public enum TranslationProviderKind: String, CaseIterable, Codable, Sendable {
     case tencent = "tencent_tmt"
     case baidu = "baidu_fanyi"
     case youdao = "youdao_v3"
+    case caiyun = "caiyun_fanyi"
+    case niutrans = "niutrans"
     case deepl = "deepl"
     case customWebhook = "custom_webhook"
 
@@ -396,6 +408,8 @@ public enum TranslationProviderKind: String, CaseIterable, Codable, Sendable {
     public var displayName: String {
         switch self {
         case .appleNative:         return L("macOS 原生离线翻译（免费 · 无需 Key）")
+        case .googleFree:          return L("国际翻译 · Google 翻译（免 Key 直连）")
+        case .microsoft:           return L("国际翻译 · 微软 Azure 翻译")
         case .openAICompatible:    return L("通用大模型 · OpenAI Chat Completions (/v1/chat/completions)")
         case .openAIResponses:     return L("通用大模型 · OpenAI Responses (/v1/responses)")
         case .anthropicCompatible: return L("通用大模型 · Anthropic Messages (/v1/messages)")
@@ -403,6 +417,8 @@ public enum TranslationProviderKind: String, CaseIterable, Codable, Sendable {
         case .tencent:             return L("国内云接口 · 腾讯云机器翻译 TMT")
         case .baidu:               return L("国内云接口 · 百度翻译开放平台")
         case .youdao:              return L("国内云接口 · 有道智云文本翻译")
+        case .caiyun:              return L("国内云接口 · 彩云小译")
+        case .niutrans:            return L("国内云接口 · 小牛翻译 NiuTrans")
         case .deepl:               return L("国际翻译 · DeepL 官方 / DeepLX 免 Key")
         case .customWebhook:       return L("自定义通用 HTTP JSON 模版接口")
         }
@@ -417,9 +433,13 @@ public extension TranslationProviderProfile {
         guard MSnipL10n.usesEnglish else { return name }
         switch name {
         case "Apple 离线翻译", "macOS 原生离线翻译（免费）": return L("Apple 离线翻译")
+        case "Google 翻译":                              return L("Google 翻译")
+        case "微软翻译":                                 return L("微软翻译")
         case "腾讯云翻译", "腾讯云机器翻译 TMT":          return L("腾讯云翻译")
         case "百度翻译", "百度翻译开放平台":              return L("百度翻译")
         case "有道智云":                                return L("有道智云")
+        case "彩云小译":                                return L("彩云小译")
+        case "小牛翻译":                                return L("小牛翻译")
         case "自定义接口", "自定义 HTTP JSON 翻译":        return L("自定义接口")
         case "Claude (Anthropic 协议)":                 return "Claude"
         case "自定义中转":                              return L("自定义中转")
@@ -431,8 +451,10 @@ public extension TranslationProviderProfile {
         case "讯飞星火":                                return L("讯飞星火")
         case "阶跃星辰":                                return L("阶跃星辰")
         case "硅基流动":                                return L("硅基流动")
+        case "魔搭社区":                                return L("魔搭社区")
         case "本地 Ollama":                             return L("本地 Ollama")
         case "本地 LM Studio":                          return L("本地 LM Studio")
+        case "本地 MLX / vLLM":                         return L("本地 MLX / vLLM")
         default:                                       return name
         }
     }
@@ -443,18 +465,21 @@ public extension TranslationProviderProfile {
             return LLMProtocolHelpers.isLocalOrPrivateEndpoint(lower)
         }
         if kind == .deepl { return !lower.isEmpty && !lower.contains("deepl.com") }
-        return kind == .appleNative
+        return kind == .appleNative || kind == .googleFree
     }
 
     var consoleURL: String? {
         let ep = endpoint.lowercased()
         switch kind {
-        case .appleNative, .customWebhook: return nil
+        case .appleNative, .googleFree, .customWebhook: return nil
+        case .microsoft:           return "https://portal.azure.com/#create/Microsoft.CognitiveServicesTextTranslation"
         case .anthropicCompatible: return (ep.isEmpty || ep.contains("anthropic.com")) ? LLMQuickPreset.claude.consoleURL : LLMQuickPreset.match(endpoint: ep)?.consoleURL
         case .geminiNative:        return LLMQuickPreset.gemini.consoleURL
         case .tencent:             return "https://console.cloud.tencent.com/cam/capi"
         case .baidu:               return "https://fanyi-api.baidu.com/manage/developer"
         case .youdao:              return "https://ai.youdao.com/console/"
+        case .caiyun:              return "https://dashboard.caiyunapp.com/"
+        case .niutrans:            return "https://niutrans.com/cloud/account_info/info"
         case .deepl:               return isLocalNoKeyEndpoint ? nil : "https://www.deepl.com/account/summary"
         case .openAICompatible, .openAIResponses: return LLMQuickPreset.match(endpoint: ep)?.consoleURL
         }
@@ -463,6 +488,8 @@ public extension TranslationProviderProfile {
     var quickGuideText: String {
         switch kind {
         case .appleNative: return L("系统内置免费离线模型 · 无需配置，开箱即用")
+        case .googleFree:  return L("免 API 密钥直连 Google 翻译 · 覆盖 112 种语种，支持自定义镜像地址")
+        case .microsoft:   return L("每月 200 万字符免费额度 · 填入 Azure 密钥即用")
         case .openAICompatible:
             if isLocalNoKeyEndpoint { return L("本机/局域网兼容服务 · 可免 Key，点「拉取」自动选模型") }
             if endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -479,6 +506,8 @@ public extension TranslationProviderProfile {
         case .tencent:             return L("每月 500 万字符免费额度 · 填入双密钥即用")
         case .baidu:               return L("每月含免费翻译额度 · 填入 AppID 与密钥即用")
         case .youdao:              return L("填入有道智云应用 ID 与密钥 · 测通即启用")
+        case .caiyun:              return L("中英日互译自然流畅 · 填入彩云小译 Token 测通即用")
+        case .niutrans:            return L("覆盖 400+ 语种且含免费额度 · 填入小牛 API Key 即用")
         case .deepl:               return isLocalNoKeyEndpoint ? L("自建 DeepLX 免密钥 · 确认地址即可使用") : L("粘贴 DeepL Auth Key · 测通即可启用")
         case .customWebhook:       return L("开发者自定义 HTTP 接口 · 填写 URL 与模板")
         }
@@ -632,6 +661,44 @@ public enum TranslationLanguageCatalog {
         switch code {
         case "yue", "wyw": return "zh-Hant"
         default: return code
+        }
+    }
+
+    public static func googleCode(for code: String) -> String {
+        switch code {
+        case "zh-Hans", "yue", "wyw": return "zh-CN"
+        case "zh-Hant": return "zh-TW"
+        case "he": return "iw"
+        default: return code
+        }
+    }
+
+    public static func microsoftCode(for code: String) -> String {
+        switch code {
+        case "zh-Hans", "wyw": return "zh-Hans"
+        case "zh-Hant": return "zh-Hant"
+        case "no": return "nb"
+        case "tl": return "fil"
+        case "jw": return "jv"
+        case "hmn": return "mww"
+        default: return code
+        }
+    }
+
+    public static func caiyunCode(for code: String) -> String {
+        switch code {
+        case "zh-Hans", "zh-Hant", "yue", "wyw": return "zh"
+        default: return code.components(separatedBy: "-").first?.lowercased() ?? "en"
+        }
+    }
+
+    public static func niutransCode(for code: String) -> String {
+        switch code {
+        case "zh-Hans", "wyw": return "zh"
+        case "zh-Hant": return "cht"
+        case "yue": return "yue"
+        case "jw": return "jv"
+        default: return code.components(separatedBy: "-").first?.lowercased() ?? "zh"
         }
     }
 

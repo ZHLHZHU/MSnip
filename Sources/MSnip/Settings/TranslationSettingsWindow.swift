@@ -67,8 +67,8 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var saveDirPathLabel: NSTextField!
     var screenPermRow: GeekDotLabel!; var axPermRow: GeekDotLabel!
     var screenPermBtn: GeekButton!; var axPermBtn: GeekButton!
-    let modeControls = GeneralModeControls()
-    let ocrLatex = OCRLatexSettingsControls()
+    var modeControls = GeneralModeControls()
+    var ocrLatex = OCRLatexSettingsControls()
 
     // 快捷键页控件（双子模式：全局热键 + 截图内按键）
     var shortcutSubMode: Int = 0

@@ -106,7 +106,7 @@ extension TextTranslateWindowController {
         root.addSubview(enginePill)
 
         compareBtn = OCRPillButton(title: "", symbol: "square.split.1x2", height: 22)
-        compareBtn.toolTip = L("多引擎并行对照：勾选 2–3 个已启用服务同屏对比结果")
+        compareBtn.toolTip = L("多引擎并行对照：勾选 2–%@ 个已启用服务同屏对比结果", CompareEngineSelection.maxParallelCount)
         compareBtn.setAccessibilityLabel(L("多引擎并行对照"))
         compareBtn.onClick = { [weak self] in
             guard let self else { return }
@@ -346,7 +346,8 @@ extension TextTranslateWindowController {
     func relayoutContent(autoAdjustHeight: Bool = false) {
         guard let win = window, let root = win.contentView else { return }
         let pad: CGFloat = 12
-        let topH: CGFloat = 32, rowH: CGFloat = 22, botH: CGFloat = 34, cardGap: CGFloat = 7
+        let isDenseParallel = resultCards.count >= 4
+        let topH: CGFloat = 32, rowH: CGFloat = 22, botH: CGFloat = 34, cardGap: CGFloat = isDenseParallel ? 5 : 7
         let axH: CGFloat = needsAccessibilityBanner ? (28 + 7) : 0
         let chromeH = topH + 1 + rowH + 7 + axH + botH
 
@@ -364,9 +365,15 @@ extension TextTranslateWindowController {
         let collapsedIndices = Set(resultCards.enumerated().compactMap { $0.element.isCollapsed ? $0.offset : nil })
 
         let screen = win.screen ?? NSScreen.main ?? NSScreen.screens.first
-        let maxWinH = isParallelMode
-            ? min(660, (screen?.visibleFrame.height ?? 820) * 0.78)
-            : min(580, (screen?.visibleFrame.height ?? 820) * 0.72)
+        let visibleH = screen?.visibleFrame.height ?? 860
+        let maxWinH: CGFloat
+        if isDenseParallel {
+            maxWinH = min(820, visibleH * 0.88)
+        } else if isParallelMode {
+            maxWinH = min(680, visibleH * 0.80)
+        } else {
+            maxWinH = min(580, visibleH * 0.72)
+        }
         let plan = TextTranslateAutoHeightPlan.compute(
             chromeHeight: chromeH,
             sourceContentHeight: srcTextH,
@@ -456,14 +463,16 @@ extension TextTranslateWindowController {
         let srcH: CGFloat
         let dictH: CGFloat
         let resAreaH: CGFloat
+        let srcMinH: CGFloat = isDenseParallel ? 66 : 72
         if !userManuallyResized {
-            srcH = min(plan.sourceCardHeight, max(72, netBodyH - (showDict ? 66 : 0) - 66))
-            dictH = showDict ? min(plan.dictionaryCardHeight, max(66, netBodyH - srcH - 66)) : 0
-            resAreaH = max(66, netBodyH - srcH - dictH)
+            srcH = min(plan.sourceCardHeight, max(srcMinH, netBodyH - (showDict ? 66 : 0) - 60))
+            dictH = showDict ? min(plan.dictionaryCardHeight, max(66, netBodyH - srcH - 60)) : 0
+            resAreaH = max(60, netBodyH - srcH - dictH)
         } else {
-            dictH = showDict ? min(112, max(66, round(netBodyH * 0.24))) : 0
-            srcH = max(72, round((netBodyH - dictH) * 0.38))
-            resAreaH = max(66, netBodyH - dictH - srcH)
+            dictH = showDict ? min(isDenseParallel ? 96 : 112, max(66, round(netBodyH * 0.22))) : 0
+            let srcShare: CGFloat = isDenseParallel ? 0.28 : 0.38
+            srcH = max(srcMinH, round((netBodyH - dictH) * srcShare))
+            resAreaH = max(60, netBodyH - dictH - srcH)
         }
 
         let cardHeaderH: CGFloat = 24

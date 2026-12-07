@@ -2,7 +2,8 @@ import CryptoKit
 import Foundation
 import MSnipCore
 
-/// 国内主流云翻译 API（腾讯云 TMT / 百度翻译 / 有道智云）纯原生 `CryptoKit` 签名适配器
+/// 国内外云翻译与免 Key 在线翻译（Google / 微软 Azure / 腾讯 TMT / 百度 / 有道 / 彩云 / 小牛 / DeepL / Webhook）统一适配器
+/// 全部 9 路通道共用单条 async 执行管线（同步构包 → 单次 URLSession 请求 → 同步解析），避免 9 份重复异步协程状态机膨胀包体。
 enum CloudAPITranslator {
     enum CloudError: LocalizedError {
         case badConfig(String)
@@ -16,6 +17,14 @@ enum CloudAPITranslator {
         }
     }
 
+    private struct PreparedRequest {
+        let request: URLRequest
+        let isOfficialDeepL: Bool
+        let webhookPath: String
+    }
+
+    private static let browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36"
+
     static func translateLines(
         lines: [String],
         source: TranslationSourceLang = .auto,
@@ -24,122 +33,252 @@ enum CloudAPITranslator {
     ) async throws -> [String] {
         guard !lines.isEmpty else { return [] }
         let resolved = TranslationTargetLang.resolve(source: source, target: target, sampleText: lines.joined(separator: "\n")).concreteTarget
+        let prep = try buildPreparedRequest(lines: lines, source: source, target: resolved, profile: profile)
+        let (data, resp) = try await URLSession.shared.data(for: prep.request)
+        return try parseResponse(data: data, resp: resp, kind: profile.kind, prep: prep, expected: lines)
+    }
+
+    // MARK: - 同步请求构造（零 async 状态机开销）
+
+    private static func buildPreparedRequest(
+        lines: [String],
+        source: TranslationSourceLang,
+        target: TranslationTargetLang,
+        profile: TranslationProviderProfile
+    ) throws -> PreparedRequest {
+        let ep = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let appId = profile.appIdOrSecretId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let joined = lines.joined(separator: "\n")
+
         switch profile.kind {
+        case .googleFree:
+            let rawURL = ep.isEmpty ? "https://translate.google.com/translate_a/single" : ep
+            guard let url = URL(string: rawURL) else { throw CloudError.badConfig(rawURL) }
+            var req = CloudRequestHelper.makeFormPostRequest(
+                url: url,
+                pairs: [("q", joined), ("sl", source.googleCode), ("tl", target.googleCode),
+                        ("dt", "t"), ("dj", "1"), ("ie", "UTF-8"), ("client", "gtx")],
+                timeout: 20
+            )
+            req.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            req.setValue(browserUA, forHTTPHeaderField: "User-Agent")
+            return PreparedRequest(request: req, isOfficialDeepL: false, webhookPath: "")
+
+        case .microsoft:
+            guard !key.isEmpty else { throw CloudError.badConfig(L("请填写微软 Azure Translator 密钥")) }
+            let base = ep.isEmpty ? "https://api.cognitive.microsofttranslator.com/translate" : ep
+            let sep = base.contains("?") ? "&" : "?"
+            let fromQ = source.microsoftCode.map { "&from=\(CloudRequestHelper.formEncode($0))" } ?? ""
+            let fullURL = "\(base)\(sep)api-version=3.0&to=\(CloudRequestHelper.formEncode(target.microsoftCode))\(fromQ)"
+            guard let url = URL(string: fullURL) else { throw CloudError.badConfig(base) }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.httpMethod = "POST"
+            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            req.setValue(key, forHTTPHeaderField: "Ocp-Apim-Subscription-Key")
+            let region = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !region.isEmpty { req.setValue(region, forHTTPHeaderField: "Ocp-Apim-Subscription-Region") }
+            req.httpBody = try JSONSerialization.data(withJSONObject: lines.map { ["Text": $0] })
+            return PreparedRequest(request: req, isOfficialDeepL: false, webhookPath: "")
+
         case .tencent:
-            return try await callTencentBatch(lines: lines, source: source, target: resolved, profile: profile)
+            guard !appId.isEmpty, !key.isEmpty else { throw CloudError.badConfig(L("请填写腾讯云 SecretId 与 SecretKey")) }
+            let customHost = URL(string: ep)?.host ?? ep
+            let host = (!customHost.isEmpty && !customHost.contains("/")) ? customHost : "tmt.tencentcloudapi.com"
+            let trimmedModel = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            let req = try CloudRequestHelper.makeTencentTC3Request(
+                host: host, service: "tmt", action: "TextTranslateBatch", version: "2018-03-21",
+                region: trimmedModel.isEmpty ? "ap-guangzhou" : trimmedModel,
+                secretID: appId, secretKey: key,
+                payload: ["Source": source.tencentCode, "Target": target.tencentCode, "ProjectId": 0, "SourceTextList": lines],
+                timeout: 20
+            )
+            return PreparedRequest(request: req, isOfficialDeepL: false, webhookPath: "")
+
         case .baidu:
-            return try await callBaidu(lines: lines, source: source, target: resolved, profile: profile)
+            guard !appId.isEmpty, !key.isEmpty else { throw CloudError.badConfig(L("请填写百度翻译 AppID 与密钥")) }
+            let salt = "\(Int.random(in: 100_000...999_999))"
+            let sign = CloudRequestHelper.md5Hex(appId + joined + salt + key)
+            let rawURL = ep.isEmpty ? "https://fanyi-api.baidu.com/api/trans/vip/translate" : ep
+            guard let url = URL(string: rawURL) else { throw CloudError.badConfig(rawURL) }
+            let req = CloudRequestHelper.makeFormPostRequest(
+                url: url,
+                pairs: [("q", joined), ("from", source.baiduCode), ("to", target.baiduCode), ("appid", appId), ("salt", salt), ("sign", sign)],
+                timeout: 20
+            )
+            return PreparedRequest(request: req, isOfficialDeepL: false, webhookPath: "")
+
         case .youdao:
-            let res = try await callYoudao(text: lines.joined(separator: "\n"), source: source, target: resolved, profile: profile)
-            return splitPreservingCount(res, expected: lines)
+            guard !appId.isEmpty, !key.isEmpty else { throw CloudError.badConfig(L("请填写有道智云应用 ID 与应用密钥")) }
+            let rawURL = ep.isEmpty ? "https://openapi.youdao.com/api" : ep
+            guard let url = URL(string: rawURL) else { throw CloudError.badConfig(rawURL) }
+            let req = CloudRequestHelper.makeYoudaoV3Request(
+                url: url, appKey: appId, appSecret: key, signSource: joined,
+                extraPairs: [("q", joined), ("from", source.youdaoCode), ("to", target.youdaoCode)],
+                timeout: 20
+            )
+            return PreparedRequest(request: req, isOfficialDeepL: false, webhookPath: "")
+
+        case .caiyun:
+            guard !key.isEmpty else { throw CloudError.badConfig(L("请填写彩云小译 Token")) }
+            let rawURL = ep.isEmpty ? "https://api.interpreter.caiyunai.com/v1/translator" : ep
+            guard let url = URL(string: rawURL) else { throw CloudError.badConfig(rawURL) }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("token \(key)", forHTTPHeaderField: "x-authorization")
+            req.httpBody = try JSONSerialization.data(withJSONObject: [
+                "source": lines, "trans_type": "\(source.caiyunCode)2\(target.caiyunCode)", "request_id": "msnip", "detect": true
+            ])
+            return PreparedRequest(request: req, isOfficialDeepL: false, webhookPath: "")
+
+        case .niutrans:
+            guard !key.isEmpty else { throw CloudError.badConfig(L("请填写小牛翻译 API Key")) }
+            let rawURL = ep.isEmpty ? "https://api.niutrans.com/NiuTransServer/translation" : ep
+            guard let url = URL(string: rawURL) else { throw CloudError.badConfig(rawURL) }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: [
+                "from": source.niutransCode, "to": target.niutransCode, "apikey": key, "src_text": joined
+            ])
+            return PreparedRequest(request: req, isOfficialDeepL: false, webhookPath: "")
+
         case .deepl:
-            return try await WebhookAndDeepLTranslator.callDeepLOrDeepLX(lines: lines, source: source, target: resolved, profile: profile)
+            let rawURL = ep.isEmpty ? (key.hasSuffix(":fx") ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate") : ep
+            guard let url = URL(string: rawURL) else { throw CloudError.badConfig(rawURL) }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let isOfficial = rawURL.lowercased().contains("deepl.com")
+            if isOfficial {
+                req.setValue("DeepL-Auth-Key \(key)", forHTTPHeaderField: "Authorization")
+                var body: [String: Any] = ["text": lines, "target_lang": target.deeplCode]
+                if let srcCode = source.deeplSourceCode { body["source_lang"] = srcCode }
+                req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            } else {
+                if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+                let dlxTarget = target.deeplCode.hasPrefix("ZH") ? "ZH" : target.deeplCode
+                req.httpBody = try JSONSerialization.data(withJSONObject: [
+                    "text": joined, "source_lang": source.deeplXSourceCode, "target_lang": dlxTarget
+                ])
+            }
+            return PreparedRequest(request: req, isOfficialDeepL: isOfficial, webhookPath: "")
+
         case .customWebhook:
-            let res = try await WebhookAndDeepLTranslator.callCustomWebhook(text: lines.joined(separator: "\n"), source: source, target: resolved, profile: profile)
-            return splitPreservingCount(res, expected: lines)
+            guard let url = URL(string: ep) else { throw CloudError.badConfig(profile.endpoint) }
+            var req = URLRequest(url: url, timeoutInterval: 25)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+            LLMTranslator.applyCustomHeaders(profile.customHeadersJSON, to: &req)
+            let bodyStr = profile.customBodyTemplate
+                .replacingOccurrences(of: "{{text}}", with: jsonEscape(joined))
+                .replacingOccurrences(of: "{{to}}", with: target.tencentCode)
+                .replacingOccurrences(of: "{{from}}", with: source.tencentCode)
+            req.httpBody = Data(bodyStr.utf8)
+            return PreparedRequest(request: req, isOfficialDeepL: false, webhookPath: profile.customResponsePath.trimmingCharacters(in: .whitespacesAndNewlines))
+
         default:
             throw CloudError.badConfig(profile.kind.displayName)
         }
     }
 
-    // MARK: - 腾讯云机器翻译 TMT (TC3-HMAC-SHA256 V3 原生签名，支持批量列表)
+    // MARK: - 同步响应解析
 
-    private static func callTencentBatch(
-        lines: [String],
-        source: TranslationSourceLang,
-        target: TranslationTargetLang,
-        profile: TranslationProviderProfile
-    ) async throws -> [String] {
-        let req = try buildTencentRequest(lines: lines, source: source, target: target, profile: profile)
-        let root = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("响应解析失败"), makeError: CloudError.apiError)
-        guard let resp = root["Response"] as? [String: Any] else { throw CloudError.apiError(L("响应解析失败")) }
-        if let err = resp["Error"] as? [String: Any], let msg = err["Message"] as? String { throw CloudError.apiError(msg) }
-        if let list = resp["TargetTextList"] as? [String], !list.isEmpty { return list }
-        throw CloudError.apiError(L("未返回译文列表"))
-    }
-
-    private static func buildTencentRequest(lines: [String], source: TranslationSourceLang, target: TranslationTargetLang, profile: TranslationProviderProfile) throws -> URLRequest {
-        let secretId = profile.appIdOrSecretId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let secretKey = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !secretId.isEmpty, !secretKey.isEmpty else { throw CloudError.badConfig(L("请填写腾讯云 SecretId 与 SecretKey")) }
-        let trimmedEp = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let customHost = URL(string: trimmedEp)?.host ?? trimmedEp
-        let host = (!customHost.isEmpty && !customHost.contains("/")) ? customHost : "tmt.tencentcloudapi.com"
-        let trimmedModel = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let region = trimmedModel.isEmpty ? "ap-guangzhou" : trimmedModel
-        return try CloudRequestHelper.makeTencentTC3Request(
-            host: host, service: "tmt", action: "TextTranslateBatch", version: "2018-03-21",
-            region: region, secretID: secretId, secretKey: secretKey,
-            payload: ["Source": source.tencentCode, "Target": target.tencentCode, "ProjectId": 0, "SourceTextList": lines],
-            timeout: 20
-        )
-    }
-
-    // MARK: - 百度翻译开放平台 (MD5 签名，原生支持 `\n` 多行对应返回)
-
-    private static func callBaidu(
-        lines: [String],
-        source: TranslationSourceLang,
-        target: TranslationTargetLang,
-        profile: TranslationProviderProfile
-    ) async throws -> [String] {
-        let req = try buildBaiduRequest(lines: lines, source: source, target: target, profile: profile)
-        let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("百度响应格式异常"), makeError: CloudError.apiError)
-        if let errCode = obj["error_code"] as? String {
-            throw CloudError.apiError("\(errCode): \((obj["error_msg"] as? String) ?? errCode)")
+    private static func parseResponse(
+        data: Data,
+        resp: URLResponse,
+        kind: TranslationProviderKind,
+        prep: PreparedRequest,
+        expected: [String]
+    ) throws -> [String] {
+        if let http = resp as? HTTPURLResponse {
+            if kind == .googleFree && (http.statusCode == 429 || http.url?.path.hasPrefix("/sorry/") == true) {
+                throw CloudError.apiError(L("Google 翻译当前网络受限，可更换代理或切换其他引擎"))
+            }
+            if !(200...299).contains(http.statusCode) {
+                throw CloudError.apiError("HTTP \(http.statusCode)")
+            }
         }
-        if let arr = obj["trans_result"] as? [[String: Any]] {
-            let dsts = arr.compactMap { $0["dst"] as? String }
-            if dsts.count == lines.count { return dsts }
-            if !dsts.isEmpty { return splitPreservingCount(dsts.joined(separator: "\n"), expected: lines) }
+        let json = try? JSONSerialization.jsonObject(with: data)
+        let obj = json as? [String: Any]
+
+        switch kind {
+        case .googleFree:
+            guard let sentences = obj?["sentences"] as? [[String: Any]] else { throw CloudError.apiError(L("Google 翻译响应解析失败")) }
+            let joined = sentences.compactMap { $0["trans"] as? String }.joined()
+            guard !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CloudError.apiError(L("未获取到 Google 翻译结果")) }
+            return splitPreservingCount(joined, expected: expected)
+
+        case .microsoft:
+            guard let arr = json as? [[String: Any]] else { throw CloudError.apiError(L("微软翻译响应解析失败")) }
+            let out = arr.compactMap { ($0["translations"] as? [[String: Any]])?.first?["text"] as? String }
+            if out.count == expected.count { return out }
+            guard !out.isEmpty else { throw CloudError.apiError(L("未获取到微软翻译结果")) }
+            return splitPreservingCount(out.joined(separator: "\n"), expected: expected)
+
+        case .tencent:
+            guard let respObj = obj?["Response"] as? [String: Any] else { throw CloudError.apiError(L("响应解析失败")) }
+            if let err = respObj["Error"] as? [String: Any], let msg = err["Message"] as? String { throw CloudError.apiError(msg) }
+            if let list = respObj["TargetTextList"] as? [String], !list.isEmpty { return list }
+            throw CloudError.apiError(L("未返回译文列表"))
+
+        case .baidu:
+            guard let obj else { throw CloudError.apiError(L("百度响应格式异常")) }
+            if let errCode = obj["error_code"] as? String { throw CloudError.apiError("\(errCode): \((obj["error_msg"] as? String) ?? errCode)") }
+            if let arr = obj["trans_result"] as? [[String: Any]] {
+                let dsts = arr.compactMap { $0["dst"] as? String }
+                if dsts.count == expected.count { return dsts }
+                if !dsts.isEmpty { return splitPreservingCount(dsts.joined(separator: "\n"), expected: expected) }
+            }
+            throw CloudError.apiError(L("未获取到百度翻译结果"))
+
+        case .youdao:
+            guard let obj else { throw CloudError.apiError(L("有道响应解析失败")) }
+            if let code = obj["errorCode"] as? String, code != "0" { throw CloudError.apiError("errorCode \(code)") }
+            if let trans = obj["translation"] as? [String], !trans.isEmpty {
+                return splitPreservingCount(trans.joined(separator: "\n"), expected: expected)
+            }
+            throw CloudError.apiError(L("有道未返回译文"))
+
+        case .caiyun:
+            guard let obj else { throw CloudError.apiError(L("彩云小译响应解析失败")) }
+            if let list = obj["target"] as? [String], !list.isEmpty {
+                return list.count == expected.count ? list : splitPreservingCount(list.joined(separator: "\n"), expected: expected)
+            }
+            if let msg = obj["message"] as? String, !msg.isEmpty { throw CloudError.apiError(msg) }
+            throw CloudError.apiError(L("未获取到彩云小译结果"))
+
+        case .niutrans:
+            guard let obj else { throw CloudError.apiError(L("小牛翻译响应解析失败")) }
+            if let tgt = obj["tgt_text"] as? String, !tgt.isEmpty { return splitPreservingCount(tgt, expected: expected) }
+            if let msg = obj["error_msg"] as? String, !msg.isEmpty { throw CloudError.apiError(msg) }
+            throw CloudError.apiError(L("未获取到小牛翻译结果"))
+
+        case .deepl:
+            if prep.isOfficialDeepL {
+                if let arr = obj?["translations"] as? [[String: Any]] { return arr.compactMap { $0["text"] as? String } }
+                throw CloudError.apiError(L("DeepL 响应无 translations 字段"))
+            }
+            if let txt = obj?["data"] as? String, !txt.isEmpty { return splitPreservingCount(txt, expected: expected) }
+            throw CloudError.apiError(L("DeepLX 响应未包含 data 译文"))
+
+        case .customWebhook:
+            if let json {
+                if let extracted = TranslationSettingsConfig.extractJSONPath(json, path: prep.webhookPath), !extracted.isEmpty {
+                    return splitPreservingCount(extracted, expected: expected)
+                }
+                throw CloudError.apiError(L("未能按路径「%@」提取译文", prep.webhookPath))
+            }
+            if prep.webhookPath.isEmpty, let rawStr = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !rawStr.isEmpty {
+                return splitPreservingCount(rawStr, expected: expected)
+            }
+            throw CloudError.apiError(L("响应非有效 JSON 或未能按路径「%@」提取译文", prep.webhookPath))
+
+        default:
+            throw CloudError.badConfig(kind.displayName)
         }
-        throw CloudError.apiError(L("未获取到百度翻译结果"))
-    }
-
-    private static func buildBaiduRequest(lines: [String], source: TranslationSourceLang, target: TranslationTargetLang, profile: TranslationProviderProfile) throws -> URLRequest {
-        let appid = profile.appIdOrSecretId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let secret = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !appid.isEmpty, !secret.isEmpty else { throw CloudError.badConfig(L("请填写百度翻译 AppID 与密钥")) }
-        let q = lines.joined(separator: "\n")
-        let salt = "\(Int.random(in: 100_000...999_999))"
-        let sign = CloudRequestHelper.md5Hex(appid + q + salt + secret)
-        let trimmedEp = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ep = trimmedEp.isEmpty ? "https://fanyi-api.baidu.com/api/trans/vip/translate" : trimmedEp
-        guard let url = URL(string: ep) else { throw CloudError.badConfig(ep) }
-        return CloudRequestHelper.makeFormPostRequest(
-            url: url,
-            pairs: [("q", q), ("from", source.baiduCode), ("to", target.baiduCode), ("appid", appid), ("salt", salt), ("sign", sign)],
-            timeout: 20
-        )
-    }
-
-    // MARK: - 有道智云文本翻译 V3 (SHA256 截断签名)
-
-    private static func callYoudao(
-        text: String,
-        source: TranslationSourceLang,
-        target: TranslationTargetLang,
-        profile: TranslationProviderProfile
-    ) async throws -> String {
-        let req = try buildYoudaoRequest(text: text, source: source, target: target, profile: profile)
-        let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("有道响应解析失败"), makeError: CloudError.apiError)
-        if let code = obj["errorCode"] as? String, code != "0" { throw CloudError.apiError("errorCode \(code)") }
-        if let trans = obj["translation"] as? [String], !trans.isEmpty { return trans.joined(separator: "\n") }
-        throw CloudError.apiError(L("有道未返回译文"))
-    }
-
-    private static func buildYoudaoRequest(text: String, source: TranslationSourceLang, target: TranslationTargetLang, profile: TranslationProviderProfile) throws -> URLRequest {
-        let appKey = profile.appIdOrSecretId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let appSecret = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !appKey.isEmpty, !appSecret.isEmpty else { throw CloudError.badConfig(L("请填写有道智云应用 ID 与应用密钥")) }
-        let trimmedEp = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ep = trimmedEp.isEmpty ? "https://openapi.youdao.com/api" : trimmedEp
-        guard let url = URL(string: ep) else { throw CloudError.badConfig(ep) }
-        return CloudRequestHelper.makeYoudaoV3Request(
-            url: url, appKey: appKey, appSecret: appSecret, signSource: text,
-            extraPairs: [("q", text), ("from", source.youdaoCode), ("to", target.youdaoCode)],
-            timeout: 20
-        )
     }
 
     static func splitPreservingCount(_ text: String, expected: [String]) -> [String] {
@@ -150,6 +289,12 @@ enum CloudAPITranslator {
         var out = expected
         for i in 0..<min(out.count, parts.count) { out[i] = parts[i] }
         return out
+    }
+
+    private static func jsonEscape(_ s: String) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: [s]),
+              let raw = String(data: data, encoding: .utf8), raw.count >= 4 else { return s }
+        return String(raw.dropFirst(2).dropLast(2))
     }
 }
 
@@ -253,101 +398,5 @@ enum CloudRequestHelper {
             throw makeError(invalidJSONMessage)
         }
         return obj
-    }
-}
-
-// MARK: - Webhook 与 DeepL 翻译适配器
-
-/// DeepL 官方 API / DeepLX 自建免 Key 接口与自定义通用 JSON 模版请求适配器
-private enum WebhookAndDeepLTranslator {
-    static func callDeepLOrDeepLX(
-        lines: [String],
-        source: TranslationSourceLang,
-        target: TranslationTargetLang,
-        profile: TranslationProviderProfile
-    ) async throws -> [String] {
-        let (req, isOfficial) = try buildDeepLRequest(lines: lines, source: source, target: target, profile: profile)
-        let data = try await CloudRequestHelper.fetchData(req, makeError: CloudAPITranslator.CloudError.apiError)
-        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
-        if isOfficial {
-            if let arr = obj?["translations"] as? [[String: Any]] { return arr.compactMap { $0["text"] as? String } }
-            throw CloudAPITranslator.CloudError.apiError(L("DeepL 响应无 translations 字段"))
-        }
-        if let txt = obj?["data"] as? String, !txt.isEmpty {
-            return CloudAPITranslator.splitPreservingCount(txt, expected: lines)
-        }
-        throw CloudAPITranslator.CloudError.apiError(L("DeepLX 响应未包含 data 译文"))
-    }
-
-    private static func buildDeepLRequest(
-        lines: [String], source: TranslationSourceLang, target: TranslationTargetLang, profile: TranslationProviderProfile
-    ) throws -> (URLRequest, Bool) {
-        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        var ep = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        if ep.isEmpty {
-            ep = key.hasSuffix(":fx") ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate"
-        }
-        guard let url = URL(string: ep) else { throw CloudAPITranslator.CloudError.badConfig(ep) }
-        var req = URLRequest(url: url, timeoutInterval: 20)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let isOfficial = ep.lowercased().contains("deepl.com")
-        if isOfficial {
-            req.setValue("DeepL-Auth-Key \(key)", forHTTPHeaderField: "Authorization")
-            var body: [String: Any] = ["text": lines, "target_lang": target.deeplCode]
-            if let srcCode = source.deeplSourceCode { body["source_lang"] = srcCode }
-            req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        } else {
-            if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-            let dlxTarget = target.deeplCode.hasPrefix("ZH") ? "ZH" : target.deeplCode
-            req.httpBody = try JSONSerialization.data(withJSONObject: [
-                "text": lines.joined(separator: "\n"), "source_lang": source.deeplXSourceCode, "target_lang": dlxTarget
-            ])
-        }
-        return (req, isOfficial)
-    }
-
-    static func callCustomWebhook(
-        text: String,
-        source: TranslationSourceLang,
-        target: TranslationTargetLang,
-        profile: TranslationProviderProfile
-    ) async throws -> String {
-        let (req, path) = try buildWebhookRequest(text: text, source: source, target: target, profile: profile)
-        let data = try await CloudRequestHelper.fetchData(req, makeError: CloudAPITranslator.CloudError.apiError)
-        if let json = try? JSONSerialization.jsonObject(with: data) {
-            if let extracted = TranslationSettingsConfig.extractJSONPath(json, path: path), !extracted.isEmpty { return extracted }
-            throw CloudAPITranslator.CloudError.apiError(L("未能按路径「%@」提取译文", path))
-        }
-        if path.isEmpty, let rawStr = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !rawStr.isEmpty {
-            return rawStr
-        }
-        throw CloudAPITranslator.CloudError.apiError(L("响应非有效 JSON 或未能按路径「%@」提取译文", path))
-    }
-
-    private static func buildWebhookRequest(
-        text: String, source: TranslationSourceLang, target: TranslationTargetLang, profile: TranslationProviderProfile
-    ) throws -> (URLRequest, String) {
-        guard let url = URL(string: profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            throw CloudAPITranslator.CloudError.badConfig(profile.endpoint)
-        }
-        var req = URLRequest(url: url, timeoutInterval: 25)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let cleanKey = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanKey.isEmpty { req.setValue("Bearer \(cleanKey)", forHTTPHeaderField: "Authorization") }
-        LLMTranslator.applyCustomHeaders(profile.customHeadersJSON, to: &req)
-        let bodyStr = profile.customBodyTemplate
-            .replacingOccurrences(of: "{{text}}", with: jsonEscape(text))
-            .replacingOccurrences(of: "{{to}}", with: target.tencentCode)
-            .replacingOccurrences(of: "{{from}}", with: source.tencentCode)
-        req.httpBody = Data(bodyStr.utf8)
-        return (req, profile.customResponsePath.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-
-    private static func jsonEscape(_ s: String) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: [s]),
-              let raw = String(data: data, encoding: .utf8), raw.count >= 4 else { return s }
-        return String(raw.dropFirst(2).dropLast(2))
     }
 }

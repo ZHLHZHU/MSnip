@@ -106,6 +106,10 @@ extension AppController {
             title: L("划词 / 文本翻译"), symbol: "text.bubble", action: #selector(startTextTranslate), slot: .textTranslate,
             toolTip: L("在任意应用中选中文字按快捷键直接划词翻译；未选中文字时弹出输入翻译小窗")
         )
+        addHotKeyItem(
+            title: L("翻译并原地替换"), symbol: "arrow.left.arrow.right.square", action: #selector(startTranslateReplace), slot: .translateReplace,
+            toolTip: L("在可编辑输入框中选中文字或停留光标，直接原地翻译替换为译文")
+        )
         addHotKeyItem(title: L("公式识别（LaTeX）"), symbol: "function", action: #selector(startQuickLatex(_:)), slot: .latex)
 
         menu.addItem(.separator())

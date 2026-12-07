@@ -100,7 +100,7 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
 
         var listTopY: CGFloat = 56
         if isAdd {
-            let seg = GeekSegmentControl(items: [L("全部服务"), L("LLM 大模型 (21)"), L("云翻译 & 离线")], selectedIndex: 0)
+            let seg = GeekSegmentControl(items: [L("全部服务"), L("LLM 大模型 (%@)", LLMQuickPreset.allCases.count), L("云翻译 & 离线")], selectedIndex: 0)
             seg.frame = NSRect(x: 12, y: 54, width: W - 24, height: 30)
             seg.onSelect = { [weak self] idx in
                 self?.filterIndex = idx
@@ -211,9 +211,13 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
         if case .addService = mode {
             let nativeAndCloud: [(String, String, TranslationProviderKind, String, String, NSColor)] = [
                 (L("Apple 离线翻译（免费）"), L("macOS 系统内置神经网络 · 无需 Key · 断网可用"), .appleNative, "apple.logo", L("免费离线"), GeekTheme.emerald),
+                (L("Google 翻译（免 Key）"), L("覆盖 112 种语种 · 无需 API 密钥直连，支持自定义镜像"), .googleFree, "globe", L("免 Key"), GeekTheme.emerald),
+                (L("微软 Azure 翻译"), L("每月 200 万字符免费额度 · 填入 Azure 密钥与可选区域"), .microsoft, "cloud", L("云翻译"), GeekTheme.inkSecondary),
                 (L("腾讯云翻译"), L("每月 500 万字符免费额度 · 填入 SecretId / SecretKey"), .tencent, "cloud", L("云翻译"), GeekTheme.inkSecondary),
                 (L("百度翻译开放平台"), L("每月百万字符免费额度 · 填入 AppID / 密钥"), .baidu, "cloud", L("云翻译"), GeekTheme.inkSecondary),
                 (L("有道智云翻译"), L("有道神经网络翻译 · 填入应用 ID / 应用密钥"), .youdao, "cloud", L("云翻译"), GeekTheme.inkSecondary),
+                (L("彩云小译"), L("中英日互译自然流畅 · 仅需填入彩云 Token"), .caiyun, "cloud", L("云翻译"), GeekTheme.inkSecondary),
+                (L("小牛翻译 NiuTrans"), L("支持 400+ 语种且含免费额度 · 仅需填入 API Key"), .niutrans, "cloud", L("云翻译"), GeekTheme.inkSecondary),
                 (L("DeepL / 自建 DeepLX"), L("支持官方 Auth Key 与本机免密钥 DeepLX 服务"), .deepl, "globe", L("云 / 自建"), GeekTheme.inkSecondary),
                 (L("自定义 HTTP JSON 接口"), L("开发者自由定制 URL、请求体模版与 JSON 提取路径"), .customWebhook, "wrench.and.screwdriver", "Webhook", GeekTheme.amber)
             ]

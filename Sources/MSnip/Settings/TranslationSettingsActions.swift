@@ -51,6 +51,8 @@ extension TranslationSettingsWindow {
     private func makeSubtitle(for p: TranslationProviderProfile) -> String {
         switch p.kind {
         case .appleNative: return L("macOS 内置神经网络 · 免费离线")
+        case .googleFree:  return L("Google 翻译 · 免密钥直连")
+        case .microsoft:   return L("微软 Azure 翻译 · 填入订阅密钥即用")
         case .openAICompatible, .openAIResponses, .anthropicCompatible, .geminiNative:
             let m = p.model.trimmingCharacters(in: .whitespacesAndNewlines)
             let tag = m.isEmpty ? L("默认模型") : L("模型 %@", m)
@@ -58,6 +60,8 @@ extension TranslationSettingsWindow {
         case .tencent: return L("腾讯云机器翻译 · 填入 SecretId / SecretKey")
         case .baidu: return L("百度翻译开放平台 · 填入 AppID / 密钥")
         case .youdao: return L("有道智云 · 填入应用 ID / 应用密钥")
+        case .caiyun: return L("彩云小译 · 填入 Token 即用")
+        case .niutrans: return L("小牛翻译 · 填入 API Key 即用")
         case .deepl: return p.isLocalNoKeyEndpoint ? L("自建 DeepLX · 无需 Auth Key") : L("DeepL 官方 · 仅需填入 Auth Key")
         case .customWebhook: return L("自定义 HTTP JSON 接口")
         }
@@ -122,11 +126,11 @@ extension TranslationSettingsWindow {
 
         // 大模型统一表单：请求协议 + 快捷模版 + 接口地址 + API 密钥 + 模型名称(+拉取) 一屏直出
         let primaryNeedsAppId = (kind == .tencent || kind == .baidu || kind == .youdao)
-        let primaryNeedsKey = !isNative && !(kind == .deepl && p.isLocalNoKeyEndpoint)
+        let primaryNeedsKey = !isNative && kind != .googleFree && !(kind == .deepl && p.isLocalNoKeyEndpoint)
         let primaryNeedsModel = isLLMKind
         let primaryNeedsEndpoint = isLLMKind || isCustom || (kind == .deepl && p.isLocalNoKeyEndpoint)
 
-        let supportsModel = isLLMKind || (kind == .tencent)
+        let supportsModel = isLLMKind || (kind == .tencent) || (kind == .microsoft)
         let supportsExtra = isLLMKind || isCustom
 
         llmProtocolRow.isHidden = !isLLMKind
@@ -209,6 +213,12 @@ extension TranslationSettingsWindow {
             extraField1.stringValue = p.systemPrompt
             extraLabel2.stringValue = L("请求头"); extraField2.setGeekPlaceholder(L("可选 JSON，如 {\"X-Key\":\"val\"}"))
             extraField2.stringValue = p.customHeadersJSON
+        case .googleFree:
+            endpointLabel.stringValue = L("接口地址"); endpointField.setGeekPlaceholder(L("默认 Google 翻译地址（可填镜像）"))
+        case .microsoft:
+            apiKeyLabel.stringValue = L("Azure 密钥")
+            endpointLabel.stringValue = L("接口地址"); endpointField.setGeekPlaceholder(L("默认微软官方翻译地址"))
+            modelLabel.stringValue = L("区域"); modelField.setGeekPlaceholder(L("可选（如 eastasia / global）"))
         case .tencent:
             appIdLabel.stringValue = "SecretId"; appIdField.setGeekPlaceholder(L("填入腾讯云 SecretId"))
             apiKeyLabel.stringValue = "SecretKey"; endpointLabel.stringValue = L("请求域名"); endpointField.setGeekPlaceholder(L("默认 tmt.tencentcloudapi.com"))
@@ -219,6 +229,10 @@ extension TranslationSettingsWindow {
         case .youdao:
             appIdLabel.stringValue = L("应用 ID"); appIdField.setGeekPlaceholder(L("填入有道应用 ID"))
             apiKeyLabel.stringValue = L("应用密钥"); endpointLabel.stringValue = L("接口地址"); endpointField.setGeekPlaceholder(L("默认有道智云文本翻译 API"))
+        case .caiyun:
+            apiKeyLabel.stringValue = "Token"; endpointLabel.stringValue = L("接口地址"); endpointField.setGeekPlaceholder(L("默认彩云小译 API"))
+        case .niutrans:
+            apiKeyLabel.stringValue = "API Key"; endpointLabel.stringValue = L("接口地址"); endpointField.setGeekPlaceholder(L("默认小牛翻译 API"))
         case .deepl:
             endpointLabel.stringValue = L("接口地址"); endpointField.setGeekPlaceholder(L("默认 DeepL 官方或自建 DeepLX 地址")); apiKeyLabel.stringValue = "Auth Key"
         case .customWebhook:

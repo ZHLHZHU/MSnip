@@ -78,7 +78,9 @@ enum LatexRecognitionService {
                 return await offlineFallback(image: image, t0: t0, notice: L("尚未填写 SimpleTex Token，已自动使用本地离线基础识别（点击「设置」填入免费 Token）"))
             }
             guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 1600, maxBytes: 2_800_000) else { throw LatexError.imageEncodeFailed }
-            let raw = try await callSimpleTex(payload: imgPayload, token: token)
+            let req = try buildSimpleTexRequest(payload: imgPayload, token: token)
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let raw = try parseSimpleTexResponse(data: data, resp: resp)
             return try makeOutcome(raw: raw, provider: "SimpleTex", t0: t0)
 
         case .mathpix:
@@ -88,7 +90,9 @@ enum LatexRecognitionService {
                 return await offlineFallback(image: image, t0: t0, notice: L("尚未填写 Mathpix App ID / Key，已自动使用本地离线基础识别"))
             }
             guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 1600, maxBytes: 2_800_000) else { throw LatexError.imageEncodeFailed }
-            let raw = try await callMathpix(payload: imgPayload, appID: appID, appKey: appKey)
+            let req = try buildMathpixRequest(payload: imgPayload, appID: appID, appKey: appKey)
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let raw = try parseMathpixResponse(data: data, resp: resp)
             return try makeOutcome(raw: raw, provider: "Mathpix", t0: t0)
 
         case .autoVisionLLM:
@@ -132,9 +136,9 @@ enum LatexRecognitionService {
         return LatexRecognitionOutcome(rawLatex: latex, providerName: L("Apple Vision 离线基础"), elapsedMs: ms, usedOfflineFallback: true, notice: notice)
     }
 
-    // MARK: - SimpleTex & Mathpix Dedicated Formula APIs
+    // MARK: - SimpleTex & Mathpix Dedicated Formula APIs（同步构包/解析，避免重复异步协程状态机）
 
-    private static func callSimpleTex(payload: EncodedUploadImage, token: String) async throws -> String {
+    private static func buildSimpleTexRequest(payload: EncodedUploadImage, token: String) throws -> URLRequest {
         guard let url = URL(string: "https://server.simpletex.cn/api/latex_ocr") else {
             throw LatexError.invalidEndpoint("SimpleTex")
         }
@@ -143,26 +147,23 @@ enum LatexRecognitionService {
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"formula.\(payload.fileExtension)\"\r\nContent-Type: \(payload.mimeType)\r\n\r\n".utf8))
         body.append(payload.data)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.httpMethod = "POST"
         req.setValue(token, forHTTPHeaderField: "token")
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         req.httpBody = body
+        return req
+    }
 
-        let (data, resp) = try await URLSession.shared.data(for: req)
+    private static func parseSimpleTexResponse(data: Data, resp: URLResponse) throws -> String {
         try validateHTTP(resp, data: data)
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw LatexError.emptyResult
-        }
-        if let res = obj["res"] as? [String: Any], let latex = res["latex"] as? String, !latex.isEmpty {
-            return latex
-        }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw LatexError.emptyResult }
+        if let res = obj["res"] as? [String: Any], let latex = res["latex"] as? String, !latex.isEmpty { return latex }
         let errMsg = (obj["err_info"] as? [String: Any])?["err_msg"] as? String ?? (obj["msg"] as? String ?? L("SimpleTex 识别返回为空"))
         throw LatexError.httpError(200, errMsg)
     }
 
-    private static func callMathpix(payload: EncodedUploadImage, appID: String, appKey: String) async throws -> String {
+    private static func buildMathpixRequest(payload: EncodedUploadImage, appID: String, appKey: String) throws -> URLRequest {
         guard let url = URL(string: "https://api.mathpix.com/v3/text") else {
             throw LatexError.invalidEndpoint("Mathpix")
         }
@@ -176,15 +177,15 @@ enum LatexRecognitionService {
             "formats": ["latex_styled", "text"]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        return req
+    }
+
+    private static func parseMathpixResponse(data: Data, resp: URLResponse) throws -> String {
         try validateHTTP(resp, data: data)
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw LatexError.emptyResult
-        }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw LatexError.emptyResult }
         if let styled = obj["latex_styled"] as? String, !styled.isEmpty { return styled }
         if let txt = obj["text"] as? String, !txt.isEmpty { return txt }
-        let err = obj["error"] as? String ?? L("Mathpix 未返回公式")
-        throw LatexError.httpError(200, err)
+        throw LatexError.httpError(200, obj["error"] as? String ?? L("Mathpix 未返回公式"))
     }
 
     private static func validateHTTP(_ resp: URLResponse, data: Data) throws {

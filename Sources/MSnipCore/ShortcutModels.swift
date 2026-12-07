@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 import Foundation
 
-/// 全局可配置的 13 项系统级热键动作（默认已绑定动作排在前面形成 F1–F10 / ⌃1–⌃0 连续序列，其余可选动作置于底部）
+/// 全局可配置的 14 项系统级热键动作（默认已绑定动作排在前面形成 F1–F10 / ⌃1–⌃0 连续序列，其余动作置于底部）
 public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
     case capture           = "capture"
     case pin               = "pin"
@@ -17,6 +17,7 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
     case latex             = "latex"
     case togglePins        = "togglePins"
     case repeatCapture     = "repeatCapture"
+    case translateReplace  = "translateReplace"
 
     public var title: String {
         switch self {
@@ -25,6 +26,7 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
         case .ocr:               return L("快捷识字 (OCR)")
         case .translate:         return L("截图翻译")
         case .textTranslate:     return L("文本翻译")
+        case .translateReplace:  return L("翻译并原地替换")
         case .longShot:          return L("滚动长截图")
         case .record:            return L("区域录屏 (GIF/MP4)")
         case .delayedCapture:    return L("延时截图")
@@ -43,6 +45,7 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
         case .ocr:               return L("框选屏幕任意区域后立即识字（自动 / 静默直拷 / 双栏面板）")
         case .translate:         return L("框选屏幕任意区域后立即原位替换译文")
         case .textTranslate:     return L("划词直接翻译选中文字，未选中时弹出输入翻译小窗")
+        case .translateReplace:  return L("在可编辑输入框中选中文字或直接按快捷键，无弹窗原地翻译替换为译文")
         case .longShot:          return L("框选可滚动区域后直接开始长图自动拼接")
         case .record:            return L("直接进入 GIF / MP4 选区录屏准备状态")
         case .delayedCapture:    return L("按设定的默认秒数启动悬浮倒计时，适合捕获菜单与悬停态")
@@ -61,6 +64,7 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
         case .ocr:               return "text.viewfinder"
         case .translate:         return "character.bubble"
         case .textTranslate:     return "text.bubble"
+        case .translateReplace:  return "arrow.left.arrow.right.square"
         case .longShot:          return "scissors"
         case .record:            return "video"
         case .delayedCapture:    return "timer"
@@ -78,7 +82,7 @@ extension GlobalHotKeyAction {
     public var group: GlobalHotKeyActionGroup {
         switch self {
         case .capture, .fullScreenCapture, .longShot, .delayedCapture, .repeatCapture, .record: return .captureAndRecord
-        case .ocr, .translate, .textTranslate, .latex: return .recognizeAndTranslate
+        case .ocr, .translate, .textTranslate, .translateReplace, .latex: return .recognizeAndTranslate
         case .pin, .toggleShelf, .togglePins: return .pinsAndOrganize
         }
     }
@@ -102,7 +106,7 @@ public enum GlobalHotKeyActionGroup: Int, CaseIterable, Sendable {
     public var actions: [GlobalHotKeyAction] {
         switch self {
         case .captureAndRecord:      return [.capture, .fullScreenCapture, .longShot, .delayedCapture, .repeatCapture, .record]
-        case .recognizeAndTranslate: return [.ocr, .translate, .textTranslate, .latex]
+        case .recognizeAndTranslate: return [.ocr, .translate, .textTranslate, .translateReplace, .latex]
         case .pinsAndOrganize:       return [.pin, .toggleShelf, .togglePins]
         }
     }
@@ -160,12 +164,14 @@ public enum HotKeyPreset: String, CaseIterable, Codable, Sendable {
     public func defaultCombo(for action: GlobalHotKeyAction) -> KeyCombo? {
         let opt = UInt32(optionKey)
         let ctrl = UInt32(controlKey)
+        let sh = UInt32(shiftKey)
         let cc = UInt32(controlKey | cmdKey)
         switch (self, action) {
         case (.optASD, .capture):           return KeyCombo(keyCode: UInt32(kVK_ANSI_A), carbonModifiers: opt)
         case (.optASD, .pin):               return KeyCombo(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: opt)
         case (.optASD, .fullScreenCapture): return KeyCombo(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: opt)
         case (.optASD, .textTranslate):     return KeyCombo(keyCode: UInt32(kVK_ANSI_X), carbonModifiers: opt)
+        case (.optASD, .translateReplace):  return KeyCombo(keyCode: UInt32(kVK_ANSI_X), carbonModifiers: opt | sh)
         case (.optASD, .translate):         return KeyCombo(keyCode: UInt32(kVK_ANSI_D), carbonModifiers: opt)
         case (.optASD, .ocr):               return KeyCombo(keyCode: UInt32(kVK_ANSI_E), carbonModifiers: opt)
         case (.optASD, .record):            return KeyCombo(keyCode: UInt32(kVK_ANSI_R), carbonModifiers: opt)
@@ -177,6 +183,7 @@ public enum HotKeyPreset: String, CaseIterable, Codable, Sendable {
         case (.ctrl123, .pin):               return KeyCombo(keyCode: UInt32(kVK_ANSI_2), carbonModifiers: ctrl)
         case (.ctrl123, .fullScreenCapture): return KeyCombo(keyCode: UInt32(kVK_ANSI_3), carbonModifiers: ctrl)
         case (.ctrl123, .textTranslate):     return KeyCombo(keyCode: UInt32(kVK_ANSI_4), carbonModifiers: ctrl)
+        case (.ctrl123, .translateReplace):  return KeyCombo(keyCode: UInt32(kVK_ANSI_4), carbonModifiers: ctrl | sh)
         case (.ctrl123, .translate):         return KeyCombo(keyCode: UInt32(kVK_ANSI_5), carbonModifiers: ctrl)
         case (.ctrl123, .ocr):               return KeyCombo(keyCode: UInt32(kVK_ANSI_6), carbonModifiers: ctrl)
         case (.ctrl123, .record):            return KeyCombo(keyCode: UInt32(kVK_ANSI_7), carbonModifiers: ctrl)
@@ -188,6 +195,7 @@ public enum HotKeyPreset: String, CaseIterable, Codable, Sendable {
         case (.fnKeys, .pin):               return KeyCombo(keyCode: UInt32(kVK_F2), carbonModifiers: 0)
         case (.fnKeys, .fullScreenCapture): return KeyCombo(keyCode: UInt32(kVK_F3), carbonModifiers: 0)
         case (.fnKeys, .textTranslate):     return KeyCombo(keyCode: UInt32(kVK_F4), carbonModifiers: 0)
+        case (.fnKeys, .translateReplace):  return KeyCombo(keyCode: UInt32(kVK_F4), carbonModifiers: sh)
         case (.fnKeys, .translate):         return KeyCombo(keyCode: UInt32(kVK_F5), carbonModifiers: 0)
         case (.fnKeys, .ocr):               return KeyCombo(keyCode: UInt32(kVK_F6), carbonModifiers: 0)
         case (.fnKeys, .record):            return KeyCombo(keyCode: UInt32(kVK_F7), carbonModifiers: 0)
@@ -199,6 +207,7 @@ public enum HotKeyPreset: String, CaseIterable, Codable, Sendable {
         case (.ctrlCmd, .pin):               return KeyCombo(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: cc)
         case (.ctrlCmd, .fullScreenCapture): return KeyCombo(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: cc)
         case (.ctrlCmd, .textTranslate):     return KeyCombo(keyCode: UInt32(kVK_ANSI_X), carbonModifiers: cc)
+        case (.ctrlCmd, .translateReplace):  return KeyCombo(keyCode: UInt32(kVK_ANSI_X), carbonModifiers: cc | sh)
         case (.ctrlCmd, .translate):         return KeyCombo(keyCode: UInt32(kVK_ANSI_D), carbonModifiers: cc)
         case (.ctrlCmd, .ocr):               return KeyCombo(keyCode: UInt32(kVK_ANSI_E), carbonModifiers: cc)
         case (.ctrlCmd, .record):            return KeyCombo(keyCode: UInt32(kVK_ANSI_R), carbonModifiers: cc)

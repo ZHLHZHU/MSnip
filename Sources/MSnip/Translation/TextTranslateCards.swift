@@ -395,14 +395,14 @@ final class TranslationResultCardView: NSView, NSViewToolTipOwner {
         scroll.forwardsScrollWheelToParent = isParallel
 
         let tv = ResultCardTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
-        tv.minSize = NSSize(width: 0, height: 40)
+        tv.minSize = NSSize(width: 0, height: isParallel ? 28 : 40)
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.isVerticallyResizable = true; tv.isHorizontallyResizable = false; tv.autoresizingMask = [.width]
         tv.textContainer?.widthTracksTextView = true; tv.textContainer?.lineFragmentPadding = 5; tv.drawsBackground = false
         tv.isEditable = true; tv.isSelectable = true; tv.isRichText = false; tv.allowsUndo = true
         tv.font = .systemFont(ofSize: fontSize); tv.textColor = ResultTheme.inkTrans
         tv.insertionPointColor = ResultTheme.accent
-        tv.textContainerInset = NSSize(width: 3, height: 7)
+        tv.textContainerInset = NSSize(width: 3, height: isParallel ? 6 : 7)
         let para = NSMutableParagraphStyle(); para.lineSpacing = 4.0; tv.defaultParagraphStyle = para
         tv.typingAttributes = [.font: NSFont.systemFont(ofSize: fontSize), .foregroundColor: ResultTheme.inkTrans, .paragraphStyle: para]
         scroll.documentView = tv
@@ -579,7 +579,7 @@ final class TranslationResultCardView: NSView, NSViewToolTipOwner {
 
         scrollView.isHidden = collapsed
         if !collapsed {
-            scrollView.frame = NSRect(x: 4, y: 2, width: max(20, W - 8), height: max(32, hdrY - 3))
+            scrollView.frame = NSRect(x: 4, y: 2, width: max(20, W - 8), height: max(28, hdrY - 3))
             TextCardMetrics.syncTextViewBounds(textView, in: scrollView)
             if isParallelCard, scrollView.contentView.bounds.origin != .zero {
                 scrollView.contentView.scroll(to: .zero)
@@ -597,7 +597,7 @@ final class TranslationResultCardView: NSView, NSViewToolTipOwner {
 enum TextCardMetrics {
     static func syncTextViewBounds(_ tv: NSTextView, in scroll: NSScrollView) {
         let cs = scroll.contentSize
-        tv.minSize = NSSize(width: 0, height: max(32, cs.height))
+        tv.minSize = NSSize(width: 0, height: max(28, cs.height))
         var frame = tv.frame
         frame.size.width = cs.width
         if frame.size.height < cs.height { frame.size.height = cs.height }

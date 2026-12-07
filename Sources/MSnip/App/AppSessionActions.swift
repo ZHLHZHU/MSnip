@@ -277,9 +277,10 @@ extension AppController {
         case .pin:        handlePinHotKey()
         case .ocr:        startQuickOCR()
         case .silentOCR:  beginCaptureSession(mode: .quickSilentOCR)
-        case .translate:      startQuickTranslate()
-        case .textTranslate:  startTextTranslate()
-        case .long:           startQuickLongShot()
+        case .translate:        startQuickTranslate()
+        case .textTranslate:    startTextTranslate()
+        case .translateReplace: startTranslateReplace()
+        case .long:             startQuickLongShot()
         case .record:     startQuickRecord()
         case .latex:      startQuickLatex()
         case .shelf:      toggleTopShelf()
@@ -332,6 +333,7 @@ extension AppController {
         case .ocr:               startQuickOCR()
         case .translate:         startQuickTranslate()
         case .textTranslate:     startTextTranslate()
+        case .translateReplace:  startTranslateReplace()
         case .longShot:          startQuickLongShot()
         case .record:            startQuickRecord()
         case .delayedCapture:    startDefaultDelayedCapture()
@@ -396,6 +398,30 @@ extension AppController {
             )
         }
     }
+    @objc func startTranslateReplace(_ sender: Any? = nil) {
+        let fromMenu = (sender is NSMenuItem)
+        let capturedFrontApp = SelectionTextGrabber.currentExternalFrontmostApp()
+        if isStatusMenuOpen || fromMenu {
+            runAfterStatusMenuDismissed(fromMenuClick: fromMenu) { [weak self] in
+                self?.launchTranslateReplace(frontApp: capturedFrontApp)
+            }
+            return
+        }
+        launchTranslateReplace(frontApp: capturedFrontApp)
+    }
+
+    private func launchTranslateReplace(frontApp: NSRunningApplication?) {
+        guard activeSession == nil, activeLongShot == nil, activeRecording == nil, !isCapturing else { return }
+        selectionBubbleController.dismissImmediate()
+        InputReplacementService.trigger(
+            preferredFrontApp: frontApp,
+            soundEnabled: config.soundFeedbackEnabled,
+            onRecordHistory: { [weak self] item in self?.textTranslationHistory.record(item) }
+        ) { [weak self] in
+            self?.permissionGuide.show(opening: .accessibility)
+        }
+    }
+
     @objc func startQuickLongShot(_ sender: Any? = nil) { beginCaptureSession(mode: .quickLongShot, fromMenuClick: sender is NSMenuItem) }
     @objc func startQuickRecord(_ sender: Any? = nil) { beginCaptureSession(mode: .quickRecord, fromMenuClick: sender is NSMenuItem) }
     @objc func startQuickLatex(_ sender: Any? = nil) { beginCaptureSession(mode: .quickLatex, fromMenuClick: sender is NSMenuItem) }

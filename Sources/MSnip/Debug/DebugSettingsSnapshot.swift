@@ -367,8 +367,8 @@ enum DebugSettingsSnapshot {
             anchoredTo: anchor,
             dark: true,
             headerTitle: L("多引擎并行对照"),
-            headerSubtitle: L("勾选 2–3 个服务同时对比"),
-            maxSelection: 3,
+            headerSubtitle: L("勾选 2–%@ 个服务同时对比", CompareEngineSelection.maxParallelCount),
+            maxSelection: CompareEngineSelection.maxParallelCount,
             itemsProvider: {
                 [
                     MSnipOptionItem(id: "apple", title: L("Apple 离线翻译"), subtitle: L("免费离线"), isSelected: true),
@@ -491,7 +491,7 @@ extension TranslationSettingsWindow {
         ])
         ocrLatex.ocrConfig = OCRRecognitionConfig()
         ocrLatex.latexConfig = LatexRecognitionConfig()
-        selectedIndex = 1
+        selectedIndex = 2
         ensureWindowBuilt()
         guard let win = window, let root = win.contentView else { return }
         // 断开窗口代理：windowWillClose 会把草稿与 OCR 配置写回磁盘，调试渲染绝不能触发
@@ -511,7 +511,7 @@ extension TranslationSettingsWindow {
             tabSegment.selectedIndex = tab.rawValue
         }
         // 「模型与服务」页：逐个服务类型渲染基础与高级表单
-        let extraKinds: [TranslationProviderKind] = [.youdao, .deepl, .customWebhook, .openAIResponses, .anthropicCompatible, .geminiNative]
+        let extraKinds: [TranslationProviderKind] = [.microsoft, .youdao, .caiyun, .niutrans, .deepl, .customWebhook, .openAIResponses, .anthropicCompatible, .geminiNative]
         draft.profiles += extraKinds.map { TranslationProviderProfile.makePreset($0) }
         tableView.reloadData()
         show(.translation)
@@ -523,8 +523,8 @@ extension TranslationSettingsWindow {
                 write(root, named: "\(suffix)-3-service\(i)\(advanced ? "-adv" : "")", to: dir)
             }
         }
-        isAdvancedExpanded = false; selectedIndex = 1
-        tableView.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        isAdvancedExpanded = false; selectedIndex = 2
+        tableView.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
         loadSelectedProfileIntoForm()
 
         // 「识字与翻译」页：逐个 OCR / 公式引擎渲染动态行

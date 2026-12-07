@@ -42,6 +42,7 @@ final class OptionPopoverTableView: NSTableView {
     }
 
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         let r = row(at: convert(event.locationInWindow, from: nil))
@@ -108,6 +109,7 @@ final class OptionRowView: NSView {
 
     @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { if item.isEnabled { addCursorRect(bounds, cursor: .pointingHand) } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseEntered(with event: NSEvent) { if item.isEnabled { hovered = true } }
     override func mouseExited(with event: NSEvent) { hovered = false }
 
@@ -223,6 +225,7 @@ final class OptionFooterRowView: NSView {
     }
 
     override func resetCursorRects() { if isEnabled { addCursorRect(bounds, cursor: .pointingHand) } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseEntered(with event: NSEvent) { if isEnabled { hovered = true } }
     override func mouseExited(with event: NSEvent) { hovered = false }
     override func mouseDown(with event: NSEvent) {}

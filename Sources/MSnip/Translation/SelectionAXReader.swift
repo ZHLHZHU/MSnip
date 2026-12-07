@@ -31,6 +31,7 @@ enum SelectionAXReader {
         }
 
         // 命中的字块、承载选区的文档、焦点输入框可能是不同节点。先检查两条父链的密码保护，再取任何文字。
+        // GPU/Metal 终端（如 Ghostty）对 hit 节点的批量查询可能超时或不支持，此时应跳出当前链继续检查 focused，而非直接放弃。
         var candidates: [(element: AXUIElement, role: String)] = []
         for leaf in [hit, focused] {
             var current = leaf
@@ -40,7 +41,7 @@ enum SelectionAXReader {
                 AXUIElementSetMessagingTimeout(node, timeout)
                 var values: CFArray?
                 guard AXUIElementCopyMultipleAttributeValues(node, ancestryAttributes, [], &values) == .success,
-                      let attrs = values as? [AnyObject], attrs.count == 4 else { return .unavailable }
+                      let attrs = values as? [AnyObject], attrs.count == 4 else { break }
                 let role = attrs[0] as? String ?? ""
                 if role == kAXSecureTextFieldSubrole || attrs[1] as? String == kAXSecureTextFieldSubrole
                     || (attrs[3] as? NSNumber)?.boolValue == true { return .blocked }
@@ -56,6 +57,23 @@ enum SelectionAXReader {
             if let text = selectedText(of: node.element, role: node.role) { return .text(text) }
         }
         return .unavailable
+    }
+
+    /// 读取目标进程前台窗口的几何矩形（用于校验拖选前后窗口未移动或缩放，排除标题栏拖拽与缩放分栏）
+    static func focusedWindowFrame(pid: pid_t) -> CGRect? {
+        guard pid > 0, AXIsProcessTrusted() else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, timeout)
+        guard let win = asElement(attribute(kAXFocusedWindowAttribute, of: app))
+            ?? asElement(attribute(kAXMainWindowAttribute, of: app)) else { return nil }
+        AXUIElementSetMessagingTimeout(win, timeout)
+        guard let posVal = attribute(kAXPositionAttribute, of: win), CFGetTypeID(posVal) == AXValueGetTypeID(),
+              let szVal = attribute(kAXSizeAttribute, of: win), CFGetTypeID(szVal) == AXValueGetTypeID() else { return nil }
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(posVal as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(szVal as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: origin, size: size)
     }
 
     private static func selectedText(of node: AXUIElement, role: String) -> String? {

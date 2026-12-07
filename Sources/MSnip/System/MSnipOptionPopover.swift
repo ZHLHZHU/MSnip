@@ -192,7 +192,7 @@ final class MSnipOptionPopover: NSObject, NSPopoverDelegate, NSTableViewDataSour
         self.hasFooterSlot = (footerProvider != nil)
         self.onToggleMulti = onToggle
         self.onDidClose = onDidClose
-        self.maxListHeight = 280
+        self.maxListHeight = 310
         present(anchoredTo: anchor, preferredEdge: preferredEdge, minWidth: minWidth, maxWidth: maxWidth)
     }
 
@@ -263,7 +263,12 @@ final class MSnipOptionPopover: NSObject, NSPopoverDelegate, NSTableViewDataSour
         if DebugSettingsSnapshot.suppressPopoverPresentation { return }
         #endif
         guard anchor.window != nil else { return }
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: preferredEdge)
+        // 给翻转坐标按钮底部留 2pt 呼吸空隙，避免弹窗顶边贴压按钮边框或上方标题行
+        var anchorRect = anchor.bounds
+        if anchor.isFlipped && preferredEdge == .maxY {
+            anchorRect.size.height += 2
+        }
+        popover.show(relativeTo: anchorRect, of: anchor, preferredEdge: preferredEdge)
         if let sf = searchField {
             sf.window?.makeFirstResponder(sf)
         } else if let tv = tableView {

@@ -77,19 +77,26 @@ enum CloudOCRService {
                 image: image, config: config, activeProfileID: activeProfileID, profiles: profiles
             )
         case .baiduOCR:
-            let text = try await callBaiduOCR(image: image, apiKey: config.baiduAPIKey, secretKey: config.baiduSecretKey)
-            return makeOutcome(text: text, provider: L("百度 OCR"), t0: t0)
+            let ak = config.baiduAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sk = config.baiduSecretKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !ak.isEmpty, !sk.isEmpty else { throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写百度 OCR API Key 与 Secret Key")) }
+            guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_600_000) else { throw OCRError.apiError(L("图片编码失败")) }
+            let token = try await fetchBaiduAccessToken(apiKey: ak, secretKey: sk)
+            let req = try buildBaiduOCRRequest(imgPayload: imgPayload, token: token)
+            let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("百度 OCR 响应解析失败"), makeError: OCRError.apiError)
+            return makeOutcome(text: try parseBaiduOCRResponse(obj, cacheKey: "\(ak):\(sk)"), provider: L("百度 OCR"), t0: t0)
         case .tencentOCR:
-            let text = try await callTencentOCR(
-                image: image, secretID: config.tencentSecretID, secretKey: config.tencentSecretKey, region: config.tencentRegion
-            )
-            return makeOutcome(text: text, provider: L("腾讯 OCR"), t0: t0)
+            let req = try buildTencentOCRRequest(image: image, secretID: config.tencentSecretID, secretKey: config.tencentSecretKey, region: config.tencentRegion)
+            let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("腾讯 OCR 响应异常"), makeError: OCRError.apiError)
+            return makeOutcome(text: try parseTencentOCRResponse(obj), provider: L("腾讯 OCR"), t0: t0)
         case .youdaoOCR:
-            let text = try await callYoudaoOCR(image: image, appKey: config.youdaoAppKey, appSecret: config.youdaoAppSecret)
-            return makeOutcome(text: text, provider: L("有道 OCR"), t0: t0)
+            let req = try buildYoudaoOCRRequest(image: image, appKey: config.youdaoAppKey, appSecret: config.youdaoAppSecret)
+            let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("有道 OCR 响应异常"), makeError: OCRError.apiError)
+            return makeOutcome(text: try parseYoudaoOCRResponse(obj), provider: L("有道 OCR"), t0: t0)
         case .customHTTP:
-            let text = try await callCustomHTTPOCR(image: image, config: config)
-            return makeOutcome(text: text, provider: L("自定义 OCR"), t0: t0)
+            let req = try buildCustomHTTPOCRRequest(image: image, config: config)
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            return makeOutcome(text: try parseCustomHTTPOCRResponse(data: data, resp: resp, path: config.customResponsePath), provider: L("自定义 OCR"), t0: t0)
         case .appleVision:
             throw OCRError.badConfig(L("Apple 离线 Vision 请走本地管线"))
         }
@@ -102,19 +109,15 @@ enum CloudOCRService {
 
     // MARK: - 百度智能云 OCR (OAuth2 Token 自动缓存 + 高精度版 accurate_basic)
 
-    private static func callBaiduOCR(image: CGImage, apiKey: String, secretKey: String) async throws -> String {
-        let ak = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sk = secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !ak.isEmpty, !sk.isEmpty else { throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写百度 OCR API Key 与 Secret Key")) }
-        guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_600_000) else { throw OCRError.apiError(L("图片编码失败")) }
-
-        let token = try await fetchBaiduAccessToken(apiKey: ak, secretKey: sk)
+    private static func buildBaiduOCRRequest(imgPayload: EncodedUploadImage, token: String) throws -> URLRequest {
         guard let url = URL(string: "https://aip.baidubce.com/rest/2.0/ocr/v1/accurate_basic?access_token=\(CloudRequestHelper.formEncode(token))") else {
             throw OCRError.badConfig(L("百度 OCR 地址无效"))
         }
-        let req = CloudRequestHelper.makeFormPostRequest(url: url, pairs: [("image", imgPayload.data.base64EncodedString())], timeout: 25)
-        let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("百度 OCR 响应解析失败"), makeError: OCRError.apiError)
-        if let code = obj["error_code"] as? Int, code == 110 || code == 111 { baiduTokens.invalidate(for: "\(ak):\(sk)") }
+        return CloudRequestHelper.makeFormPostRequest(url: url, pairs: [("image", imgPayload.data.base64EncodedString())], timeout: 25)
+    }
+
+    private static func parseBaiduOCRResponse(_ obj: [String: Any], cacheKey: String) throws -> String {
+        if let code = obj["error_code"] as? Int, code == 110 || code == 111 { baiduTokens.invalidate(for: cacheKey) }
         if let errMsg = obj["error_msg"] as? String { throw OCRError.apiError(errMsg) }
         guard let arr = obj["words_result"] as? [[String: Any]] else { throw OCRError.emptyResult }
         let lines = arr.compactMap { $0["words"] as? String }.filter { !$0.isEmpty }
@@ -141,9 +144,7 @@ enum CloudOCRService {
 
     // MARK: - 腾讯云 OCR (GeneralAccurateOCR · TC3-HMAC-SHA256)
 
-    private static func callTencentOCR(image: CGImage, secretID: String, secretKey: String, region: String) async throws -> String {
-        let req = try buildTencentOCRRequest(image: image, secretID: secretID, secretKey: secretKey, region: region)
-        let root = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("腾讯 OCR 响应异常"), makeError: OCRError.apiError)
+    private static func parseTencentOCRResponse(_ root: [String: Any]) throws -> String {
         guard let resp = root["Response"] as? [String: Any] else { throw OCRError.apiError(L("腾讯 OCR 响应异常")) }
         if let err = resp["Error"] as? [String: Any], let msg = err["Message"] as? String { throw OCRError.apiError(msg) }
         let dets = (resp["TextDetections"] as? [[String: Any]]) ?? []
@@ -169,9 +170,7 @@ enum CloudOCRService {
 
     // MARK: - 有道智云 OCR (ocrapi · V3 SHA256 签名)
 
-    private static func callYoudaoOCR(image: CGImage, appKey: String, appSecret: String) async throws -> String {
-        let req = try buildYoudaoOCRRequest(image: image, appKey: appKey, appSecret: appSecret)
-        let obj = try await CloudRequestHelper.fetchJSONObject(req, invalidJSONMessage: L("有道 OCR 响应异常"), makeError: OCRError.apiError)
+    private static func parseYoudaoOCRResponse(_ obj: [String: Any]) throws -> String {
         if let code = obj["errorCode"] as? String, code != "0" { throw OCRError.apiError("errorCode \(code)") }
         let regions = ((obj["Result"] as? [String: Any])?["regions"] as? [[String: Any]]) ?? []
         let lines = regions.flatMap { ($0["lines"] as? [[String: Any]]) ?? [] }.compactMap { $0["text"] as? String }.filter { !$0.isEmpty }
@@ -195,16 +194,14 @@ enum CloudOCRService {
 
     // MARK: - 通用自定义 HTTP OCR 适配器（支持 PaddleOCR / RapidOCR / Umi-OCR / 阿里云 / 火山等任意接口）
 
-    private static func callCustomHTTPOCR(image: CGImage, config: OCRRecognitionConfig) async throws -> String {
-        let req = try buildCustomHTTPOCRRequest(image: image, config: config)
-        let (data, resp) = try await URLSession.shared.data(for: req)
+    private static func parseCustomHTTPOCRResponse(data: Data, resp: URLResponse, path: String) throws -> String {
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             let snippet = LLMProtocolHelpers.utf8Snippet(data, maxBytes: 240)
             let msg = LLMProtocolHelpers.extractErrorMessage(from: data) ?? (snippet.isEmpty ? "HTTP \(http.statusCode)" : snippet)
             throw OCRError.apiError("HTTP \(http.statusCode): \(msg)")
         }
-        guard let text = OCRRecognitionConfig.extractCustomOCRText(from: data, path: config.customResponsePath) else {
-            throw OCRError.apiError(L("未能按路径「%@」提取到文字", config.customResponsePath))
+        guard let text = OCRRecognitionConfig.extractCustomOCRText(from: data, path: path) else {
+            throw OCRError.apiError(L("未能按路径「%@」提取到文字", path))
         }
         return text
     }

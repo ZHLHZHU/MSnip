@@ -136,7 +136,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
             if let p = enabled.first(where: { $0.id == id }) {
                 seen.insert(id)
                 out.append(p)
-                if out.count >= 3 { break }
+                if out.count >= CompareEngineSelection.maxParallelCount { break }
             }
         }
         return out

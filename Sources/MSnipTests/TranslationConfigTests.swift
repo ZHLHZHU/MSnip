@@ -52,7 +52,10 @@ func testTranslationConfigAndModels() {
     defer { try? FileManager.default.removeItem(at: tmpURL) }
 
     var cfg = TranslationSettingsConfig()
-    check(cfg.profiles.count == 1 && cfg.resolvedActiveProfile?.kind == .appleNative, "开箱默认只应保留免费的 macOS 原生离线翻译")
+    check(cfg.profiles.count == 2
+          && cfg.profiles.map(\.kind) == [.appleNative, .googleFree]
+          && cfg.resolvedActiveProfile?.kind == .appleNative,
+          "新用户开箱应默认预置 Apple 离线翻译与 Google 免 Key 翻译，且默认主引擎保持免费的 macOS 原生离线翻译")
     cfg.targetLang = .en
     cfg.save(to: tmpURL)
 
@@ -393,25 +396,42 @@ func testTranslationConfigAndModels() {
     let pB = TranslationProviderProfile.makePreset(.openAICompatible, llmPreset: .deepseek)
     let pC = TranslationProviderProfile.makePreset(.tencent)
     let pD = TranslationProviderProfile.makePreset(.youdao)
+    let pE = TranslationProviderProfile.makePreset(.googleFree)
+    let pF = TranslationProviderProfile.makePreset(.microsoft)
+    let pG = TranslationProviderProfile.makePreset(.caiyun)
     let parallelCfg = TranslationSettingsConfig(compareProfileIDs: [pA.id, pB.id, pA.id], profiles: [pA, pB])
     parallelCfg.save(to: tmpURL)
     let reloadedPar = TranslationSettingsConfig.load(from: tmpURL)
     check(reloadedPar.resolvedCompareProfiles.map(\.id) == [pA.id, pB.id], "多引擎并行配置应自动去重并完整往返持久化")
 
-    // 多引擎对照勾选状态机：单引擎默认回显已选 1/3、不可取消至 0、2→3 递增、满 3 拦截、退回 1 自动清空 compareIDs
-    let avail = [pA.id, pB.id, pC.id, pD.id]
+    // 4–6 引擎短译文与长译文弹性高度自适应：一屏能放下 4–6 张紧凑短译文卡，不硬截在 400pt
+    let sixShort = TextTranslateAutoHeightPlan.compute(
+        chromeHeight: 96, sourceContentHeight: 24, dictionaryContentHeight: nil,
+        resultContentHeights: [24, 24, 24, 24, 24, 24], cardGap: 5, maxWindowHeight: 820
+    )
+    check(sixShort.perResultCardHeights.count == 6
+          && sixShort.perResultCardHeights.allSatisfy { $0 <= 64 }
+          && sixShort.resultsAreaHeight >= sixShort.perResultCardHeights.reduce(0, +) + 25,
+          "6 引擎短译文时每张紧凑卡应≤64pt 且 6 张卡一屏完整放下无需滚动，实际: \(sixShort)")
+
+    // 多引擎对照勾选状态机：默认上限 6 个，单引擎默认回显 1/6、不可取消至 0、2→6 递增、满 6 拦截、退回 1 自动清空 compareIDs
+    let avail = [pA.id, pB.id, pC.id, pD.id, pE.id, pF.id, pG.id]
+    check(CompareEngineSelection.maxParallelCount == 6, "多引擎并行默认上限应提升至 6 个")
     check(
         CompareEngineSelection.effectiveSelected(compareIDs: [], activeSingleID: pB.id, availableIDs: avail) == [pB.id],
-        "单引擎态打开对照清单时应默认勾选当前生效引擎（1/3）"
+        "单引擎态打开对照清单时应默认勾选当前生效引擎（1/6）"
     )
     let stayOne = CompareEngineSelection.toggle(profileID: pB.id, compareIDs: [], activeSingleID: pB.id, availableIDs: avail)
     check(stayOne.activeSingleID == pB.id && stayOne.compareIDs.isEmpty, "仅剩 1 个已选引擎时点击自身不得取消到 0 个")
     let enterTwo = CompareEngineSelection.toggle(profileID: pA.id, compareIDs: [], activeSingleID: pB.id, availableIDs: avail)
     check(enterTwo.compareIDs == [pB.id, pA.id], "单引擎态再勾选第 2 个引擎应进入 2 引擎并行对照")
     let enterThree = CompareEngineSelection.toggle(profileID: pC.id, compareIDs: enterTwo.compareIDs, activeSingleID: enterTwo.activeSingleID, availableIDs: avail)
-    check(enterThree.compareIDs == [pB.id, pA.id, pC.id], "继续勾选第 3 个引擎应进入 3 引擎并行对照")
-    let cappedFourth = CompareEngineSelection.toggle(profileID: pD.id, compareIDs: enterThree.compareIDs, activeSingleID: enterThree.activeSingleID, availableIDs: avail)
-    check(cappedFourth.compareIDs == [pB.id, pA.id, pC.id], "已满 3 个时再点第 4 个不得静默顶掉已有选择")
+    let enterFour = CompareEngineSelection.toggle(profileID: pD.id, compareIDs: enterThree.compareIDs, activeSingleID: enterThree.activeSingleID, availableIDs: avail)
+    let enterFive = CompareEngineSelection.toggle(profileID: pE.id, compareIDs: enterFour.compareIDs, activeSingleID: enterFour.activeSingleID, availableIDs: avail)
+    let enterSix = CompareEngineSelection.toggle(profileID: pF.id, compareIDs: enterFive.compareIDs, activeSingleID: enterFive.activeSingleID, availableIDs: avail)
+    check(enterSix.compareIDs == [pB.id, pA.id, pC.id, pD.id, pE.id, pF.id], "应支持连续勾选至 6 个引擎并行对照")
+    let cappedSeventh = CompareEngineSelection.toggle(profileID: pG.id, compareIDs: enterSix.compareIDs, activeSingleID: enterSix.activeSingleID, availableIDs: avail)
+    check(cappedSeventh.compareIDs == enterSix.compareIDs, "已满 6 个时再点第 7 个不得静默顶掉已有选择")
     let backToSingle = CompareEngineSelection.toggle(profileID: pB.id, compareIDs: enterTwo.compareIDs, activeSingleID: enterTwo.activeSingleID, availableIDs: avail)
     check(backToSingle.activeSingleID == pA.id && backToSingle.compareIDs.isEmpty, "从 2 引擎取消勾选剩余 1 个时应自动归一为单引擎态并切换主引擎")
 
@@ -450,4 +470,76 @@ func testTranslationConfigAndModels() {
     check(topBubble.maxY < 885 && topBubble.minY >= vf.minY + 8, "贴近屏幕顶边时悬浮译标应自动翻到光标下方")
     let rightBubble = SelectionBubblePlacement.frame(near: CGPoint(x: 1435, y: 500), screenVisibleFrame: vf)
     check(rightBubble.maxX <= vf.maxX - 8, "贴近屏幕右缘时悬浮译标应折回光标左侧并不越界")
+    check(SelectionGestureFilter.allowsOptionSelectionDrag(forBundleID: "com.mitchellh.ghostty")
+          && SelectionGestureFilter.allowsOptionSelectionDrag(forBundleID: "com.todesktop.230313mzl4w4u92")
+          && !SelectionGestureFilter.allowsOptionSelectionDrag(forBundleID: "com.apple.Safari"),
+          "终端与代码编辑器应允许 ⌥ 拖选（兼容 Claude Code / tmux 鼠标模式），浏览器仍阻止 ⌥ 拖选")
+    check(SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: "com.mitchellh.ghostty")
+          && SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: "com.electron.lark")
+          && !SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: "com.apple.finder")
+          && !SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: "com.figma.Desktop")
+          && !SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: "com.1password.1password"),
+          "悬浮译标无损兜底应放行终端与 Electron，排除访达、画布软件与密码管理器")
+    let w0 = CGRect(x: 100, y: 100, width: 800, height: 600)
+    check(!SelectionGestureFilter.didWindowGeometryChange(before: w0, after: CGRect(x: 101, y: 100, width: 800, height: 600))
+          && SelectionGestureFilter.didWindowGeometryChange(before: w0, after: CGRect(x: 120, y: 100, width: 800, height: 600))
+          && SelectionGestureFilter.didWindowGeometryChange(before: w0, after: CGRect(x: 100, y: 100, width: 840, height: 600)),
+          "窗口移动或缩放判定应准确识别拖拽标题栏与拉动窗边")
+
+    // 12) 新增翻译渠道（Google 免 Key / 微软 Azure / 彩云小译 / 小牛翻译）与扩展大模型预设
+    let gProf = TranslationProviderProfile.makePreset(.googleFree)
+    let msProf = TranslationProviderProfile.makePreset(.microsoft)
+    var cyProf = TranslationProviderProfile.makePreset(.caiyun)
+    var ntProf = TranslationProviderProfile.makePreset(.niutrans)
+    check(gProf.isConfiguredReady && gProf.isLocalNoKeyEndpoint,
+          "Google 翻译在未填密钥时应默认免 Key 就绪")
+    check(!msProf.isConfiguredReady, "微软 Azure 翻译未填密钥前不应判定就绪")
+    var msAzure = msProf; msAzure.apiKey = "azure-key"
+    check(msAzure.isConfiguredReady && !msAzure.isLocalNoKeyEndpoint, "微软 Azure 翻译填入密钥后应判定就绪")
+    check(!cyProf.isConfiguredReady && !ntProf.isConfiguredReady, "彩云小译与小牛翻译未填密钥前不应判定为就绪")
+    cyProf.apiKey = "tok"; ntProf.apiKey = "key"
+    check(cyProf.isConfiguredReady && ntProf.isConfiguredReady, "填入 Token/Key 后彩云与小牛应判定就绪")
+    check(TranslationTargetLang.zhHans.googleCode == "zh-CN" && TranslationTargetLang.zhHant.googleCode == "zh-TW"
+          && TranslationSourceLang.auto.googleCode == "auto"
+          && TranslationTargetLang.zhHans.microsoftCode == "zh-Hans" && TranslationSourceLang.auto.microsoftCode == nil
+          && TranslationTargetLang.zhHant.caiyunCode == "zh" && TranslationTargetLang.zhHant.niutransCode == "cht",
+          "新增翻译渠道的语种代码映射应准确")
+    check(LLMQuickPreset.allCases.count == 28
+          && LLMQuickPreset.match(endpoint: "https://api-inference.modelscope.cn/v1") == .modelscope
+          && LLMQuickPreset.match(endpoint: "https://api.cerebras.ai/v1") == .cerebras
+          && LLMQuickPreset.match(endpoint: "https://api.together.xyz/v1") == .together
+          && LLMQuickPreset.match(endpoint: "https://api.fireworks.ai/inference/v1") == .fireworks
+          && LLMQuickPreset.match(endpoint: "https://models.inference.ai.azure.com") == .githubModels
+          && LLMQuickPreset.match(endpoint: "https://integrate.api.nvidia.com/v1") == .nvidiaNIM
+          && LLMQuickPreset.match(endpoint: "http://127.0.0.1:8080/v1") == .mlxLocal,
+          "新增 7 家大模型与本机推理预设应可正确反查匹配")
+
+    // 13) 翻译历史多引擎合并存储与按引擎精准取回
+    var multiHist = TextTranslationHistoryRing(maxCount: 10)
+    let id1 = UUID(), id2 = UUID()
+    multiHist.record(TextTranslationHistoryItem(
+        sourceText: "Hello world", translatedText: "你好世界",
+        sourceLang: .auto, targetLang: .zhHans, mode: .translate,
+        providerName: "Google 翻译", profileID: id1
+    ))
+    multiHist.record(TextTranslationHistoryItem(
+        sourceText: "Hello world", translatedText: "世界你好",
+        sourceLang: .auto, targetLang: .zhHans, mode: .translate,
+        providerName: "DeepSeek", profileID: id2
+    ))
+    multiHist.record(TextTranslationHistoryItem(
+        sourceText: "Hello world", translatedText: "Hello, world!",
+        sourceLang: .auto, targetLang: .zhHans, mode: .polish,
+        providerName: "DeepSeek", profileID: id2
+    ))
+    check(multiHist.items.count == 2, "同原文同语种同模式的多引擎结果应合并到同一历史条，不同模式应分别保留")
+    if let transEntry = multiHist.items.first(where: { $0.mode == .translate }) {
+        check(transEntry.results.count == 2
+              && transEntry.result(forProfileID: id1)?.translatedText == "你好世界"
+              && transEntry.result(forProfileID: id2)?.translatedText == "世界你好"
+              && transEntry.translatedPreviewLine.contains("2"),
+              "多引擎并行翻译历史应完整保留各引擎译文并支持按 profileID 精准回显")
+    } else {
+        check(false, "历史记录中应存在 translate 模式条目")
+    }
 }

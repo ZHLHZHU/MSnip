@@ -23,10 +23,17 @@ final class SelectionBubbleController: NSObject {
         let point: CGPoint    // Quartz 屏幕坐标，与 AX 命中测试同系
         let timestamp: TimeInterval
         let pid: pid_t
+        let bundleID: String?
         let clickCount: Int
+        let pasteboardCount: Int
+        let optionHeld: Bool
+    }
+    private struct DownProbeResult {
+        let ax: SelectionAXReader.Result
+        let windowFrame: CGRect?
     }
     private var mouseDown: MouseDown?
-    private var downProbe: Task<SelectionAXReader.Result, Never>?
+    private var downProbe: Task<DownProbeResult, Never>?
     private var inspectTask: Task<Void, Never>?
 
     private var panel: SelectionBubblePanel?
@@ -80,7 +87,7 @@ final class SelectionBubbleController: NSObject {
     private func handleGlobalMouseEvent(_ event: NSEvent) {
         guard isFeatureEnabled, AXIsProcessTrusted() else { teardownAll(); return }
         guard isSuppressed?() != true else { dismissImmediate(); return }
-        let hasModifier = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        let mods = event.modifierFlags.intersection([.command, .control, .option])
         // 全局监听回调可能在鼠标已经松开后才收到按下事件。距离和时长必须取事件本身。
         guard let primaryTop = NSScreen.screens.first?.frame.maxY else { return }
         func flipY(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x, y: primaryTop - p.y) }
@@ -88,29 +95,42 @@ final class SelectionBubbleController: NSObject {
         switch event.type {
         case .leftMouseDown:
             dismissImmediate()
-            guard !hasModifier, let app = SelectionTextGrabber.currentExternalFrontmostApp(),
+            guard let app = SelectionTextGrabber.currentExternalFrontmostApp(),
                   !TextTranslationPipeline.isSensitiveBundleID(app.bundleIdentifier) else { return }
+            let bundleID = app.bundleIdentifier
+            let allowOpt = SelectionGestureFilter.allowsOptionSelectionDrag(forBundleID: bundleID)
+            let blockedMods: NSEvent.ModifierFlags = allowOpt ? [.command, .control] : [.command, .control, .option]
+            guard mods.intersection(blockedMods).isEmpty else { return }
             let pid = app.processIdentifier
-            mouseDown = MouseDown(point: point, timestamp: event.timestamp, pid: pid, clickCount: event.clickCount)
+            mouseDown = MouseDown(
+                point: point, timestamp: event.timestamp, pid: pid, bundleID: bundleID,
+                clickCount: event.clickCount, pasteboardCount: NSPasteboard.general.changeCount,
+                optionHeld: mods.contains(.option)
+            )
             downProbe = Task {
-                let result = await SelectionAXReader.read(pid: pid, at: point)
+                let winFrame = SelectionAXReader.focusedWindowFrame(pid: pid)
+                var result = await SelectionAXReader.read(pid: pid, at: point)
                 // 已经拖开或松手时，读到的可能就是这次新选的文字，不能拿来当作旧选区过滤。
                 if case .text = result {
                     let now = flipY(NSEvent.mouseLocation)
-                    guard NSEvent.pressedMouseButtons & 1 != 0, hypot(now.x - point.x, now.y - point.y) < 6 else {
-                        return .unavailable
+                    if NSEvent.pressedMouseButtons & 1 == 0 || hypot(now.x - point.x, now.y - point.y) >= 6 {
+                        result = .unavailable
                     }
                 }
-                return result
+                return DownProbeResult(ax: result, windowFrame: winFrame)
             }
         case .leftMouseUp:
             guard let start = mouseDown, let before = downProbe else { return }
             mouseDown = nil
             let clicks = max(start.clickCount, event.clickCount)
+            let dragDist = hypot(point.x - start.point.x, point.y - start.point.y)
+            let allowOpt = SelectionGestureFilter.allowsOptionSelectionDrag(forBundleID: start.bundleID)
+            let blockedMods: NSEvent.ModifierFlags = allowOpt ? [.command, .control] : [.command, .control, .option]
+            let hasDisqualifying = !mods.intersection(blockedMods).isEmpty
             guard SelectionGestureFilter.shouldInspect(
-                dragDistance: hypot(point.x - start.point.x, point.y - start.point.y),
+                dragDistance: dragDist,
                 durationSeconds: event.timestamp - start.timestamp, clickCount: clicks,
-                hasDisqualifyingModifiers: hasModifier
+                hasDisqualifyingModifiers: hasDisqualifying
             ) else { cancelInspection(); return }
             let anchor = flipY(point)
             installDismissMonitors()
@@ -123,18 +143,39 @@ final class SelectionBubbleController: NSObject {
                     }
                 }
                 let prior = await before.value
-                guard prior != .blocked else { return }
-                // 首次访问时浏览器异步建立 AX 树，部分应用也会在 mouseUp 后才发布新选区。
-                for delay in [90, 170, 240] {
+                guard prior.ax != .blocked else { return }
+                var sawBlocked = false
+                // 1) 优先零剪贴板触碰：AX 选区（兼顾 Copy-on-Select 终端自动写入剪贴板的零按键感知）
+                for delay in [85, 160] {
                     try? await Task.sleep(for: .milliseconds(delay))
-                    guard sourceApp(for: start.pid) != nil else { return }
+                    guard let app = sourceApp(for: start.pid, allowOptionHeld: allowOpt) else { return }
+                    if NSPasteboard.general.changeCount != start.pasteboardCount,
+                       let autoCopied = NSPasteboard.general.string(forType: .string),
+                       SelectionGestureFilter.isValidBubbleSelection(autoCopied) {
+                        showBubble(text: autoCopied.trimmingCharacters(in: .whitespacesAndNewlines), sourceApp: app, near: anchor)
+                        return
+                    }
                     let result = await SelectionAXReader.read(pid: start.pid, at: point)
-                    guard let app = sourceApp(for: start.pid), result != .blocked else { return }
-                    if case .text(let text) = result, clicks >= 2 || result != prior {
+                    guard let app = sourceApp(for: start.pid, allowOptionHeld: allowOpt) else { return }
+                    if result == .blocked { sawBlocked = true; return }
+                    if case .text(let text) = result, clicks >= 2 || result != prior.ax {
                         guard SelectionGestureFilter.isValidBubbleSelection(text) else { return }
                         showBubble(text: text.trimmingCharacters(in: .whitespacesAndNewlines), sourceApp: app, near: anchor)
                         return
                     }
+                }
+                // 2) AX 不透明应用（Ghostty / Warp / xterm.js 终端 / Electron / PDF）：
+                //    校验窗口未移动缩放后，走瞬态无损 ⌘C 读取并立即还原原剪贴板
+                guard !sawBlocked,
+                      SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: start.bundleID),
+                      clicks >= 2 || dragDist >= 10,
+                      sourceApp(for: start.pid, allowOptionHeld: allowOpt) != nil else { return }
+                let afterFrame = SelectionAXReader.focusedWindowFrame(pid: start.pid)
+                guard !SelectionGestureFilter.didWindowGeometryChange(before: prior.windowFrame, after: afterFrame) else { return }
+                if let grabbed = await SelectionTextGrabber.copySelectionForBubble(waitModifiers: start.optionHeld || allowOpt),
+                   let app = sourceApp(for: start.pid, allowOptionHeld: true),
+                   SelectionGestureFilter.isValidBubbleSelection(grabbed) {
+                    showBubble(text: grabbed.trimmingCharacters(in: .whitespacesAndNewlines), sourceApp: app, near: anchor)
                 }
             }
         default:
@@ -142,9 +183,10 @@ final class SelectionBubbleController: NSObject {
         }
     }
 
-    private func sourceApp(for pid: pid_t) -> NSRunningApplication? {
+    private func sourceApp(for pid: pid_t, allowOptionHeld: Bool = false) -> NSRunningApplication? {
+        let blockedMods: NSEvent.ModifierFlags = allowOptionHeld ? [.command, .control] : [.command, .control, .option]
         guard !Task.isCancelled, isFeatureEnabled, isSuppressed?() != true, !SelectionTextGrabber.isBusy,
-              AXIsProcessTrusted(), NSEvent.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+              AXIsProcessTrusted(), NSEvent.modifierFlags.intersection(blockedMods).isEmpty,
               let app = SelectionTextGrabber.currentExternalFrontmostApp(), app.processIdentifier == pid,
               !TextTranslationPipeline.isSensitiveBundleID(app.bundleIdentifier) else { return nil }
         return app
@@ -167,13 +209,13 @@ final class SelectionBubbleController: NSObject {
             backing: .buffered,
             defer: false
         )
-        p.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 3)
+        p.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 2)
         p.isFloatingPanel = true
         p.hidesOnDeactivate = false
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         p.appearance = NSAppearance(named: ResultWindowChrome.prefersDarkAppearance ? .darkAqua : .aqua)
 
         let bubbleView = SelectionBubbleView(frame: NSRect(origin: .zero, size: SelectionBubbleView.preferredSize))
@@ -249,7 +291,12 @@ final class SelectionBubbleController: NSObject {
     @objc private func menuDisableClicked() { hideBubble(); onDisableBubble?() }
 
     private func installDismissMonitors() {
-        dismissGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.rightMouseDown, .scrollWheel, .keyDown]) { [weak self] _ in
+        dismissGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.rightMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
+            // 忽略本应用合成的瞬态 ⌘C 按键，避免 AX 兜底取词过程中把自身中断
+            if event.type == .keyDown,
+               event.cgEvent?.getIntegerValueField(.eventSourceUserData) == EditorPasteMonitor.syntheticPasteTag {
+                return
+            }
             MainActor.assumeIsolated { self?.dismissImmediate() }
         }
         dismissLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in

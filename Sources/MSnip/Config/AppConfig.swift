@@ -79,7 +79,7 @@ struct AppConfig: Codable {
         if overrides[GlobalHotKeyAction.ocr.rawValue] == nil, let ocr = value(KeyCombo.self, .customOCRCombo) {
             overrides[GlobalHotKeyAction.ocr.rawValue] = .custom(ocr)
         }
-        globalHotKeyOverrides = HotKeyBindingOverride.disablingClashingNewDefaults(overrides, preset: hotKeyPreset, newActions: [.textTranslate])
+        globalHotKeyOverrides = HotKeyBindingOverride.disablingClashingNewDefaults(overrides, preset: hotKeyPreset, newActions: [.textTranslate, .translateReplace])
         customCanvasKeys = value([String: String].self, .customCanvasKeys) ?? [:]
         defaultColorIndex = value(Int.self, .defaultColorIndex) ?? 0
         defaultLineWidth = value(CGFloat.self, .defaultLineWidth) ?? 3.0

@@ -91,14 +91,14 @@ public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Send
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let appId = appIdOrSecretId.trimmingCharacters(in: .whitespacesAndNewlines)
         switch kind {
-        case .appleNative:
+        case .appleNative, .googleFree:
             return true
         case .openAICompatible, .openAIResponses:
             guard !ep.isEmpty else { return false }
             return isLocalNoKeyEndpoint || !key.isEmpty
         case .anthropicCompatible:
             return isLocalNoKeyEndpoint || !key.isEmpty
-        case .geminiNative:
+        case .geminiNative, .microsoft, .caiyun, .niutrans:
             return !key.isEmpty
         case .tencent, .baidu, .youdao:
             return !appId.isEmpty && !key.isEmpty
@@ -115,6 +115,20 @@ public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Send
         switch kind {
         case .appleNative:
             return TranslationProviderProfile(name: L("Apple 离线翻译"), kind: .appleNative, isEnabled: true)
+        case .googleFree:
+            return TranslationProviderProfile(
+                name: L("Google 翻译"),
+                kind: .googleFree,
+                isEnabled: true,
+                endpoint: "https://translate.google.com/translate_a/single"
+            )
+        case .microsoft:
+            return TranslationProviderProfile(
+                name: L("微软翻译"),
+                kind: .microsoft,
+                isEnabled: true,
+                endpoint: "https://api.cognitive.microsofttranslator.com/translate"
+            )
         case .openAICompatible:
             let p = llmPreset ?? .deepseek
             return TranslationProviderProfile(
@@ -164,6 +178,18 @@ public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Send
                 name: L("有道智云"),
                 kind: .youdao,
                 endpoint: "https://openapi.youdao.com/api"
+            )
+        case .caiyun:
+            return TranslationProviderProfile(
+                name: L("彩云小译"),
+                kind: .caiyun,
+                endpoint: "https://api.interpreter.caiyunai.com/v1/translator"
+            )
+        case .niutrans:
+            return TranslationProviderProfile(
+                name: L("小牛翻译"),
+                kind: .niutrans,
+                endpoint: "https://api.niutrans.com/NiuTransServer/translation"
             )
         case .deepl:
             return TranslationProviderProfile(
@@ -227,7 +253,7 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
         self.preferKeychainStorage = (try? c.decodeIfPresent(Bool.self, forKey: .preferKeychainStorage)) ?? false
     }
 
-    /// 解析当前启用且参与多引擎并行对照的服务列表（最多 3 个，保持勾选顺序并自动去重）
+    /// 解析当前启用且参与多引擎并行对照的服务列表（最多 `CompareEngineSelection.maxParallelCount` 个，保持勾选顺序并自动去重）
     public var resolvedCompareProfiles: [TranslationProviderProfile] {
         var seen = Set<UUID>()
         var out: [TranslationProviderProfile] = []
@@ -235,14 +261,17 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
             if let hit = profiles.first(where: { $0.id == id && $0.isEnabled }) {
                 seen.insert(id)
                 out.append(hit)
-                if out.count >= 3 { break }
+                if out.count >= CompareEngineSelection.maxParallelCount { break }
             }
         }
         return out
     }
 
     public static func defaultStarterProfiles() -> [TranslationProviderProfile] {
-        [TranslationProviderProfile.makePreset(.appleNative)]
+        [
+            TranslationProviderProfile.makePreset(.appleNative),
+            TranslationProviderProfile.makePreset(.googleFree)
+        ]
     }
 
     public var resolvedActiveProfile: TranslationProviderProfile? {

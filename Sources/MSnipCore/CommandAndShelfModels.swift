@@ -153,6 +153,7 @@ public enum MSnipLaunchCommand: String, CaseIterable, Codable, Sendable {
     case silentOCR
     case translate
     case textTranslate
+    case translateReplace
     case long
     case record
     case latex
@@ -200,7 +201,8 @@ public enum MSnipLaunchCommand: String, CaseIterable, Codable, Sendable {
         case "ocr", "text":                               return .ocr
         case "silent-ocr", "silentocr", "ocr-copy":       return .silentOCR
         case "translate", "trans":                        return .translate
-        case "text-translate", "lookup", "select-trans":  return .textTranslate
+        case "text-translate", "lookup", "select-trans":          return .textTranslate
+        case "translate-replace", "replace", "replace-trans":     return .translateReplace
         case "long", "longshot", "scroll":                return .long
         case "record", "video", "gif", "mp4":             return .record
         case "latex", "formula", "math":                  return .latex

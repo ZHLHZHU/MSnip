@@ -74,14 +74,14 @@ extension TranslationSettingsWindow {
         let hkBtn = GeekButton(title: L("绑定快捷键 ›"), style: .ghost)
         hkBtn.toolTip = L("在任意应用中选中文字后按此快捷键直接划词翻译，未选中则打开输入翻译小窗（点击前往「快捷键」修改）")
         hkBtn.autoresizingMask = [.minXMargin]
-        hkBtn.onClick = { [weak self] in self?.revealGlobalShortcuts(.textTranslate) }
+        hkBtn.onClick = { [weak self] in self?.revealGlobalShortcuts(.textTranslate, .translateReplace) }
         content.addSubview(hkBtn); ocrLatex.textTransHotKeyBtn = hkBtn
 
         let txtCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 3))
         txtCard.autoresizingMask = [.width]
         content.addSubview(txtCard); ocrLatex.textTransCard = txtCard
 
-        let bubbleTip = L("在其他应用中鼠标拖选或双击文字后，光标附近浮出轻巧译标，点击即翻；不触碰剪贴板，右键译标可快速关闭（需「辅助功能」权限）")
+        let bubbleTip = L("在其他应用中鼠标拖选或双击文字后，光标附近浮出轻巧译标，点击即翻；优先零剪贴板读取，终端与 Electron 自动无损兼容，右键译标可快速关闭（需「辅助功能」权限）")
         addRowLabel(L("选中文字后显示悬浮译标"), y: 0, height: rowH, in: txtCard, toolTip: bubbleTip)
         let bubbleSw = GeekToggleSwitch(isOn: true)
         bubbleSw.toolTip = bubbleTip

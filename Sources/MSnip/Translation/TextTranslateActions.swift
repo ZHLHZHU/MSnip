@@ -63,11 +63,13 @@ extension TextTranslateWindowController {
         switch kind {
         case .appleNative:
             return L("免费离线")
+        case .googleFree:
+            return L("免 Key")
         case .openAICompatible, .openAIResponses, .anthropicCompatible, .geminiNative:
             return "LLM"
         case .customWebhook:
             return "Webhook"
-        case .tencent, .baidu, .youdao, .deepl:
+        case .microsoft, .tencent, .baidu, .youdao, .caiyun, .niutrans, .deepl:
             return L("云翻译")
         }
     }
@@ -79,17 +81,18 @@ extension TextTranslateWindowController {
     }
 
     func showCompareProfilesMenu(anchoredTo anchor: NSView) {
+        let cap = CompareEngineSelection.maxParallelCount
         MSnipOptionPopover.shared.showMultiSelect(
             anchoredTo: anchor,
             dark: ResultWindowChrome.prefersDarkAppearance,
             headerTitle: L("多引擎并行对照"),
-            headerSubtitle: L("勾选 2–3 个服务同时对比"),
-            maxSelection: 3,
+            headerSubtitle: L("勾选 2–%@ 个服务同时对比", cap),
+            maxSelection: cap,
             itemsProvider: { [weak self] in
                 guard let self else { return [] }
                 let selectedIDs = self.effectiveCompareSelectionIDs
                 let selectedSet = Set(selectedIDs)
-                let atCap = selectedIDs.count >= 3
+                let atCap = selectedIDs.count >= cap
                 return TranslationService.shared.selectableProfiles.map { profile in
                     let checked = selectedSet.contains(profile.id)
                     return MSnipOptionItem(
@@ -244,24 +247,7 @@ extension TextTranslateWindowController {
         let token = translationToken
 
         // 1) 单词 / 短语毫秒查系统内建词典（仅翻译模式且开启系统词典设置）
-        let allowDict = showDictionaryProvider?() ?? true
-        if allowDict && selectedMode == .translate && TextTranslationPipeline.isLikelyDictionaryQuery(source) {
-            dictionaryTask = Task { @MainActor [weak self] in
-                let entry = await SystemDictionaryLookup.lookupOffMain(source)
-                guard let self, !Task.isCancelled, self.translationToken == token else { return }
-                self.currentDictEntry = entry
-                if let entry {
-                    self.dictionaryCard.configure(entry: entry)
-                    self.dictionaryCard.isHidden = false
-                } else {
-                    self.dictionaryCard.isHidden = true
-                }
-                self.relayoutContent(autoAdjustHeight: true)
-            }
-        } else {
-            currentDictEntry = nil
-            dictionaryCard.isHidden = true
-        }
+        refreshDictionaryIfEligible(for: source, token: token)
 
         // 2) 单引擎或 2–3 引擎并行流式请求
         let parallelProfiles = activeCompareProfiles
@@ -311,7 +297,8 @@ extension TextTranslateWindowController {
                 self.relayoutContent(autoAdjustHeight: true)
                 self.onRecordHistory?(TextTranslationHistoryItem(
                     sourceText: source, translatedText: res.translatedText,
-                    sourceLang: srcLang, targetLang: dstLang, providerName: res.providerName
+                    sourceLang: srcLang, targetLang: dstLang, mode: mode,
+                    providerName: res.providerName, profileID: res.profileID
                 ))
             } catch {
                 guard !Task.isCancelled, self.translationToken == token else { return }
@@ -341,8 +328,7 @@ extension TextTranslateWindowController {
 
         translationTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            var recordedFirst = false
-            await withTaskGroup(of: (Int, String, String)?.self) { group in
+            await withTaskGroup(of: (UUID, String, String)?.self) { group in
                 for (idx, profile) in profiles.enumerated() {
                     guard cardsSnapshot.indices.contains(idx) else { continue }
                     let card = cardsSnapshot[idx]
@@ -368,7 +354,7 @@ extension TextTranslateWindowController {
                             card.hasFinishedResult = true
                             card.badgeLabel.textColor = MSnipUITheme.success
                             self.relayoutContent(autoAdjustHeight: true)
-                            return (idx, res.translatedText, res.providerName)
+                            return (profile.id, res.translatedText, res.providerName)
                         } catch {
                             guard !Task.isCancelled, self.translationToken == token else { return nil }
                             card.textView.string = error.localizedDescription
@@ -382,11 +368,11 @@ extension TextTranslateWindowController {
                 }
                 for await outcome in group {
                     guard !Task.isCancelled, self.translationToken == token else { break }
-                    if let (_, translated, providerName) = outcome, !recordedFirst {
-                        recordedFirst = true
+                    if let (pid, translated, providerName) = outcome {
                         self.onRecordHistory?(TextTranslationHistoryItem(
                             sourceText: source, translatedText: translated,
-                            sourceLang: srcLang, targetLang: dstLang, providerName: providerName
+                            sourceLang: srcLang, targetLang: dstLang, mode: mode,
+                            providerName: providerName, profileID: pid
                         ))
                     }
                 }
@@ -434,6 +420,11 @@ extension TextTranslateWindowController {
                 card.hasFinishedResult = true
                 card.badgeLabel.textColor = MSnipUITheme.success
                 self.relayoutContent(autoAdjustHeight: true)
+                self.onRecordHistory?(TextTranslationHistoryItem(
+                    sourceText: source, translatedText: res.translatedText,
+                    sourceLang: srcLang, targetLang: dstLang, mode: mode,
+                    providerName: res.providerName, profileID: profile.id
+                ))
             } catch {
                 guard self.translationToken == token else { return }
                 card.textView.string = error.localizedDescription
@@ -480,7 +471,7 @@ extension TextTranslateWindowController {
     func showHistoryMenu() {
         let items = Array((historyItemsProvider?() ?? []).prefix(15))
         let opts = items.enumerated().map { idx, item in
-            MSnipOptionItem(id: "\(idx)", title: item.previewLine, subtitle: item.providerName)
+            MSnipOptionItem(id: "\(idx)", title: item.previewLine, subtitle: item.translatedPreviewLine)
         }
         let footer: MSnipOptionFooterAction? = items.isEmpty ? nil : MSnipOptionFooterAction(
             title: L("清空翻译历史"),
@@ -496,10 +487,34 @@ extension TextTranslateWindowController {
             items: opts,
             emptyMessage: L("暂无翻译记录"),
             footer: footer,
-            minWidth: 260,
-            maxWidth: 340
+            minWidth: 280,
+            maxWidth: 360,
+            onDidClose: { [weak self] in
+                self?.flushPendingAutoHeightIfNeeded()
+            }
         ) { [weak self] idx, _ in
             self?.applyHistoryItem(at: idx)
+        }
+    }
+
+    private func refreshDictionaryIfEligible(for source: String, token: UInt64) {
+        let allowDict = showDictionaryProvider?() ?? true
+        if allowDict && selectedMode == .translate && TextTranslationPipeline.isLikelyDictionaryQuery(source) {
+            dictionaryTask = Task { @MainActor [weak self] in
+                let entry = await SystemDictionaryLookup.lookupOffMain(source)
+                guard let self, !Task.isCancelled, self.translationToken == token else { return }
+                self.currentDictEntry = entry
+                if let entry {
+                    self.dictionaryCard.configure(entry: entry)
+                    self.dictionaryCard.isHidden = false
+                } else {
+                    self.dictionaryCard.isHidden = true
+                }
+                self.relayoutContent(autoAdjustHeight: true)
+            }
+        } else {
+            currentDictEntry = nil
+            dictionaryCard.isHidden = true
         }
     }
 
@@ -507,21 +522,61 @@ extension TextTranslateWindowController {
         let items = historyItemsProvider?() ?? []
         guard items.indices.contains(index) else { return }
         let entry = items[index]
+
+        translationTask?.cancel()
+        dictionaryTask?.cancel()
+        speechPronouncer.stop()
+        translationToken &+= 1
+        let token = translationToken
+
+        selectedMode = entry.mode
+        modeBar.selectedMode = entry.mode
         selectedSourceLang = entry.sourceLang
         selectedTargetLang = entry.targetLang
         sourceLangPill.customDisplayTitle = entry.sourceLang.shortDisplayName
         targetLangPill.customDisplayTitle = entry.targetLang.shortDisplayName
         rawSourceBeforeMerge = nil
-        currentDictEntry = nil
-        dictionaryCard.isHidden = true
         setSourceTextProgrammatically(entry.sourceText)
-        if let first = resultCards.first {
-            first.textView.string = entry.translatedText
-            first.badgeLabel.stringValue = "✓ \(entry.providerName)"
+        sourceScrollView.contentView.scroll(to: .zero)
+        sourceScrollView.reflectScrolledClipView(sourceScrollView.contentView)
+
+        var missingCards: [TranslationResultCardView] = []
+        if isParallelMode {
+            for card in resultCards {
+                card.isCollapsed = false
+                if let hit = entry.result(forProfileID: card.profileID, providerName: card.titleLabel.stringValue) {
+                    card.textView.string = hit.translatedText
+                    card.badgeLabel.stringValue = "✓ \(L("历史"))"
+                    card.hasFinishedResult = true
+                    card.badgeLabel.textColor = MSnipUITheme.success
+                    card.scrollView.contentView.scroll(to: .zero)
+                    card.layoutCard()
+                } else {
+                    card.textView.string = ""
+                    card.badgeLabel.stringValue = ""
+                    card.hasFinishedResult = false
+                    card.layoutCard()
+                    missingCards.append(card)
+                }
+            }
+        } else if let first = resultCards.first {
+            let hit = entry.result(forProfileID: currentSingleEngineID) ?? entry.results.first
+            first.isCollapsed = false
+            first.titleLabel.stringValue = entry.mode.title
+            first.textView.string = hit?.translatedText ?? entry.translatedText
+            first.badgeLabel.stringValue = "✓ \(hit?.providerName ?? entry.providerName) · \(L("历史"))"
             first.hasFinishedResult = true
             first.badgeLabel.textColor = MSnipUITheme.success
+            first.scrollView.contentView.scroll(to: .zero)
+            first.layoutCard()
         }
+
+        refreshDictionaryIfEligible(for: entry.sourceText, token: token)
         updateSourceMetaAndPlaceholder(autoResize: true)
+        window?.makeKey()
+        for card in missingCards {
+            retranslateSingleCard(card)
+        }
     }
 
     // MARK: - Helpers

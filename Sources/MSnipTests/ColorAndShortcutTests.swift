@@ -149,9 +149,26 @@ func testShortcutPresetsOverridesAndCanvasSwap() {
           && HotKeyPreset.fnKeys.defaultCombo(for: .textTranslate)?.displayString == "F4"
           && HotKeyPreset.ctrlCmd.defaultCombo(for: .textTranslate)?.displayString == "⌃⌘X",
           "文本翻译全局热键在四套预设中应映射到无冲突默认组合键")
+    check(HotKeyPreset.optASD.defaultCombo(for: .translateReplace)?.displayString == "⌥⇧X"
+          && HotKeyPreset.ctrl123.defaultCombo(for: .translateReplace)?.displayString == "⌃⇧4"
+          && HotKeyPreset.fnKeys.defaultCombo(for: .translateReplace)?.displayString == "⇧F4"
+          && HotKeyPreset.ctrlCmd.defaultCombo(for: .translateReplace)?.displayString == "⌃⇧⌘X",
+          "翻译并原地替换热键在四套预设中应与文本翻译同键位加 ⇧ 触发")
+    let trCombo = HotKeyPreset.optASD.defaultCombo(for: .translateReplace)!
+    let trClashed = HotKeyBindingOverride.disablingClashingNewDefaults(
+        [GlobalHotKeyAction.latex.rawValue: .custom(trCombo)],
+        preset: .optASD,
+        newActions: [.textTranslate, .translateReplace]
+    )
+    check(trClashed[GlobalHotKeyAction.translateReplace.rawValue] == .disabled
+          && trClashed[GlobalHotKeyAction.latex.rawValue] == .custom(trCombo),
+          "升级新增的翻译并原地替换默认键与旧自定义键冲突时应自动设为未绑定")
     check(MSnipLaunchCommand.parse(url: URL(string: "msnip://text-translate")!) == .textTranslate
-          && MSnipLaunchCommand.parse(arguments: ["MSnip", "--lookup"]) == .textTranslate,
-          "URL Scheme 与命令行参数应支持触发文本翻译")
+          && MSnipLaunchCommand.parse(arguments: ["MSnip", "--lookup"]) == .textTranslate
+          && MSnipLaunchCommand.parse(url: URL(string: "msnip://translate-replace")!) == .translateReplace
+          && MSnipLaunchCommand.parse(arguments: ["MSnip", "--translate-replace"]) == .translateReplace
+          && MSnipLaunchCommand.parse(arguments: ["MSnip", "--replace"]) == .translateReplace,
+          "URL Scheme 与命令行参数应支持触发文本翻译与翻译并原地替换")
     check(DelayedCaptureSettings.clampedSeconds(0) == 1 && DelayedCaptureSettings.clampedSeconds(99) == 60, "延时秒数应钳位在 1–60 秒")
     check(DelayedCaptureSettings.parseSeconds("8秒") == 8 && DelayedCaptureSettings.parseSeconds("15s") == 15, "应支持解析带单位的自定义延时秒数")
     check(DelayedCaptureSettings.parseSeconds("abc", fallback: 5) == 5, "非法延时文本应回退为当前秒数")
@@ -337,4 +354,81 @@ func testVisualDetectorRoundedLowContrastAndBoundaryFilter() {
     check(!hasPhantomTextSlice, "终端/编辑器多行代码文字绝不应误拼出幽灵横框，实际得到: \(textAreaHits)")
     let hasEditorPane = textAreaHits.contains { abs($0.minX - 130) <= 3 && abs($0.width - 350) <= 6 && abs($0.height - 300) <= 6 }
     check(hasEditorPane, "在带边栏的编辑器主区域内应精准识别出右侧主内容分栏，实际得到: \(textAreaHits)")
+}
+
+func testInputReplacementCore() {
+    // 1) 标准 AX Range：选中部分 vs 光标留空整框替换 vs 占位符过滤 vs UTF-16 Emoji 代理对
+    let selRes = InputReplacementSnapshot.makeFromRange(fullText: "Hello 🌍 世界", range: NSRange(location: 9, length: 2), characterCount: 11)
+    if case .success(let snap) = selRes {
+        check(snap.sourceText == "世界" && !snap.replacesWholeInput && snap.captureKind == .axRange && snap.utf16Range == NSRange(location: 9, length: 2),
+              "AX Range 应按 UTF-16 坐标精准截取选区并标记非整框替换")
+    } else {
+        check(false, "有效 AX Range 选区应构造成功")
+    }
+
+    let wholeRes = InputReplacementSnapshot.makeFromRange(fullText: "发送给同事的草稿", range: NSRange(location: 4, length: 0), characterCount: 8)
+    if case .success(let snap) = wholeRes {
+        check(snap.sourceText == "发送给同事的草稿" && snap.replacesWholeInput,
+              "选区长度为 0 时应自动转为整框替换")
+    } else {
+        check(false, "光标停留在非空输入框内应构造整框替换快照")
+    }
+
+    check(InputReplacementSnapshot.makeFromRange(fullText: "Search...", range: NSRange(location: 0, length: 0), characterCount: nil, placeholder: "Search...") == .failure(.emptyContent),
+          "伪装成 AXValue 的占位符文本在无字符计数时应过滤为空内容")
+    check(InputReplacementSnapshot.makeFromRange(fullText: "abc", range: NSRange(location: 0, length: 0), characterCount: 0) == .failure(.emptyContent),
+          "AXNumberOfCharacters 为 0 时应判定为空输入")
+    check(InputReplacementSnapshot.makeFromRange(fullText: "abc", range: NSRange(location: 2, length: 5), characterCount: 3) == .failure(.unreadable),
+          "越界 UTF-16 选区范围应返回 unreadable")
+    let tooLong = String(repeating: "a", count: InputReplacementSnapshot.maxCharacterCount + 1)
+    check(InputReplacementSnapshot.makeFromRange(fullText: tooLong, range: NSRange(location: 0, length: 0)) == .failure(.textTooLong(InputReplacementSnapshot.maxCharacterCount)),
+          "超过单次字数上限时应返回 textTooLong 保护")
+
+    // 2) Chromium/WebKit TextMarkers 通道与剪贴板兜底通道
+    let markerSel = InputReplacementSnapshot.makeFromMarkers(documentText: "第一句 第二句", selectedText: "第二句")
+    if case .success(let snap) = markerSel {
+        check(snap.sourceText == "第二句" && !snap.replacesWholeInput && snap.captureKind == .axTextMarkers,
+              "TextMarkers 有选区时应仅替换选中文字")
+    } else {
+        check(false, "TextMarkers 选区快照应构造成功")
+    }
+    let markerWhole = InputReplacementSnapshot.makeFromMarkers(documentText: "整段网页富文本", selectedText: nil, placeholder: "请输入")
+    if case .success(let snap) = markerWhole {
+        check(snap.sourceText == "整段网页富文本" && snap.replacesWholeInput,
+              "TextMarkers 无选区时应回退整框替换")
+    } else {
+        check(false, "TextMarkers 整框快照应构造成功")
+    }
+    check(InputReplacementSnapshot.makeFromMarkers(documentText: "请输入", selectedText: nil, placeholder: "请输入") == .failure(.emptyContent),
+          "TextMarkers 占位符应被过滤为空内容")
+    check(InputReplacementSnapshot.makeFromClipboard(text: "   \n ", replacesWholeInput: false) == .failure(.emptyContent),
+          "纯空白剪贴板兜底文本应返回 emptyContent")
+
+    // 3) 写回前不变性校验（防止异步等待期间打字或改动选区导致误覆盖）
+    let before = InputReplacementSnapshot(fullText: "你好世界", sourceText: "世界", utf16Range: NSRange(location: 2, length: 2), replacesWholeInput: false, captureKind: .axRange)
+    check(InputReplacementSnapshot.validateUnchanged(before: before, after: before) == nil, "文本与选区未变化时应放行写回")
+    let edited = InputReplacementSnapshot(fullText: "你好世界！", sourceText: "世界", utf16Range: NSRange(location: 2, length: 2), replacesWholeInput: false, captureKind: .axRange)
+    check(InputReplacementSnapshot.validateUnchanged(before: before, after: edited) == .contentChanged, "原文变化时应阻止写回并返回 contentChanged")
+    let moved = InputReplacementSnapshot(fullText: "你好世界", sourceText: "你好", utf16Range: NSRange(location: 0, length: 2), replacesWholeInput: false, captureKind: .axRange)
+    check(InputReplacementSnapshot.validateUnchanged(before: before, after: moved) == .selectionChanged, "选区移动时应阻止写回并返回 selectionChanged")
+    let clipSnap = InputReplacementSnapshot(fullText: "hello", sourceText: "hello", utf16Range: nil, replacesWholeInput: true, captureKind: .clipboardFallback)
+    check(InputReplacementSnapshot.validateUnchanged(before: clipSnap, after: edited) == nil, "剪贴板兜底快照应跳过 AX 原文比对")
+
+    // 4) 角色可编辑性与密码框保护
+    check(InputReplacementSnapshot.isEditableRole(role: "AXTextField", subrole: nil, isValueSettable: true, isAXEditable: nil),
+          "可写 AXTextField 应判定为可编辑")
+    check(!InputReplacementSnapshot.isEditableRole(role: "AXTextField", subrole: nil, isValueSettable: false, isAXEditable: nil),
+          "不可写静态标签 AXTextField 应判定为只读")
+    check(InputReplacementSnapshot.isEditableRole(role: "AXGroup", subrole: nil, isValueSettable: false, isAXEditable: true),
+          "浏览器 contenteditable AXGroup(AXEditable=true) 应判定为可编辑")
+    check(!InputReplacementSnapshot.isEditableRole(role: "AXGroup", subrole: nil, isValueSettable: false, isAXEditable: false),
+          "普通只读网页 AXGroup 应拒绝原地替换")
+    check(!InputReplacementSnapshot.isEditableRole(role: "AXStaticText", subrole: nil, isValueSettable: false, isAXEditable: nil),
+          "只读正文 AXStaticText 应拒绝原地替换")
+    check(!InputReplacementSnapshot.isEditableRole(role: "AXTextField", subrole: "AXSecureTextField", isValueSettable: true, isAXEditable: true),
+          "密码框 subrole 即使可写也必须被安全拦截")
+    check(InputReplacementSnapshot.isProtectedRole(role: "AXSecureTextField", subrole: nil),
+          "密码框 role 必须命中受保护判定")
+    check(InputReplacementFailure.translationFailed("secret").logTag == "translationFailed",
+          "失败日志标签不应泄露具体错误正文")
 }
