@@ -71,8 +71,13 @@ BUILD_FLAGS=(
     -Xswiftc -gnone
     -Xswiftc -cross-module-optimization
     -Xswiftc -Xfrontend -Xswiftc -enable-single-module-llvm-emission
-    # 把重复的 LLVM 指令序列提取为共享函数，缩小两种架构的可执行文件。
+    # 把重复的 LLVM 指令序列与等价函数合并，缩小两种架构的可执行文件。
     -Xswiftc -Xllvm -Xswiftc -ir-outliner
+    -Xswiftc -Xllvm -Xswiftc -enable-linkonceodr-ir-outlining
+    -Xswiftc -Xllvm -Xswiftc -enable-linkonceodr-outlining
+    -Xswiftc -Xllvm -Xswiftc -enable-merge-functions
+    -Xswiftc -Xllvm -Xswiftc -mergefunc-use-aliases
+    -Xswiftc -Xllvm -Xswiftc -swiftmergefunc-threshold=6
     # 只在打包时禁用 LLVM 增量代码生成，避免沿用启用上述选项之前的目标文件。
     -Xswiftc -Xfrontend -Xswiftc -disable-incremental-llvm-codegen
     -Xswiftc -Xfrontend -Xswiftc -internalize-at-link
@@ -81,6 +86,16 @@ BUILD_FLAGS=(
     -Xlinker -x
     -Xlinker -exported_symbol -Xlinker _main
 )
+if [ "$TARGET_ARCH" = "x86_64" ]; then
+    # x86_64 默认不开启 Machine Outliner，直接开启会因大量小函数回退到 DWARF .eh_frame 抵消收益；
+    # 设 20 字节门槛 + 二次扫描，并仅在无法生成 Compact Unwind 时才写 .eh_frame，可净减约 140 KB。
+    BUILD_FLAGS+=(
+        -Xswiftc -Xllvm -Xswiftc -enable-machine-outliner=always
+        -Xswiftc -Xllvm -Xswiftc -outliner-benefit-threshold=20
+        -Xswiftc -Xllvm -Xswiftc -machine-outliner-reruns=1
+        -Xswiftc -Xllvm -Xswiftc -emit-dwarf-unwind=no-compact-unwind
+    )
+fi
 SDK_VER="$(xcrun --show-sdk-version 2>/dev/null || echo 15.0)"
 
 if [ "$TARGET_ARCH" != "$HOST_ARCH" ]; then
